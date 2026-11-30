@@ -341,8 +341,16 @@ final class SabrPlayerController: ObservableObject {
         func elapsed(_ stage: SabrStartupMetrics.Stage) -> Int {
             startupMetrics.elapsedMs(for: stage) ?? -1
         }
-        NSLog("TypeType SABR STARTUP mode=%@ status=%@ bootstrapMs=%d sessionMs=%d audioQueuedMs=%d videoQueuedMs=%d clockMs=%d displayReadyMs=%d",
-              startupMode, status, elapsed(.bootstrap), elapsed(.session),
+        NSLog("TypeType SABR STARTUP mode=%@ status=%@ positionMs=%lld bootstrapRequestMs=%d bootstrapMs=%d sessionRequestMs=%d sessionMs=%d windowRequestMs=%d windowReadyMs=%d windowDequeuedMs=%d audioInitMs=%d videoInitMs=%d audioBytesMs=%d videoBytesMs=%d audioDecodedMs=%d videoDecodedMs=%d audioFeedMs=%d videoFeedMs=%d audioQueuedMs=%d videoQueuedMs=%d clockMs=%d displayReadyMs=%d",
+              startupMode, status, playbackPositionMs,
+              elapsed(.bootstrapRequest), elapsed(.bootstrap),
+              elapsed(.sessionRequest), elapsed(.session),
+              elapsed(.windowRequest), elapsed(.windowReady),
+              elapsed(.windowDequeued),
+              elapsed(.audioInitReady), elapsed(.videoInitReady),
+              elapsed(.audioBytesReady), elapsed(.videoBytesReady),
+              elapsed(.audioDecoded), elapsed(.videoDecoded),
+              elapsed(.audioFeedStart), elapsed(.videoFeedStart),
               elapsed(.audioQueued), elapsed(.videoQueued),
               elapsed(.clockStarted), elapsed(.displayReady))
     }
@@ -1015,6 +1023,9 @@ final class SabrPlayerController: ObservableObject {
             guard let id = VideoAddress.youtubeID(video.url) else {
                 throw SabrFailure.unsupported(TVL10n.value("player.notYoutube"))
             }
+            #if DEBUG
+            noteStartup(.bootstrapRequest)
+            #endif
             let bootstrap: SabrBootstrap = try await retryTransient {
                 do {
                     return try await service.bootstrap(videoURL: video.url)
@@ -1205,6 +1216,9 @@ final class SabrPlayerController: ObservableObject {
                             selectedAudioTrackId: choice.audio.audioTrackId
                         ) ? prior : nil
                     }
+                    #if DEBUG
+                    noteStartup(.sessionRequest)
+                    #endif
                     let session = try await retryTransient {
                         if let reuseSession {
                             return try await service.seek(
@@ -2264,6 +2278,7 @@ final class SabrPlayerController: ObservableObject {
                   requestPosition, playhead, retainedEnd, target)
             #endif
             #if DEBUG
+            if first { noteStartup(.windowRequest) }
             let windowRequestStarted = Date()
             #endif
             let original = try await service.window(
@@ -2273,6 +2288,7 @@ final class SabrPlayerController: ObservableObject {
                 buffer: buffer, requestedBufferGoalMs: Int(target)
             )
             #if DEBUG
+            if first { noteStartup(.windowReady) }
             let windowElapsedMs = Int(Date().timeIntervalSince(windowRequestStarted) * 1_000)
             #endif
             #if DEBUG
@@ -2489,6 +2505,7 @@ final class SabrPlayerController: ObservableObject {
     private func loadDecodedFragment<T>(
         cache: SabrFragmentCache, service: SabrService, url: String,
         sessionId: String, itag: Int, generation: Int64,
+        startupBytesStage: SabrStartupMetrics.Stage,
         decode: (Data) async throws -> T
     ) async throws -> (bytes: Data, value: T) {
         let first = try await cache.data(for: url) {
@@ -2496,6 +2513,10 @@ final class SabrPlayerController: ObservableObject {
                 url, sessionId: sessionId, itag: itag, generation: generation
             )
         }
+        #if DEBUG
+        // Availability to decoder (possibly cached), not network arrival.
+        noteStartup(startupBytesStage)
+        #endif
         do {
             return (first, try await decode(first))
         } catch is SabrMalformedCompressedMedia {
@@ -2561,6 +2582,9 @@ final class SabrPlayerController: ObservableObject {
             await self?.pauseForEmptyBufferIfNeeded()
         }) {
             try Task.checkCancellation()
+            #if DEBUG
+            noteStartup(.windowDequeued)
+            #endif
             if let ms = response.durationMs { durationMs = ms }
             // Producer may switch sessions while old windows are still in
             // the FIFO mailbox. Keep each window's own media credentials.
@@ -2604,6 +2628,9 @@ final class SabrPlayerController: ObservableObject {
                     itag: choice.audio.itag, generation: responseGeneration
                 )
                 audioInitLocation = audio.initUrl
+                #if DEBUG
+                noteStartup(.audioInitReady)
+                #endif
                 audioTimeline = SabrNativeTimelineResolver()
                 previousAACSequence = nil
             }
@@ -2613,6 +2640,9 @@ final class SabrPlayerController: ObservableObject {
                     itag: choice.video.itag, generation: responseGeneration
                 )
                 videoInitLocation = video.initUrl
+                #if DEBUG
+                noteStartup(.videoInitReady)
+                #endif
                 videoTimeline = SabrNativeTimelineResolver()
                 previousVideoSequence = nil
             }
@@ -2632,7 +2662,8 @@ final class SabrPlayerController: ObservableObject {
                 #endif
                 let (bytes, rawSamples) = try await loadDecodedFragment(
                     cache: cache, service: service, url: segment.url,
-                    sessionId: sid, itag: choice.audio.itag, generation: gen
+                    sessionId: sid, itag: choice.audio.itag, generation: gen,
+                    startupBytesStage: .audioBytesReady
                 ) { bytes in
                     try await SabrDirectMP4Reader.compressedSamples(
                         initialization: audioInit, fragment: bytes,
@@ -2642,6 +2673,7 @@ final class SabrPlayerController: ObservableObject {
                     )
                 }
                 #if DEBUG
+                noteStartup(.audioDecoded)
                 let readMs = Int((ProcessInfo.processInfo.systemUptime - readStarted) * 1_000)
                 #endif
                 let sequence = Int(URL(string: segment.url)?.lastPathComponent ?? "")
@@ -2773,7 +2805,8 @@ final class SabrPlayerController: ObservableObject {
                 #endif
                 let (bytes, videoBatch) = try await loadDecodedFragment(
                     cache: cache, service: service, url: segment.url,
-                    sessionId: sid, itag: choice.video.itag, generation: gen
+                    sessionId: sid, itag: choice.video.itag, generation: gen,
+                    startupBytesStage: .videoBytesReady
                 ) { bytes in
                     try await SabrDirectMP4Reader.compressedSeekVideo(
                         initialization: videoInit, fragment: bytes,
@@ -2781,6 +2814,9 @@ final class SabrPlayerController: ObservableObject {
                             (presentationStartMs > start ? presentationStartMs : nil)
                     )
                 }
+                #if DEBUG
+                noteStartup(.videoDecoded)
+                #endif
                 let rawSamples = videoBatch.buffers
                 if let rapMs = videoBatch.selectedRAPMs,
                    !isInitialized, !hasQueuedFirstVideo,
@@ -2997,6 +3033,9 @@ final class SabrPlayerController: ObservableObject {
                                  startMs: Int64) async throws {
         for sample in buffers {
             try Task.checkCancellation()
+            #if DEBUG
+            if !hasQueuedFirstAudio { noteStartup(.audioFeedStart) }
+            #endif
             try await SabrNativeRendererReadiness.waitUntilReady(audioRenderer)
             guard audioRenderer.status != .failed else {
                 throw SabrFailure.stalled("native audio renderer failed")
@@ -3028,6 +3067,7 @@ final class SabrPlayerController: ObservableObject {
             let spliceVideoEnqueueStart = ProcessInfo.processInfo.systemUptime
             #if DEBUG
             let waitingSince = spliceVideoEnqueueStart
+            if !hasQueuedFirstVideo { noteStartup(.videoFeedStart) }
             #endif
             try await SabrNativeRendererReadiness.waitUntilReady(renderer)
             guard renderer.status != .failed else {
@@ -3088,14 +3128,13 @@ final class SabrPlayerController: ObservableObject {
             self.failedManualFormat = nil
         }
         #if DEBUG
-        // The 100 ms renderer poll and 50 ms display poll are opt-in only.
-        // Ordinary Debug sessions retain failures without high-rate logging.
+        // One concise startup summary. High-frequency probes stay opt-in.
+        if startupMetrics.elapsedMs(for: .clockStarted) == nil {
+            noteStartup(.clockStarted)
+            logStartup("clock-started")
+        }
         if UserDefaults.standard.bool(forKey: "typetype.sabrVerboseDiagnostics") {
-            if startupMetrics.elapsedMs(for: .clockStarted) == nil {
-                noteStartup(.clockStarted)
-                logStartup("clock-started")
-                startStartupDisplayProbe()
-            }
+            startStartupDisplayProbe()
             startRendererProbe()
         }
         #endif
