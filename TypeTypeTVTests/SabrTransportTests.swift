@@ -67,6 +67,48 @@ final class SabrTransportTests: XCTestCase {
         )
     }
 
+    func testSessionDebugTraceHeaderIsPerPostAndNotSentOnSeek() async throws {
+        let lock = NSLock()
+        var startTraceIds: [String?] = []
+        var seekTraceId: String?
+        MockSabrProtocol.use { request in
+            let path = request.url?.path ?? ""
+            let traceId = request.value(forHTTPHeaderField: "X-Playback-Trace-ID")
+            lock.withLock {
+                if path == "/api/sabr/playback/abc123def45" {
+                    startTraceIds.append(traceId)
+                } else if path == "/api/sabr/playback/session/seek" {
+                    seekTraceId = traceId
+                }
+            }
+            if path == "/api/sabr/playback/abc123def45" ||
+                path == "/api/sabr/playback/session/seek" {
+                return (200, Data(
+                    #"{"sessionId":"session","generation":1,"ready":true}"#.utf8
+                ))
+            }
+            return (404, Data())
+        }
+        let service = try fixtureService()
+        let choice = fixtureSelection()
+        _ = try await service.start(videoId: "abc123def45", selection: choice)
+        _ = try await service.start(videoId: "abc123def45", selection: choice)
+        _ = try await service.seek(sessionId: "session", selection: choice, positionMs: 2000)
+        let received = lock.withLock { (startTraceIds, seekTraceId) }
+        XCTAssertEqual(received.0.count, 2)
+        #if DEBUG
+        let first = try XCTUnwrap(received.0[0])
+        let second = try XCTUnwrap(received.0[1])
+        XCTAssertNotNil(UUID(uuidString: first))
+        XCTAssertNotNil(UUID(uuidString: second))
+        XCTAssertNotEqual(first, second)
+        #else
+        XCTAssertNil(received.0[0])
+        XCTAssertNil(received.0[1])
+        #endif
+        XCTAssertNil(received.1, "Seek does not create a startup trace")
+    }
+
     func testFreshSessionCanWarmMediaWindowThenSeekOnHandover() async throws {
         let lock = NSLock()
         var requests: [String] = []
