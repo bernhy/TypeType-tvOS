@@ -180,12 +180,8 @@ struct VideoDetailView: View {
                             // Independent rows preserve the original button sizing.
                             // Native tvOS focus navigation remains unchanged.
                                 HStack(spacing: 18) {
-                                    NavigationLink {
-                                        TVDirectPlaybackDestination(
-                                            api: api, video: detailedVideo,
-                                            playbackQueue: playbackQueue
-                                        )
-                                        .onAppear { playbackOpened = true }
+                                    Button {
+                                        startPlayback()
                                     } label: {
                                         Label {
                                             if isOngoingLive {
@@ -515,16 +511,9 @@ struct VideoDetailView: View {
             .onAppear { playbackOpened = true }
         }
         .onPlayPauseCommand {
-            // The detail's whole focus region, not just its Play button.
-            // A modal description or playlist picker must keep input.
-            guard !fullDescriptionPresented,
-                  TVPlaylistPopupPresenter.shared.request == nil,
-                  !TVPlaybackVisibility.shared.isVisible,
-                  !playPauseRequested else { return }
-            // Only a confirmed Play/Pause on the detail page starts
-            // preparation. Merely opening details has no SABR traffic.
-            TVSabrBootstrapHandoff.shared.prepare(api: api, video: detailedVideo)
-            playPauseRequested = true
+            // The whole detail focus region can start playback, not just
+            // the focused Play button. Both inputs use the same path.
+            startPlayback()
         }
         .onExitCommand {
             if fullDescriptionPresented {
@@ -533,6 +522,21 @@ struct VideoDetailView: View {
                 returnToList()
             }
         }
+    }
+
+    /// Both remote OK on Play and remote Play/Pause confirm the same
+    /// playback request. Keep the native Button focus while preparing SABR
+    /// before the existing programmatic navigation creates the player.
+    @MainActor
+    private func startPlayback() {
+        // A description sheet or playlist picker owns remote input.
+        guard !fullDescriptionPresented,
+              TVPlaylistPopupPresenter.shared.request == nil,
+              !TVPlaybackVisibility.shared.isVisible,
+              !playPauseRequested else { return }
+        // No bootstrap on merely opening details or moving focus.
+        TVSabrBootstrapHandoff.shared.prepare(api: api, video: detailedVideo)
+        playPauseRequested = true
     }
 
     @MainActor
