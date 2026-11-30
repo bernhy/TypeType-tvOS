@@ -1007,6 +1007,9 @@ final class SabrPlayerController: ObservableObject {
             // If settings cannot be loaded, do not silently record history.
             let settings = try? await api.accountSettings()
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
+            #if DEBUG
+            noteStartup(.accountSettings)
+            #endif
             let historyAllowed = settings != nil &&
                 settings?.disableWatchHistory != true && !TVLiveStreamDisplayPolicy.isOngoing(video)
             historyEnabled = historyAllowed
@@ -1020,6 +1023,9 @@ final class SabrPlayerController: ObservableObject {
             await progressWriter.flush()
             await progressWriter.enable(historyAllowed)
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
+            #if DEBUG
+            noteStartup(.historyReady)
+            #endif
             // Previously saved positions remain readable when NEW history
             // recording has been disabled; only future writes are suppressed.
             let recordedPosition = explicitPositionMs == nil && !video.isShort
@@ -1041,6 +1047,9 @@ final class SabrPlayerController: ObservableObject {
                 positionMs = 0
             }
             playbackPositionMs = positionMs
+            #if DEBUG
+            noteStartup(.positionReady)
+            #endif
             // Also cover an automatic history resume, whose target is only
             // known after the saved-position API response.
             synchronizer.setRate(
@@ -1050,8 +1059,20 @@ final class SabrPlayerController: ObservableObject {
             guard let id = VideoAddress.youtubeID(video.url) else {
                 throw SabrFailure.unsupported(TVL10n.value("player.notYoutube"))
             }
+            // A single early bootstrap overlaps settings and resume work.
+            // Retry and the existing guest-auth behavior remain unchanged.
+            // No extra full-stream metadata request is made: this response
+            // already contains the initial format, audio and subtitle data.
+            var earlyResult = earlyBootstrap?.task
+            #if DEBUG
+            let bootstrapWaitStarted = ProcessInfo.processInfo.systemUptime
+            #endif
             let bootstrap: SabrBootstrap = try await retryTransient {
                 do {
+                    if let task = earlyResult {
+                        earlyResult = nil
+                        return try await task.value
+                    }
                     return try await service.bootstrap(videoURL: video.url)
                 } catch SabrFailure.server(let code, _) where
                     SabrGuestAuthPolicy.shouldAttemptGuest(
@@ -1065,7 +1086,18 @@ final class SabrPlayerController: ObservableObject {
                 }
             }
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
+            // The completed preparation must not hold another copy of
+            // metadata for the entire playback session.
+            preparedBootstrap = nil
             #if DEBUG
+            let bootstrapReadyAt = ProcessInfo.processInfo.systemUptime
+            startupBootstrapWaitMs = max(0, Int(
+                (bootstrapReadyAt - bootstrapWaitStarted) * 1_000
+            ))
+            let bootstrapSentAt = earlyBootstrap?.startedUptime ?? bootstrapWaitStarted
+            startupBootstrapNetworkMs = max(0, Int(
+                (bootstrapReadyAt - bootstrapSentAt) * 1_000
+            ))
             noteStartup(.bootstrap)
             #endif
             sponsorSegments = bootstrap.sponsorBlockSegments ?? []
