@@ -4,6 +4,7 @@ import Foundation
 /// Stages are elapsed milliseconds from a start/seek request, not media PTS.
 struct SabrStartupMetrics {
     enum Stage: Hashable {
+        case accountSettings, historyReady, positionReady
         case bootstrap, session, audioQueued, videoQueued, clockStarted, displayReady
     }
 
