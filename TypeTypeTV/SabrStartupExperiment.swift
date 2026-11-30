@@ -1,0 +1,83 @@
+import Foundation
+
+/// Experimental startup optimization. Off is the explicit default:
+/// normal SABR playback and all seek/recovery paths stay unchanged.
+enum TVSabrStartupExperiment {
+    static let settingsKey = "typetype.sabrEarlyBootstrap"
+
+    static var enabled: Bool {
+        UserDefaults.standard.bool(forKey: settingsKey)
+    }
+
+    static func allows(_ video: VideoItem, enabled: Bool) -> Bool {
+        enabled && VideoAddress.youtubeID(video.url) != nil &&
+            !TVYouTubeStreamRouting.isLiveHLS(video)
+    }
+}
+
+/// A single one-shot request, initiated only when playback is confirmed.
+/// It carries no player session and downloads no media fragments. The existing
+/// SabrPlayerController consumes its result and still owns session creation,
+/// format selection, progress/privacy policy and all renderer state.
+@MainActor
+final class TVSabrBootstrapHandoff {
+    struct Prepared {
+        let service: SabrService
+        let task: Task<SabrBootstrap, Error>
+        let startedUptime: TimeInterval
+        fileprivate let origin: String
+        fileprivate let videoURL: String
+        fileprivate let credential: String?
+
+        fileprivate func matches(api: TypeTypeAPI, video: VideoItem) -> Bool {
+            origin == api.origin.absoluteString && videoURL == video.url &&
+                credential == TypeTypeCredentials.shared.token(for: api.origin)
+        }
+    }
+
+    static let shared = TVSabrBootstrapHandoff()
+    private var pending: Prepared?
+
+    /// When a new Play/Pause press selects a different tile, abandon only
+    /// the previous unclaimed preparation. No request on navigation/focus.
+    func prepare(api: TypeTypeAPI, video: VideoItem) {
+        guard TVSabrStartupExperiment.allows(
+            video, enabled: TVSabrStartupExperiment.enabled
+        ) else { return }
+        if let pending, pending.matches(api: api, video: video) { return }
+        pending?.task.cancel()
+        pending = Self.make(api: api, video: video)
+    }
+
+    /// Creates a preparation when playback starts through a native
+    /// NavigationLink (details) and no earlier direct-play request exists.
+    static func make(api: TypeTypeAPI, video: VideoItem) -> Prepared {
+        let service = SabrService(api: api)
+        let started = ProcessInfo.processInfo.systemUptime
+        let url = video.url
+        let task = Task { try await service.bootstrap(videoURL: url) }
+        return Prepared(
+            service: service, task: task, startedUptime: started,
+            origin: api.origin.absoluteString, videoURL: url,
+            credential: TypeTypeCredentials.shared.token(for: api.origin)
+        )
+    }
+
+    func take(api: TypeTypeAPI, video: VideoItem) -> Prepared? {
+        guard let prepared = pending else { return nil }
+        pending = nil
+        guard prepared.matches(api: api, video: video) else {
+            prepared.task.cancel()
+            return nil
+        }
+        return prepared
+    }
+
+    func cancelUnclaimed(api: TypeTypeAPI, video: VideoItem) {
+        guard let prepared = pending, prepared.matches(api: api, video: video) else {
+            return
+        }
+        pending = nil
+        prepared.task.cancel()
+    }
+}
