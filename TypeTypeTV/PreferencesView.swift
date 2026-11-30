@@ -25,6 +25,7 @@ struct PreferencesView: View {
     @AppStorage("typetype.bufferCacheMiB") private var bufferCacheMiB = 512
     @AppStorage("typetype.navigationAnimations") private var navigationAnimations = true
     @AppStorage("typetype.thumbnailCacheMiB") private var thumbnailCacheMiB = 128
+    @AppStorage(TVSabrStartupExperiment.settingsKey) private var earlySabrBootstrap = false
 
     @State private var group: TVSettingsGroup
     @FocusState private var focusedGroup: TVSettingsGroup?
@@ -591,6 +592,18 @@ struct PreferencesView: View {
                 Text("settings.imageCacheHelp")
                     .font(.caption).foregroundStyle(TTTheme.muted)
             }
+            TVSettingsCard("settings.sabrStartupExperimentTitle",
+                           summary: "settings.sabrStartupExperimentSummary") {
+                TVSettingsSwitchRow(
+                    "settings.sabrStartupExperimentToggle",
+                    isOn: $earlySabrBootstrap,
+                    focus: $focusedControl, focusID: "device.sabrEarlyBootstrap"
+                )
+                Text("settings.sabrStartupExperimentHelp")
+                    .font(.caption)
+                    .foregroundStyle(TTTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             TVSettingsCard("settings.hardware", summary: "settings.hardwareHelp") {
                 TVSettingsInfoRow(title: "settings.hardwareModel",
                                   value: hardware.deviceName)
@@ -666,6 +679,7 @@ struct PreferencesView: View {
                 bufferCacheMiB = 512
                 navigationAnimations = true
                 thumbnailCacheMiB = 128
+                earlySabrBootstrap = false
             }
             .buttonStyle(.bordered)
         }
