@@ -21,9 +21,16 @@ enum TVSabrStartupExperiment {
 /// format selection, progress/privacy policy and all renderer state.
 @MainActor
 final class TVSabrBootstrapHandoff {
+    /// Completion time belongs to the fetch, not to the later consumer:
+    /// settings/resume may finish long after the HTTP response did.
+    struct TimedBootstrap {
+        let response: SabrBootstrap
+        let completedUptime: TimeInterval
+    }
+
     struct Prepared {
         let service: SabrService
-        let task: Task<SabrBootstrap, Error>
+        let task: Task<TimedBootstrap, Error>
         let startedUptime: TimeInterval
         fileprivate let origin: String
         fileprivate let videoURL: String
@@ -66,7 +73,13 @@ final class TVSabrBootstrapHandoff {
         let service = SabrService(api: api)
         let started = ProcessInfo.processInfo.systemUptime
         let url = video.url
-        let task = Task { try await service.bootstrap(videoURL: url) }
+        let task = Task {
+            let response = try await service.bootstrap(videoURL: url)
+            return TimedBootstrap(
+                response: response,
+                completedUptime: ProcessInfo.processInfo.systemUptime
+            )
+        }
         return Prepared(
             service: service, task: task, startedUptime: started,
             origin: api.origin.absoluteString, videoURL: url,
