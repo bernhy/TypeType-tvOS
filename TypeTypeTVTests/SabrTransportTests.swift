@@ -67,6 +67,44 @@ final class SabrTransportTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testEarlyBootstrapTaskIsOneRequestEvenWhenResultIsConsumedAgain() async throws {
+        let lock = NSLock()
+        var requests = 0
+        MockSabrProtocol.use { request in
+            guard request.url?.path == "/api/streams/youtube/sabr/bootstrap" else {
+                return (404, Data())
+            }
+            lock.withLock { requests += 1 }
+            return (200, Data(#"""
+                {"id":"JouTDoiAxDE","videoOnlyStreams":[
+                  {"itag":137,"codec":"avc1.640028","height":1080,
+                   "deliveryMethod":"sabr"}],
+                 "audioStreams":[{"itag":140,"codec":"mp4a.40.2",
+                                  "deliveryMethod":"sabr"}]}
+                """#.utf8))
+        }
+        let api = try TypeTypeAPI(address: "https://mock.local")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockSabrProtocol.self]
+        let service = SabrService(api: api, session: URLSession(configuration: config))
+        let video = VideoItem(
+            id: "JouTDoiAxDE", title: "Startup Test",
+            url: "https://www.youtube.com/watch?v=JouTDoiAxDE",
+            thumbnailUrl: nil, uploaderName: nil, duration: 600, isLive: false
+        )
+        let preparation = TVSabrBootstrapHandoff.make(
+            api: api, video: video, injectedService: service
+        )
+        let first = try await preparation.task.value
+        let second = try await preparation.task.value
+        XCTAssertEqual(first.response.videoOnlyStreams?.first?.itag, 137)
+        XCTAssertEqual(second.response.audioStreams?.first?.itag, 140)
+        XCTAssertGreaterThanOrEqual(first.completedUptime, preparation.startedUptime)
+        XCTAssertEqual(lock.withLock { requests }, 1,
+                       "Claiming the already-finished bootstrap must not repeat its GET")
+    }
+
     func testFreshSessionCanWarmMediaWindowThenSeekOnHandover() async throws {
         let lock = NSLock()
         var requests: [String] = []
