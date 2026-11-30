@@ -49,39 +49,39 @@ is written in the summary.
 ## Correlated HTTP and server trace (TypeType Server 1.20.x)
 
 No server patch, restart, or Go migration is necessary. Kotlin TypeType Server 1.20.0
-already supports the \`X-Playback-Trace-ID\` request header and logs relevant events.
+already supports the `X-Playback-Trace-ID` request header and logs relevant events.
 
 The **Debug** client attaches a fresh random UUID to each confirmed playback
 session POST and emits:
 
-- \`TypeType SABR SESSION POST phase=begin traceId=... positionMs=...\`
-- \`TypeType SABR SESSION HTTP traceId=... attempt=1 status=200 durationMs=...\`
-- \`TypeType SABR SESSION POST phase=done traceId=... elapsedMs=... ready=...\`
+- `TypeType SABR SESSION POST phase=begin traceId=... positionMs=...`
+- `TypeType SABR SESSION HTTP traceId=... attempt=1 status=200 durationMs=...`
+- `TypeType SABR SESSION POST phase=done traceId=... elapsedMs=... ready=...`
 
-Failures are logged as \`phase=failed\` without error messages or response
+Failures are logged as `phase=failed` without error messages or response
 bodies. A transport retry or authentication refresh is shown as a new HTTP
 attempt with the same trace ID. An *outer* retry by the controller invokes
 a fresh session POST, with its own trace ID. Compare timestamps of
-\`phase=failed\` and the next \`phase=begin\` to find retry gaps.
+`phase=failed` and the next `phase=begin` to find retry gaps.
 
-The server uses the same ID in \`playback_trace\` events:
+The server uses the same ID in `playback_trace` events:
 
 | Event | Meaning |
 | --- | --- |
-| \`sabr_info\` | Internal SABR information resolution, including upstream waits |
-| \`sabr_session_prepare\` | Session preparation, including initialization preloading |
-| \`http_complete\` | Entire server-side request duration and HTTP status |
+| `sabr_info` | Internal SABR information resolution, including upstream waits |
+| `sabr_session_prepare` | Session preparation, including initialization preloading |
+| `http_complete` | Entire server-side request duration and HTTP status |
 
 Collect the **server** journal, not the tvOS app journal. For example, inside
 the Debian/systemd-nspawn TypeType server container, if its service logs to
 journald:
 
-\`\`\`sh
+```sh
 journalctl --no-pager -o cat --since "2026-11-30 17:00:00" | grep 'playback_trace'
-\`\`\`
+```
 
 Replace the timestamp with the actual test start, or narrow with
-\`journalctl -u YOUR_TYPETYPE_SERVER_UNIT\` if known. If the deployment
+`journalctl -u YOUR_TYPETYPE_SERVER_UNIT` if known. If the deployment
 logs elsewhere, read that log source. If no trace appears, check the deployed
 server version, INFO logging and whether the reverse proxy passes the header.
 
@@ -93,7 +93,7 @@ recorded in these new client logs.
 
 **Test only four starts**: two unplayed VODs, then two partly watched VOD
 resumes, keeping codec, server and account unchanged. Send both the complete
-tvOS console log and the matching server \`playback_trace\` lines.
+tvOS console log and the matching server `playback_trace` lines.
 
 Performance: all new client logging is Debug-only, runs only for confirmed
 session POSTs, sends one correlation header and makes no additional HTTP
