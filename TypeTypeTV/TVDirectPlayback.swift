@@ -53,6 +53,7 @@ struct TVDirectPlaybackDestination: View {
 
     @ViewBuilder
     var body: some View {
+        Group {
         if let playbackQueue,
            let index = TVDirectPlaybackPolicy.queueIndex(
                for: video, in: playbackQueue
@@ -62,6 +63,12 @@ struct TVDirectPlaybackDestination: View {
             )
         } else {
             PlaybackView(api: api, video: video)
+        }
+        }
+        .onDisappear {
+            // If navigation was abandoned before the player claimed the
+            // request, cancel the unclaimed TypeType/YouTube bootstrap.
+            TVSabrBootstrapHandoff.shared.cancelUnclaimed(api: api, video: video)
         }
     }
 }
