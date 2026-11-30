@@ -3182,14 +3182,15 @@ final class SabrPlayerController: ObservableObject {
             self.failedManualFormat = nil
         }
         #if DEBUG
-        // The 100 ms renderer poll and 50 ms display poll are opt-in only.
-        // Ordinary Debug sessions retain failures without high-rate logging.
+        // Always emit one concise startup summary when playback begins.
+        // Keep the 100 ms renderer and 50 ms display probes opt-in so
+        // normal Debug playback incurs no high-frequency diagnostics.
+        if startupMetrics.elapsedMs(for: .clockStarted) == nil {
+            noteStartup(.clockStarted)
+            logStartup("clock-started")
+        }
         if UserDefaults.standard.bool(forKey: "typetype.sabrVerboseDiagnostics") {
-            if startupMetrics.elapsedMs(for: .clockStarted) == nil {
-                noteStartup(.clockStarted)
-                logStartup("clock-started")
-                startStartupDisplayProbe()
-            }
+            startStartupDisplayProbe()
             startRendererProbe()
         }
         #endif
