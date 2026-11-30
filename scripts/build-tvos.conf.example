@@ -1,0 +1,27 @@
+# From the repository root, copy this template and edit it for your Mac:
+#   cp scripts/build-tvos.conf.example scripts/build-tvos.conf
+# scripts/build-tvos.conf is ignored by Git. Do not commit your local configuration.
+# Do not store passwords, certificates, or private keys in this file.
+
+# Apple Developer Team ID (10 characters; the OU field in the signing certificate).
+# To find it, inspect the certificate subject and read the OU=... value:
+#   security find-certificate -c "Apple Development" -p \
+#     "$HOME/Library/Keychains/login.keychain-db" | \
+#     openssl x509 -noout -subject -nameopt RFC2253
+# Note: The identifier in parentheses in the certificate's CN is the
+# team member ID, not necessarily the Developer Team ID (OU).
+TEAM="YOUR_TEAM_ID"
+
+# Paired Apple TV device identifier (needed only with the "install" option).
+# To list available devices and their identifiers, run:
+#   xcrun devicectl list devices
+# Pair the Apple TV with Xcode first if it is not listed.
+TV_ID="YOUR_APPLE_TV_DEVICE_ID"
+
+# Main app bundle identifier, as configured in your local Xcode project.
+# The Top Shelf extension must use the same identifier plus ".topshelf".
+BUNDLE_ID="org.example.typetype.tv"
+
+# Optional paths (defaults: TypeTypeTV-CLI DerivedData and login.keychain-db).
+# DERIVED_DATA="$HOME/Library/Developer/Xcode/DerivedData/TypeTypeTV-CLI"
+# KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Im TypeType-tvOS-Checkout: ./build-tvos.sh Debug
-# Die persoenlichen Einstellungen stehen nur in ./build-tvos.conf
+# Im TypeType-tvOS-Checkout: ./scripts/build-tvos.sh Debug
+# Die persoenlichen Einstellungen stehen nur in ./scripts/build-tvos.conf
 # (lokal, durch .gitignore ausgeschlossen).
 
 usage() {
@@ -15,7 +15,7 @@ Verwendung: build-tvos.sh {Debug|Release} [clean] [install] [console]
   console           App mit Live-Konsole starten (erfordert install)
 
 Ohne Zusatzoptionen: nur bauen (und signieren), nicht installieren.
-Konfiguration: build-tvos.conf (Vorlage: build-tvos.conf.example)
+Konfiguration: scripts/build-tvos.conf (Vorlage: scripts/build-tvos.conf.example)
   TEAM       Apple Developer Team-ID (Pflicht)
   TV_ID      Apple-TV-Geraete-ID (bei install erforderlich)
   BUNDLE_ID  Bundle-ID der Haupt-App (bei install erforderlich)
@@ -59,20 +59,21 @@ fi
 
 # Projekt und Konfiguration relativ zum Skript bestimmen. Damit funktioniert
 # der Aufruf auch aus einem anderen Arbeitsverzeichnis.
-PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+PROJECT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd -P)"
 PROJECT_FILE="$PROJECT_DIR/TypeTypeTV.xcodeproj"
-LOCAL_CONFIG="$PROJECT_DIR/build-tvos.conf"
+LOCAL_CONFIG="$SCRIPT_DIR/build-tvos.conf"
 
 if [[ ! -f "$LOCAL_CONFIG" ]]; then
   echo "FEHLER: Lokale Konfiguration fehlt: $LOCAL_CONFIG" >&2
-  echo "Anlegen mit: cp build-tvos.conf.example build-tvos.conf" >&2
+  echo "Anlegen mit: cp scripts/build-tvos.conf.example scripts/build-tvos.conf" >&2
   echo "Dann TEAM, TV_ID und BUNDLE_ID fuer deinen Mac anpassen." >&2
   exit 1
 fi
 
 # Absichtlich nicht in Git: Shell-Konfiguration aus einem vertrauenswuerdigen
 # lokalen Verzeichnis. Keine IDs, Zertifikate oder Passwoerter im Skript.
-# shellcheck source=build-tvos.conf.example
+# shellcheck source=scripts/build-tvos.conf.example
 source "$LOCAL_CONFIG"
 
 TEAM="${TEAM:-}"
