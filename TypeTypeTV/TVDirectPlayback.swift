@@ -54,16 +54,16 @@ struct TVDirectPlaybackDestination: View {
     @ViewBuilder
     var body: some View {
         Group {
-        if let playbackQueue,
-           let index = TVDirectPlaybackPolicy.queueIndex(
-               for: video, in: playbackQueue
-           ) {
-            TVPlaylistPlaybackView(
-                api: api, videos: playbackQueue, startIndex: index
-            )
-        } else {
-            PlaybackView(api: api, video: video)
-        }
+            if let playbackQueue,
+               let index = TVDirectPlaybackPolicy.queueIndex(
+                   for: video, in: playbackQueue
+               ) {
+                TVPlaylistPlaybackView(
+                    api: api, videos: playbackQueue, startIndex: index
+                )
+            } else {
+                PlaybackView(api: api, video: video)
+            }
         }
         .onDisappear {
             // If navigation was abandoned before the player claimed the
