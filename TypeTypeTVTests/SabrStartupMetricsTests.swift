@@ -12,6 +12,23 @@ final class SabrStartupMetricsTests: XCTestCase {
         XCTAssertEqual(metrics.elapsedMs(for: .bootstrap), 450)
     }
 
+    func testExpandedStartupPhasesAreRecordedOnceAndIndependent() {
+        var metrics = SabrStartupMetrics()
+        let phases: [SabrStartupMetrics.Stage] = [
+            .bootstrapRequest, .sessionRequest, .windowRequest, .windowReady,
+            .windowDequeued, .audioInitReady, .videoInitReady,
+            .audioBytesReady, .videoBytesReady, .audioDecoded, .videoDecoded,
+            .audioFeedStart, .videoFeedStart
+        ]
+        for (index, phase) in phases.enumerated() {
+            metrics.record(phase, elapsedMs: index * 10)
+            metrics.record(phase, elapsedMs: 99_999)
+            XCTAssertEqual(metrics.elapsedMs(for: phase), index * 10)
+        }
+        XCTAssertNil(metrics.elapsedMs(for: .clockStarted))
+        XCTAssertNil(metrics.elapsedMs(for: .audioQueued))
+    }
+
     func testEachStageIsIndependent() {
         var metrics = SabrStartupMetrics()
         metrics.record(.session, elapsedMs: 600)
