@@ -997,6 +997,15 @@ final class SabrPlayerController: ObservableObject {
                      epoch: UInt64, reusing: SabrSeekReuse?,
                      earlyBootstrap: TVSabrBootstrapHandoff.Prepared?) async {
         guard playbackEpoch == epoch, !Task.isCancelled else { return }
+        defer {
+            // If startup fails before the early response is awaited, do not
+            // leave the URLSession request running behind a failure popup.
+            // The epoch protects a newly started video from old cleanup.
+            if playbackEpoch == epoch {
+                preparedBootstrap?.task.cancel()
+                preparedBootstrap = nil
+            }
+        }
         let service = reusing?.service ?? earlyBootstrap?.service ?? SabrService(api: api)
         playbackService = service
         // Retain ownership while the bootstrap resolves; stop() must still
@@ -1471,11 +1480,17 @@ final class SabrPlayerController: ObservableObject {
             playbackUnavailable = true
             isPlaying = false
             state = TVL10n.value("player.failed")
+            #if DEBUG
+            logStartup("unavailable")
+            #endif
         } catch {
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
             failure = error.localizedDescription
             isPlaying = false
             state = TVL10n.value("player.failed")
+            #if DEBUG
+            logStartup("failed")
+            #endif
         }
     }
 
