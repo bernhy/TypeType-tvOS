@@ -69,8 +69,11 @@ final class TVSabrBootstrapHandoff {
 
     /// Creates a preparation when playback starts through a native
     /// NavigationLink (details) and no earlier direct-play request exists.
-    static func make(api: TypeTypeAPI, video: VideoItem) -> Prepared {
-        let service = SabrService(api: api)
+    static func make(api: TypeTypeAPI, video: VideoItem,
+                     injectedService: SabrService? = nil) -> Prepared {
+        // Injection is used only by the URLProtocol wire test; production
+        // always uses the same real SabrService for fetch and session setup.
+        let service = injectedService ?? SabrService(api: api)
         let started = ProcessInfo.processInfo.systemUptime
         let url = video.url
         let task = Task {
