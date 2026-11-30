@@ -590,9 +590,38 @@ final class SabrService: @unchecked Sendable {
         // optional query parameter is ignored, leaving normal playback intact.
         let query = refreshUpstream
             ? [URLQueryItem(name: "refreshUpstream", value: "true")] : []
+        #if DEBUG
+        // A per-POST trace ID lets the existing TypeType Server 1.20.x
+        // playback_trace entries be joined to these local HTTP measurements.
+        // Generated only on confirmed play, never on focus or metadata reads.
+        let traceId = UUID().uuidString
+        let requestStarted = ProcessInfo.processInfo.systemUptime
+        NSLog("TypeType SABR SESSION POST phase=begin traceId=%@ positionMs=%lld",
+              traceId, positionMs)
+        do {
+            let reply: SabrSessionReply = try await request(
+                "sabr/playback/\(videoId)", query: query, method: "POST",
+                body: try encoder.encode(SabrSessionRequest(selection, positionMs: positionMs)),
+                allowedStatuses: [200, 202], traceId: traceId
+            )
+            NSLog("TypeType SABR SESSION POST phase=done traceId=%@ elapsedMs=%d ready=%d",
+                  traceId,
+                  Int((ProcessInfo.processInfo.systemUptime - requestStarted) * 1_000),
+                  reply.ready == true ? 1 : 0)
+            return reply
+        } catch {
+            // Do not log request URL, response body, tokens or video identity.
+            NSLog("TypeType SABR SESSION POST phase=failed traceId=%@ elapsedMs=%d errorType=%@",
+                  traceId,
+                  Int((ProcessInfo.processInfo.systemUptime - requestStarted) * 1_000),
+                  String(describing: type(of: error)))
+            throw error
+        }
+        #else
         return try await request("sabr/playback/\(videoId)", query: query, method: "POST",
                                  body: try encoder.encode(SabrSessionRequest(selection, positionMs: positionMs)),
                                  allowedStatuses: [200, 202])
+        #endif
     }
 
     func seek(sessionId: String, selection: SabrSelection, positionMs: Int64) async throws -> SabrSessionReply {
@@ -728,18 +757,20 @@ final class SabrService: @unchecked Sendable {
     }
 
     private func request<T: Decodable>(_ path: String, query: [URLQueryItem] = [], method: String = "GET",
-        body: Data? = nil, allowedStatuses: Set<Int> = [200], allowEmpty: Bool = false) async throws -> T {
+        body: Data? = nil, allowedStatuses: Set<Int> = [200], allowEmpty: Bool = false,
+        traceId: String? = nil) async throws -> T {
         var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)
         components?.queryItems = query.isEmpty ? nil : query
         guard let address = components?.url else { throw SabrFailure.invalidResponse("URL") }
         let data = try await read(address, method: method, body: body,
-                                  allowedStatuses: allowedStatuses, pathForError: path).data
+                                  allowedStatuses: allowedStatuses,
+                                  pathForError: path, traceId: traceId).data
         if allowEmpty, let empty = EmptyReply() as? T { return empty }
         return try json.decode(T.self, from: data)
     }
 
     private func read(_ address: URL, method: String, body: Data?, allowedStatuses: Set<Int>,
-                      pathForError: String) async throws -> (data: Data, response: HTTPURLResponse) {
+                      pathForError: String, traceId: String? = nil) async throws -> (data: Data, response: HTTPURLResponse) {
         var req = URLRequest(url: address)
         req.httpMethod = method
         if method == "POST" {
@@ -748,6 +779,11 @@ final class SabrService: @unchecked Sendable {
         }
         req.setValue(pathForError == "segment" ? "*/*" : "application/json", forHTTPHeaderField: "Accept")
         req.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        #if DEBUG
+        if let traceId {
+            req.setValue(traceId, forHTTPHeaderField: "X-Playback-Trace-ID")
+        }
+        #endif
         if let token = TypeTypeCredentials.shared.token(for: origin) {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -773,12 +809,27 @@ final class SabrService: @unchecked Sendable {
         var segmentPolls = 0
         var transportRetries = 0
         var didRefreshAuth = false
+        #if DEBUG
+        var httpAttempt = 0
+        #endif
         while true {
             try Task.checkCancellation()
             let result: (Data, URLResponse)
+            #if DEBUG
+            httpAttempt += 1
+            let httpStarted = ProcessInfo.processInfo.systemUptime
+            #endif
             do {
                 result = try await session.data(for: req)
             } catch {
+                #if DEBUG
+                if let traceId {
+                    NSLog("TypeType SABR SESSION HTTP traceId=%@ attempt=%d status=0 durationMs=%d errorType=%@",
+                          traceId, httpAttempt,
+                          Int((ProcessInfo.processInfo.systemUptime - httpStarted) * 1_000),
+                          String(describing: type(of: error)))
+                }
+                #endif
                 if let delay = transportRetry.delayNanoseconds(
                     method: method, path: pathForError,
                     retries: transportRetries, error: error
@@ -802,6 +853,13 @@ final class SabrService: @unchecked Sendable {
             guard let http = response as? HTTPURLResponse else {
                 throw SabrFailure.invalidResponse("HTTP response")
             }
+            #if DEBUG
+            if let traceId {
+                NSLog("TypeType SABR SESSION HTTP traceId=%@ attempt=%d status=%d durationMs=%d",
+                      traceId, httpAttempt, http.statusCode,
+                      Int((ProcessInfo.processInfo.systemUptime - httpStarted) * 1_000))
+            }
+            #endif
             if http.statusCode == 401, !didRefreshAuth,
                let header = req.value(forHTTPHeaderField: "Authorization"),
                header.hasPrefix("Bearer ") {
