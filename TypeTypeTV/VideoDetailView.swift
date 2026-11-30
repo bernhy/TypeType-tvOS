@@ -521,6 +521,9 @@ struct VideoDetailView: View {
                   TVPlaylistPopupPresenter.shared.request == nil,
                   !TVPlaybackVisibility.shared.isVisible,
                   !playPauseRequested else { return }
+            // Only a confirmed Play/Pause on the detail page starts
+            // preparation. Merely opening details has no SABR traffic.
+            TVSabrBootstrapHandoff.shared.prepare(api: api, video: detailedVideo)
             playPauseRequested = true
         }
         .onExitCommand {
