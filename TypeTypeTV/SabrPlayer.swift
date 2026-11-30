@@ -250,6 +250,7 @@ final class SabrPlayerController: ObservableObject {
     private let audioRenderer = AVSampleBufferAudioRenderer()
     private let synchronizer = AVSampleBufferRenderSynchronizer()
     private var running: Task<Void, Never>?
+    private var preparedBootstrap: TVSabrBootstrapHandoff.Prepared?
     // Collapse a quick burst of Siri Remote presses into one server seek.
     // The UI's configured skip distance is still applied per press.
     private var pendingSeekTask: Task<Void, Never>?
@@ -277,6 +278,10 @@ final class SabrPlayerController: ObservableObject {
     private var startupMetrics = SabrStartupMetrics()
     private var startupStartedUptime: TimeInterval = 0
     private var startupMode = "start"
+    private var startupEarlyBootstrap = false
+    private var startupEarlyLeadMs = 0
+    private var startupBootstrapWaitMs = 0
+    private var startupBootstrapNetworkMs = 0
     private var startupDisplayProbeTask: Task<Void, Never>?
     private var rendererProbeTask: Task<Void, Never>?
     private var maxVideoDeliveryMs = 0
@@ -341,8 +346,12 @@ final class SabrPlayerController: ObservableObject {
         func elapsed(_ stage: SabrStartupMetrics.Stage) -> Int {
             startupMetrics.elapsedMs(for: stage) ?? -1
         }
-        NSLog("TypeType SABR STARTUP mode=%@ status=%@ bootstrapMs=%d sessionMs=%d audioQueuedMs=%d videoQueuedMs=%d clockMs=%d displayReadyMs=%d",
-              startupMode, status, elapsed(.bootstrap), elapsed(.session),
+        NSLog("TypeType SABR STARTUP mode=%@ status=%@ earlyBootstrap=%d earlyLeadMs=%d settingsMs=%d historyReadyMs=%d positionReadyMs=%d bootstrapWaitMs=%d bootstrapNetworkMs=%d bootstrapMs=%d sessionMs=%d audioQueuedMs=%d videoQueuedMs=%d clockMs=%d displayReadyMs=%d",
+              startupMode, status, startupEarlyBootstrap ? 1 : 0,
+              startupEarlyLeadMs, elapsed(.accountSettings),
+              elapsed(.historyReady), elapsed(.positionReady),
+              startupBootstrapWaitMs, startupBootstrapNetworkMs,
+              elapsed(.bootstrap), elapsed(.session),
               elapsed(.audioQueued), elapsed(.videoQueued),
               elapsed(.clockStarted), elapsed(.displayReady))
     }
@@ -402,9 +411,29 @@ final class SabrPlayerController: ObservableObject {
     private func prepareStart(api: TypeTypeAPI, video: VideoItem,
                               positionMs: Int64?, reusing: SabrSeekReuse?) {
         stop(preservingSessionId: reusing?.sessionId)
+        // No preparatory traffic for focused tiles, detail-only navigation,
+        // quality changes, seeks or recovery. One request per confirmed start.
+        let earlyBootstrap: TVSabrBootstrapHandoff.Prepared?
+        if reusing == nil, positionMs == nil,
+           TVSabrStartupExperiment.allows(
+               video, enabled: TVSabrStartupExperiment.enabled
+           ) {
+            earlyBootstrap = TVSabrBootstrapHandoff.shared.take(
+                api: api, video: video
+            ) ?? TVSabrBootstrapHandoff.make(api: api, video: video)
+        } else {
+            earlyBootstrap = nil
+        }
+        preparedBootstrap = earlyBootstrap
         #if DEBUG
         startupStartedUptime = ProcessInfo.processInfo.systemUptime
         startupMetrics = SabrStartupMetrics()
+        startupEarlyBootstrap = earlyBootstrap != nil
+        startupEarlyLeadMs = earlyBootstrap.map {
+            max(0, Int((startupStartedUptime - $0.startedUptime) * 1_000))
+        } ?? 0
+        startupBootstrapWaitMs = 0
+        startupBootstrapNetworkMs = 0
         startupMode = reusing != nil ? "seek-reuse" :
             (positionMs == nil ? "start-or-resume" :
              positionMs == 0 ? "restart-at-zero" : "seek-new-session")
@@ -428,7 +457,8 @@ final class SabrPlayerController: ObservableObject {
         let epoch = playbackEpoch
         running = Task {
             await run(api: api, video: video, explicitPositionMs: positionMs,
-                      buffer: settings, epoch: epoch, reusing: reusing)
+                      buffer: settings, epoch: epoch, reusing: reusing,
+                      earlyBootstrap: earlyBootstrap)
         }
     }
 
@@ -448,6 +478,10 @@ final class SabrPlayerController: ObservableObject {
         hasRecordedHistory = false
         running?.cancel()
         running = nil
+        // Awaiting Task.value alone does not cancel its producer. Ensure
+        // abandoning navigation stops the outstanding bootstrap request.
+        preparedBootstrap?.task.cancel()
+        preparedBootstrap = nil
         subtitleTask?.cancel()
         subtitleTask = nil
         sponsorLookupTask?.cancel()
@@ -960,9 +994,10 @@ final class SabrPlayerController: ObservableObject {
 
     private func run(api: TypeTypeAPI, video: VideoItem,
                      explicitPositionMs: Int64?, buffer: SabrBufferSettings,
-                     epoch: UInt64, reusing: SabrSeekReuse?) async {
+                     epoch: UInt64, reusing: SabrSeekReuse?,
+                     earlyBootstrap: TVSabrBootstrapHandoff.Prepared?) async {
         guard playbackEpoch == epoch, !Task.isCancelled else { return }
-        let service = reusing?.service ?? SabrService(api: api)
+        let service = reusing?.service ?? earlyBootstrap?.service ?? SabrService(api: api)
         playbackService = service
         // Retain ownership while the bootstrap resolves; stop() must still
         // be able to release the reused session if the user leaves meanwhile.
