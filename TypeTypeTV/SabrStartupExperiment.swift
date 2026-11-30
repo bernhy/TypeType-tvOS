@@ -36,15 +36,26 @@ final class TVSabrBootstrapHandoff {
     }
 
     static let shared = TVSabrBootstrapHandoff()
+    private static let maxUnclaimedAge: TimeInterval = 30
     private var pending: Prepared?
+
+    private static func fresh(_ preparation: Prepared) -> Bool {
+        ProcessInfo.processInfo.systemUptime - preparation.startedUptime <
+            maxUnclaimedAge
+    }
 
     /// When a new Play/Pause press selects a different tile, abandon only
     /// the previous unclaimed preparation. No request on navigation/focus.
     func prepare(api: TypeTypeAPI, video: VideoItem) {
         guard TVSabrStartupExperiment.allows(
             video, enabled: TVSabrStartupExperiment.enabled
-        ) else { return }
-        if let pending, pending.matches(api: api, video: video) { return }
+        ) else {
+            pending?.task.cancel()
+            pending = nil
+            return
+        }
+        if let pending, Self.fresh(pending),
+           pending.matches(api: api, video: video) { return }
         pending?.task.cancel()
         pending = Self.make(api: api, video: video)
     }
@@ -66,7 +77,7 @@ final class TVSabrBootstrapHandoff {
     func take(api: TypeTypeAPI, video: VideoItem) -> Prepared? {
         guard let prepared = pending else { return nil }
         pending = nil
-        guard prepared.matches(api: api, video: video) else {
+        guard Self.fresh(prepared), prepared.matches(api: api, video: video) else {
             prepared.task.cancel()
             return nil
         }
