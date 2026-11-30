@@ -76,6 +76,9 @@ final class TVSabrBootstrapHandoff {
         let service = injectedService ?? SabrService(api: api)
         let started = ProcessInfo.processInfo.systemUptime
         let url = video.url
+        // Bind the request to the account at the same instant the one-shot
+        // network task starts, not after it may have already completed.
+        let credential = TypeTypeCredentials.shared.token(for: api.origin)
         let task = Task {
             let response = try await service.bootstrap(videoURL: url)
             return TimedBootstrap(
@@ -86,7 +89,7 @@ final class TVSabrBootstrapHandoff {
         return Prepared(
             service: service, task: task, startedUptime: started,
             origin: api.origin.absoluteString, videoURL: url,
-            credential: TypeTypeCredentials.shared.token(for: api.origin)
+            credential: credential
         )
     }
 
@@ -101,9 +104,11 @@ final class TVSabrBootstrapHandoff {
     }
 
     func cancelUnclaimed(api: TypeTypeAPI, video: VideoItem) {
-        guard let prepared = pending, prepared.matches(api: api, video: video) else {
-            return
-        }
+        guard let prepared = pending,
+              prepared.origin == api.origin.absoluteString,
+              prepared.videoURL == video.url else { return }
+        // Even if the account switched while navigating, a pending
+        // request to this video should be cancelled when leaving it.
         pending = nil
         prepared.task.cancel()
     }
