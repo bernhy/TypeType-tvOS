@@ -1,0 +1,19 @@
+# Kopiere diese Datei nach build-tvos.conf und passe die Werte lokal an:
+#   cp build-tvos.conf.example build-tvos.conf
+# build-tvos.conf ist in .gitignore und darf nicht ins Repository.
+# Keine Passwoerter, Zertifikate oder private Schluessel eintragen.
+
+# Apple Developer Team-ID (10 Zeichen; OU im Developer-Zertifikat)
+TEAM="YOUR_TEAM_ID"
+
+# Apple-TV-Geraete-ID aus Xcode/devicectl (nur fuer "install" benoetigt)
+TV_ID="YOUR_APPLE_TV_DEVICE_ID"
+
+# Bundle-ID der Haupt-App, wie im lokalen Xcode-Projekt eingestellt.
+# Die Top-Shelf-Erweiterung muss dieselbe ID mit Suffix .topshelf haben.
+BUNDLE_ID="org.example.typetype.tv"
+
+# Optional: Pfade nur bei Bedarf anpassen (sonst verwendet das Skript
+# ~/Library/Developer/Xcode/DerivedData/TypeTypeTV-CLI und login.keychain-db).
+# DERIVED_DATA="$HOME/Library/Developer/Xcode/DerivedData/TypeTypeTV-CLI"
+# KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
