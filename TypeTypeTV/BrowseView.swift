@@ -229,6 +229,10 @@ struct BrowseView: View {
                         guard !playbackVisibility.isVisible,
                               playlistPopup.request == nil,
                               directPlaybackSelection == nil else { return }
+                        // A confirmed remote Play/Pause may prepare exactly
+                        // one SABR bootstrap while native navigation opens.
+                        // The default-off experiment never runs on tile focus.
+                        TVSabrBootstrapHandoff.shared.prepare(api: api, video: video)
                         directPlaybackSelection = TVDirectPlaybackRequest(
                             video: video, playbackQueue: queue,
                             onReturnedVideo: onReturn
