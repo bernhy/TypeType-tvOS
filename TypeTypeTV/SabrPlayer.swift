@@ -1066,12 +1066,22 @@ final class SabrPlayerController: ObservableObject {
             var earlyResult = earlyBootstrap?.task
             #if DEBUG
             let bootstrapWaitStarted = ProcessInfo.processInfo.systemUptime
+            var measuredEarlyNetworkMs: Int?
             #endif
             let bootstrap: SabrBootstrap = try await retryTransient {
                 do {
                     if let task = earlyResult {
                         earlyResult = nil
-                        return try await task.value
+                        let finished = try await task.value
+                        #if DEBUG
+                        if let earlyBootstrap {
+                            measuredEarlyNetworkMs = max(0, Int(
+                                (finished.completedUptime -
+                                    earlyBootstrap.startedUptime) * 1_000
+                            ))
+                        }
+                        #endif
+                        return finished.response
                     }
                     return try await service.bootstrap(videoURL: video.url)
                 } catch SabrFailure.server(let code, _) where
@@ -1094,9 +1104,11 @@ final class SabrPlayerController: ObservableObject {
             startupBootstrapWaitMs = max(0, Int(
                 (bootstrapReadyAt - bootstrapWaitStarted) * 1_000
             ))
-            let bootstrapSentAt = earlyBootstrap?.startedUptime ?? bootstrapWaitStarted
-            startupBootstrapNetworkMs = max(0, Int(
-                (bootstrapReadyAt - bootstrapSentAt) * 1_000
+            // For successful preloads, do not count time already spent
+            // waiting for privacy/resume after HTTP finished.
+            // Baseline/fallback measures from first local await to success.
+            startupBootstrapNetworkMs = measuredEarlyNetworkMs ?? max(0, Int(
+                (bootstrapReadyAt - bootstrapWaitStarted) * 1_000
             ))
             noteStartup(.bootstrap)
             #endif
