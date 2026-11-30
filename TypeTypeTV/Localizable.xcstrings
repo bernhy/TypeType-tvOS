@@ -2521,6 +2521,118 @@
         }
       }
     },
+    "settings.sabrStartupExperimentTitle": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SABR-Startzeitvergleich"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SABR startup comparison"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparaison du démarrage SABR"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comparación del inicio SABR"
+          }
+        }
+      }
+    },
+    "settings.sabrStartupExperimentSummary": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentelle Vorbereitung · standardmäßig aus"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimental preparation · off by default"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Préparation expérimentale · désactivée par défaut"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preparación experimental · desactivada por defecto"
+          }
+        }
+      }
+    },
+    "settings.sabrStartupExperimentToggle": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frühen SABR-Bootstrap verwenden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use early SABR bootstrap"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser le démarrage SABR anticipé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usar inicio SABR anticipado"
+          }
+        }
+      }
+    },
+    "settings.sabrStartupExperimentHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur beim bestätigten Abspielen: SABR-Bootstrap parallel zu Einstellungen und Wiedergabeposition vorbereiten. Kein Vorladen beim Kachelfokus oder bloßen Öffnen der Details. Aus = bisheriger Playerstart; Debug-Logs vergleichen beide Modi. Kein zusätzlicher Streamabruf."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only after confirming Play: request SABR bootstrap in parallel with account settings and resume position. Never preload on tile focus or just opening details. Off uses the existing startup; Debug logs compare both modes. No extra full-stream request."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uniquement après lecture confirmée : préparer SABR en parallèle des réglages et de la reprise. Aucun préchargement au focus ou à l’ouverture des détails. Désactivé : démarrage d’origine. Les journaux Debug comparent les modes."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo tras confirmar la reproducción: preparar SABR en paralelo con los ajustes y la posición. Sin precarga al enfocar o abrir detalles. Desactivado: inicio original. Los registros Debug comparan ambos modos."
+          }
+        }
+      }
+    },
     "settings.hardware": {
       "localizations": {
         "de": {
