@@ -1,6 +1,6 @@
-# Copy this template to build-tvos.conf and edit it for your Mac:
-#   cp build-tvos.conf.example build-tvos.conf
-# build-tvos.conf is ignored by Git. Do not commit your local configuration.
+# From the repository root, copy this template and edit it for your Mac:
+#   cp scripts/build-tvos.conf.example scripts/build-tvos.conf
+# scripts/build-tvos.conf is ignored by Git. Do not commit your local configuration.
 # Do not store passwords, certificates, or private keys in this file.
 
 # Apple Developer Team ID (10 characters; the OU field in the signing certificate).

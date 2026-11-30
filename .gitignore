@@ -27,4 +27,5 @@ TypeTypeTV/Assets.xcassets/App Icon & Top Shelf Image.brandassets/**/*.png
 TypeTypeTV/Assets.xcassets/TypeTypeLogo.imageset/typetype-logo.png
 
 # Local tvOS signing / device configuration (example stays versioned)
-/build-tvos.conf
+/scripts/build-tvos.conf
+/build-tvos.conf  # legacy location: keep ignored to prevent accidental exposure
