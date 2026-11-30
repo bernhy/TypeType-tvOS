@@ -2505,7 +2505,6 @@ final class SabrPlayerController: ObservableObject {
     private func loadDecodedFragment<T>(
         cache: SabrFragmentCache, service: SabrService, url: String,
         sessionId: String, itag: Int, generation: Int64,
-        startupBytesStage: SabrStartupMetrics.Stage,
         decode: (Data) async throws -> T
     ) async throws -> (bytes: Data, value: T) {
         let first = try await cache.data(for: url) {
@@ -2515,7 +2514,9 @@ final class SabrPlayerController: ObservableObject {
         }
         #if DEBUG
         // Availability to decoder (possibly cached), not network arrival.
-        noteStartup(startupBytesStage)
+        // Infer the track from the already-passed itag; no Release argument.
+        if itag == currentAudioItag { noteStartup(.audioBytesReady) }
+        if itag == currentVideoItag { noteStartup(.videoBytesReady) }
         #endif
         do {
             return (first, try await decode(first))
@@ -2662,8 +2663,7 @@ final class SabrPlayerController: ObservableObject {
                 #endif
                 let (bytes, rawSamples) = try await loadDecodedFragment(
                     cache: cache, service: service, url: segment.url,
-                    sessionId: sid, itag: choice.audio.itag, generation: gen,
-                    startupBytesStage: .audioBytesReady
+                    sessionId: sid, itag: choice.audio.itag, generation: gen
                 ) { bytes in
                     try await SabrDirectMP4Reader.compressedSamples(
                         initialization: audioInit, fragment: bytes,
@@ -2805,8 +2805,7 @@ final class SabrPlayerController: ObservableObject {
                 #endif
                 let (bytes, videoBatch) = try await loadDecodedFragment(
                     cache: cache, service: service, url: segment.url,
-                    sessionId: sid, itag: choice.video.itag, generation: gen,
-                    startupBytesStage: .videoBytesReady
+                    sessionId: sid, itag: choice.video.itag, generation: gen
                 ) { bytes in
                     try await SabrDirectMP4Reader.compressedSeekVideo(
                         initialization: videoInit, fragment: bytes,
