@@ -165,31 +165,7 @@ struct PreferencesView: View {
             }
         }
         .sheet(isPresented: $showDeleteAccountSheet) {
-            TVDeleteAccountSheet(api: api) { info in
-                let credentials = TypeTypeCredentials.shared
-                var allRemoved = true
-                for id in info.profileIDs {
-                    if !credentials.forget(id, for: api.origin) { allRemoved = false }
-                    TVTopShelfAccountPreferences().remove(accountID: id, origin: api.origin)
-                    topShelfAllowed.removeValue(forKey: id)
-                }
-                // Do not touch a different account that was selected while
-                // the server processed the confirmed request.
-                let current = credentials.token(for: api.origin)
-                if current == info.token ||
-                    current.flatMap(TVJWTClaims.userID(from:)).map(info.profileIDs.contains) == true {
-                    credentials.clear(for: api.origin)
-                    accountIdentity = nil
-                    TVLocalProgress.shared.clear()
-                    remote = nil
-                    remoteError = nil
-                    onAccountChanged()
-                }
-                savedAccounts = credentials.savedAccounts(for: api.origin)
-                refreshTopShelfChoices()
-                showDeleteAccountSheet = false
-                status = TVL10n.value(allRemoved ? "settings.accountDeleted" : "settings.accountDeletedLocalWarning")
-            }
+            TVDeleteAccountSheet(api: api, onDeleted: accountDeleted)
         }
         .confirmationDialog(
             TVL10n.value("settings.logoutConfirm"),
@@ -1159,6 +1135,33 @@ struct PreferencesView: View {
         }
         savedAccounts = credentials.savedAccounts(for: api.origin)
         status = TVL10n.value("settings.profileRemoved")
+    }
+
+    @MainActor
+    private func accountDeleted(_ info: TVAccountDeletionInfo) {
+        let credentials = TypeTypeCredentials.shared
+        var allRemoved = true
+        for id in info.profileIDs {
+            if !credentials.forget(id, for: api.origin) { allRemoved = false }
+            TVTopShelfAccountPreferences().remove(accountID: id, origin: api.origin)
+            topShelfAllowed.removeValue(forKey: id)
+        }
+        // Do not touch a different account that was selected while
+        // the server processed the confirmed request.
+        let current = credentials.token(for: api.origin)
+        if current == info.token ||
+            current.flatMap(TVJWTClaims.userID(from:)).map(info.profileIDs.contains) == true {
+            credentials.clear(for: api.origin)
+            accountIdentity = nil
+            TVLocalProgress.shared.clear()
+            remote = nil
+            remoteError = nil
+            onAccountChanged()
+        }
+        savedAccounts = credentials.savedAccounts(for: api.origin)
+        refreshTopShelfChoices()
+        showDeleteAccountSheet = false
+        status = TVL10n.value(allRemoved ? "settings.accountDeleted" : "settings.accountDeletedLocalWarning")
     }
 
     @MainActor

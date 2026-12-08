@@ -178,6 +178,7 @@ enum TypeTypeError: LocalizedError {
     case videoUnavailable
     case retryAfter(Int, String, Int)
     case serverDetails(Int, String, String)
+    case blocked(Int, String, TVStreamProblem)
     case loginMissingFields
     case loginInvalidCredentials
     case loginDisabled
@@ -202,7 +203,7 @@ enum TypeTypeError: LocalizedError {
             return TVL10n.value("player.videoUnavailable")
         case .retryAfter(let status, let route, let seconds):
             return TVL10n.formatted("error.retryAfter", status, seconds, route)
-        case .serverDetails(_, _, let message):
+        case .serverDetails(_, _, let message), .blocked(_, let message, _):
             return message
         case .loginMissingFields:
             return TVL10n.value("login.missingFields")

@@ -20,7 +20,10 @@ struct TVAccountDeletionInfo {
 enum TVAccountDeletionError: LocalizedError {
     case confirmation, lastAdmin
     var errorDescription: String? {
-        TVL10n.value(self == .confirmation ? "settings.accountDeleteWrong" : "settings.accountDeleteLastAdmin")
+        switch self {
+        case .confirmation: return TVL10n.value("settings.accountDeleteWrong")
+        case .lastAdmin: return TVL10n.value("settings.accountDeleteLastAdmin")
+        }
     }
 }
 
@@ -48,10 +51,14 @@ struct TVDeleteAccountSheet: View {
                 if info.managedByOidc {
                     TextField("settings.accountDeleteEmail", text: $confirmation)
                         .textContentType(.emailAddress)
-                        .autocapitalization(.none)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
+                        .keyboardType(.emailAddress)
                 } else {
                     SecureField("settings.accountDeletePassword", text: $confirmation)
                         .textContentType(.password)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled(true)
                 }
                 Button("settings.accountDeleteTitle", role: .destructive) {
                     confirming = true

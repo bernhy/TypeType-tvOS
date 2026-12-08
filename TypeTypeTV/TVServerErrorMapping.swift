@@ -67,6 +67,11 @@ enum TVServerErrorMapping {
         // A non-YouTube extractor's terminal 422/no_playable_streams is
         // permanent for this video. The same code during SABR setup may
         // recover with another session or codec and must remain retryable.
+        if (400..<500).contains(status), let problem, problem.isYoutubeRestriction,
+           route.contains("streams/youtube/") {
+            return .blocked(status, displayedMessage(status: status, route: route,
+                problem: problem, headerRequestID: response.value(forHTTPHeaderField: "X-Request-ID")), problem)
+        }
         let extractorUnavailable = status == 422 &&
             problem?.code == "no_playable_streams" && !route.contains("sabr")
         if [404, 410, 422].contains(status),
@@ -99,9 +104,8 @@ enum TVServerErrorMapping {
             return .resumeRefused(retrySeconds(response, problem: problem) ?? 4,
                                   TVL10n.value("player.resumeRefused"))
         }
-        if (400..<500).contains(status), let problem,
-           problem.youtubeVideoID != nil, let restriction = problem.restriction,
-           messageKeys[restriction] != nil {
+        if (400..<500).contains(status), let problem, problem.isYoutubeRestriction,
+           route.contains("sabr") {
             return .blocked(status, displayedMessage(status: status, route: route,
                 problem: problem, headerRequestID: response.value(forHTTPHeaderField: "X-Request-ID")), problem)
         }
@@ -125,6 +129,7 @@ enum TVServerErrorMapping {
     static func httpStatus(_ error: Error) -> Int? {
         if case TypeTypeError.http(let status, _) = error { return status }
         if case TypeTypeError.serverDetails(let status, _, _) = error { return status }
+        if case TypeTypeError.blocked(let status, _, _) = error { return status }
         return nil
     }
 }

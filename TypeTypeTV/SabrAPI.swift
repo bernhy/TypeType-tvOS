@@ -904,6 +904,28 @@ struct TVStreamProblem: Decodable {
         return VideoAddress.youtubeID(youtubeUrl)
     }
 
+    /// On older Kotlin servers only a typed restriction code may be present.
+    /// The video's own validated ID provides a safe, canonical watch link.
+    var isYoutubeRestriction: Bool {
+        let reason = restriction ?? code ?? ""
+        if restriction != nil {
+            return ["age_restricted", "geographic_restriction", "members_only",
+                    "paid_content", "private_content", "content_unavailable",
+                    "live_not_started", "scheduled_premiere"].contains(reason)
+        }
+        // Preserve the established terminal unavailable classification on
+        // older servers that do not send a restriction field or watch link.
+        return ["age_restricted", "geographic_restriction", "members_only",
+                "paid_content", "private_content", "youtube_session_required",
+                "youtube_session_rejected", "youtube_session_needs_reconnect"].contains(reason)
+    }
+
+    func youtubeWatchURL(for videoURL: String) -> URL? {
+        guard isYoutubeRestriction, let id = VideoAddress.youtubeID(videoURL) else { return nil }
+        if youtubeUrl != nil, youtubeVideoID != id { return nil }
+        return URL(string: "https://www.youtube.com/watch?v=" + id)
+    }
+
     var permitsYoutubeConnection: Bool {
         youtubeLoginAvailable == true &&
             ["age_restricted", "members_only"].contains(restriction ?? code ?? "")

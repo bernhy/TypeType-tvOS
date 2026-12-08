@@ -9,6 +9,7 @@ struct PlaybackView: View {
     @State private var hlsURL: URL?
     @State private var hlsMetadata: StreamInfo?
     @State private var errorMessage: String?
+    @State private var blockedProblem: TVStreamProblem?
 
     var body: some View {
         Group {
@@ -20,13 +21,15 @@ struct PlaybackView: View {
                                   onPlaybackEvent: onPlaybackEvent)
                     .ignoresSafeArea()
             } else if let errorMessage {
-                VStack(spacing: 25) {
-                    Text("player.failed").font(.largeTitle)
-                    Text(errorMessage).font(.body).multilineTextAlignment(.center)
-                    Button("common.retry") { Task { await prepare() } }
-                        .buttonStyle(.borderedProminent)
-                }
-                .padding(70)
+                SabrPlaybackErrorDialog(
+                    unavailable: blockedProblem?.isPermanentlyUnavailable == true,
+                    failure: errorMessage,
+                    youtubeURL: blockedProblem?.youtubeWatchURL(for: video.url),
+                    connectionURL: blockedProblem?.permitsYoutubeConnection == true
+                        ? api.origin.appendingPathComponent("youtube-session") : nil,
+                    onRetry: { Task { await prepare() } },
+                    onBack: { dismiss() }
+                )
             } else {
                 ProgressView("player.preparing")
             }
@@ -44,6 +47,7 @@ struct PlaybackView: View {
     @MainActor
     private func prepare() async {
         errorMessage = nil
+        blockedProblem = nil
         let policy = TVStreamRecoveryPolicy()
         let started = Date()
         for attempt in 1...policy.maxAttempts {
@@ -62,6 +66,12 @@ struct PlaybackView: View {
             } catch TypeTypeError.videoUnavailable {
                 errorMessage = TVL10n.value("player.videoUnavailable")
                 onPlaybackEvent?(.unavailable)
+                return
+            } catch TypeTypeError.blocked(_, let message, let problem) {
+                guard !Task.isCancelled else { return }
+                blockedProblem = problem
+                errorMessage = message
+                if problem.isPermanentlyUnavailable { onPlaybackEvent?(.unavailable) }
                 return
             } catch {
                 guard let delay = policy.delayNanoseconds(
