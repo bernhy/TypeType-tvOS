@@ -287,6 +287,13 @@ struct TypeTypeAPI {
         injectedToken ?? TypeTypeCredentials.shared.token(for: origin)
     }
 
+    // Read the existing token subject only to suppress guest history locally.
+    // The server remains the sole authority for authentication/authorization.
+    var isGuestSession: Bool {
+        guard let token = accountToken, !token.isEmpty else { return true }
+        return TVJWTClaims.userID(from: token)?.hasPrefix("guest:") == true
+    }
+
     // Account-specific metadata must not leak between household profiles.
     // This key is process-local and never appears in logs or HTTP requests.
     var metadataCacheScope: String {
@@ -581,7 +588,7 @@ struct TypeTypeAPI {
     /// 30-60 independent network requests while browsing a thumbnail grid.
     func withProgress(_ videos: [VideoItem]) async -> [VideoItem] {
         let uniqueURLs = Array(Set(videos.map(\.url).filter { !$0.isEmpty }))
-        guard !uniqueURLs.isEmpty, accountToken != nil else { return videos }
+        guard !uniqueURLs.isEmpty, !isGuestSession else { return videos }
         var values: [String: Int64] = [:]
         for start in stride(from: 0, to: uniqueURLs.count, by: 100) {
             let group = Array(uniqueURLs[start..<min(start + 100, uniqueURLs.count)])
@@ -737,6 +744,7 @@ struct TypeTypeAPI {
     /// unique videos after deduplication. Fetch explicit pages by raw OFFSET;
     /// the UI merges unique videos and requests additional pages as needed.
     func historyPage(offset: Int, limit: Int = 100) async throws -> [VideoItem] {
+        guard !isGuestSession else { return [] }
         let rows: [TVHistoryDTO] = try await get("history", query: [
             URLQueryItem(name: "limit", value: String(max(1, min(1_000, limit)))),
             URLQueryItem(name: "offset", value: String(max(0, offset)))
@@ -747,6 +755,7 @@ struct TypeTypeAPI {
     func library(_ section: TVLibrarySection) async throws -> [VideoItem] {
         switch section {
         case .history:
+            guard !isGuestSession else { return [] }
             let rows: [TVHistoryDTO] = try await get("history")
             return TVHistoryDeduplicator.unique(rows.map(\.video))
         case .favorites:
@@ -814,7 +823,7 @@ struct TypeTypeAPI {
     /// PUT progress?url=<video-url> with {"position": milliseconds}.
     /// HTTP 404 means no saved position. No token means no account progress.
     func savedPosition(videoURL: String) async throws -> Int64? {
-        guard accountToken != nil else { return nil }
+        guard !isGuestSession else { return nil }
         let url = try TVLibraryRoutes.mediaURL(
             base: base, collection: "progress", videoURL: videoURL
         )
@@ -834,7 +843,7 @@ struct TypeTypeAPI {
     }
 
     func savePosition(videoURL: String, milliseconds: Int64) async throws {
-        guard accountToken != nil else { return }
+        guard !isGuestSession else { throw TypeTypeError.http(401, "progress") }
         guard var parts = URLComponents(
             url: base.appendingPathComponent("progress"),
             resolvingAgainstBaseURL: false
@@ -852,7 +861,7 @@ struct TypeTypeAPI {
     /// This endpoint is authenticated and syncs the same grayscale status to
     /// other TypeType clients. A guest without a token must not report success.
     func setWatched(_ watched: Bool, video: VideoItem) async throws {
-        guard accountToken?.isEmpty == false else {
+        guard !isGuestSession else {
             throw TypeTypeError.http(401, "progress")
         }
         guard !TVLiveStreamDisplayPolicy.isOngoing(video), let duration = video.duration,
@@ -866,7 +875,7 @@ struct TypeTypeAPI {
     }
 
     func addHistory(video: VideoItem, milliseconds: Int64) async throws {
-        guard accountToken != nil else { return }
+        guard !isGuestSession else { return }
         try await writeLibrary(
             base.appendingPathComponent("history"), method: "POST",
             body: try JSONEncoder().encode(
@@ -932,9 +941,7 @@ struct TypeTypeAPI {
 
     /// Account-owned server history, newest first. Never use device UserDefaults.
     func searchHistory(limit: Int = 100) async throws -> [TVSearchHistoryItem] {
-        guard let token = accountToken, !token.isEmpty else {
-            throw TypeTypeError.http(401, "search-history")
-        }
+        guard !isGuestSession else { return [] }
         return try await get("search-history", query: [
             URLQueryItem(name: "page", value: "1"),
             URLQueryItem(name: "limit", value: String(min(100, max(1, limit))))
@@ -942,6 +949,7 @@ struct TypeTypeAPI {
     }
 
     func addSearchHistory(_ query: String) async throws -> TVSearchHistoryItem {
+        guard !isGuestSession else { throw TypeTypeError.http(401, "search-history") }
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { throw TypeTypeError.unexpectedResponse }
         return try await postJSON("search-history",
@@ -949,6 +957,7 @@ struct TypeTypeAPI {
     }
 
     func clearSearchHistory() async throws {
+        guard !isGuestSession else { return }
         try await writeLibrary(base.appendingPathComponent("search-history"),
                                method: "DELETE", body: nil)
     }

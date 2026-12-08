@@ -191,7 +191,7 @@ final class TVHLSPlaybackController: ObservableObject {
         // history entries while the server's privacy choice is unknown.
         let settings = try? await api.accountSettings()
         sponsorSettings = settings
-        let allowed = settings != nil &&
+        let allowed = !api.isGuestSession && settings != nil &&
             settings?.disableWatchHistory != true && !TVLiveStreamDisplayPolicy.isOngoing(video)
         historyEnabled = allowed
         historyRecordingDisabled = settings?.disableWatchHistory == true && !TVLiveStreamDisplayPolicy.isOngoing(video)

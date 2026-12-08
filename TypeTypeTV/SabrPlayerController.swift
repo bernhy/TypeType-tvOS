@@ -972,7 +972,7 @@ final class SabrPlayerController: ObservableObject {
             // If settings cannot be loaded, do not silently record history.
             let settings = try? await api.accountSettings()
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
-            let historyAllowed = settings != nil &&
+            let historyAllowed = !api.isGuestSession && settings != nil &&
                 settings?.disableWatchHistory != true && !TVLiveStreamDisplayPolicy.isOngoing(video)
             historyEnabled = historyAllowed
             sponsorSettings = settings

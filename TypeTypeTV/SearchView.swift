@@ -495,7 +495,7 @@ struct SearchView: View {
     @MainActor
     private func saveSearchHistory(_ query: String) async {
         let scope = api.metadataCacheScope
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !api.isGuestSession else { return }
         savingHistoryCount += 1
         defer { savingHistoryCount -= 1 }
         do {
