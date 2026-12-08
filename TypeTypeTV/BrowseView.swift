@@ -708,7 +708,8 @@ struct VideoCard: View {
                 }
                 Group {
                     if TVLiveStreamDisplayPolicy.isOngoing(metadataVideo) {
-                        Text("video.liveBadge")
+                        Text(TVL10n.value(TVLiveStreamDisplayPolicy.isUpcoming(metadataVideo)
+                            ? "video.upcomingBadge" : "video.liveBadge"))
                             .font(.caption.bold())
                             .padding(8)
                             .background(TTTheme.accent,

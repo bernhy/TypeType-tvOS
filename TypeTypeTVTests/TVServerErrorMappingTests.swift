@@ -9,6 +9,67 @@ final class TVServerErrorMappingTests: XCTestCase {
                         headerFields: headers)!
     }
 
+    func test122RestrictionLinksAreCanonicalAndBoundToTheCurrentVideo() throws {
+        let body = Data(#"{"code":"youtube_session_required","restriction":"age_restricted","youtubeUrl":"https://www.youtube.com/watch?v=abc123def45","youtubeLoginAvailable":true}"#.utf8)
+        let mapped = TVServerErrorMapping.sabrError(
+            data: body, response: response(400), route: "streams/youtube/sabr/bootstrap"
+        )
+        guard case .blocked(400, _, let problem) = mapped else {
+            return XCTFail("Restriction must survive mapping")
+        }
+        XCTAssertEqual(problem.youtubeWatchURL(for: "https://youtu.be/abc123def45")?.absoluteString,
+                       "https://www.youtube.com/watch?v=abc123def45")
+        XCTAssertNil(problem.youtubeWatchURL(for: "https://youtu.be/abcdefghijk"))
+        XCTAssertTrue(problem.permitsYoutubeConnection)
+        XCTAssertFalse(SabrRecoveryPolicy().canRetry(mapped, completedAttempts: 1, elapsedSeconds: 0))
+        let legacy = try XCTUnwrap(TVServerErrorMapping.decoded(Data(#"{"code":"members_only"}"#.utf8)))
+        XCTAssertNotNil(legacy.youtubeWatchURL(for: "https://youtu.be/abc123def45"))
+        XCTAssertFalse(legacy.permitsYoutubeConnection)
+    }
+
+    func test122ResumeRefusalRetainsRetryAfterWithoutCodecFallback() {
+        let body = Data(#"{"code":"resume_refused","retryable":true,"retryAfterMs":4000,"startOver":true}"#.utf8)
+        let error = TVServerErrorMapping.sabrError(data: body, response: response(503), route: "sabr/playback/v")
+        guard case .resumeRefused(4, _) = error else {
+            return XCTFail("Resume refusal must retain the restart action")
+        }
+        let policy = SabrRecoveryPolicy()
+        XCTAssertTrue(policy.canRetry(error, completedAttempts: 1, elapsedSeconds: 0))
+        XCTAssertEqual(policy.delayNanoseconds(for: error, attempt: 1), 4_000_000_000)
+        XCTAssertFalse(SabrManualQualityFallbackPolicy.shouldTryNext(
+            error: error, initialized: false, currentIndex: 0, candidateCount: 2))
+    }
+
+    func test122UpcomingAndPostLiveFiltersRemainIndependent() throws {
+        var upcoming = VideoItem(id: "upcoming", title: "Scheduled", url: "https://youtu.be/abc123def45",
+                                 thumbnailUrl: nil, uploaderName: nil, duration: -1, isLive: false)
+        upcoming.isLiveContent = true
+        var live = VideoItem(id: "live", title: "Live", url: "https://youtu.be/abcdefghijk",
+                             thumbnailUrl: nil, uploaderName: nil, duration: -1, isLive: true)
+        live.isLiveContent = true
+        var archive = upcoming
+        archive.isPostLive = true
+        XCTAssertTrue(TVLiveStreamDisplayPolicy.isUpcoming(upcoming))
+        XCTAssertFalse(TVLiveStreamDisplayPolicy.isUpcoming(live))
+        XCTAssertFalse(TVLiveStreamDisplayPolicy.isUpcoming(archive))
+        XCTAssertEqual(TVLiveStreamDisplayPolicy.visible([upcoming, live, archive],
+            hideLiveStreams: false, hideUpcomingStreams: true), [live, archive])
+        XCTAssertEqual(TVLiveStreamDisplayPolicy.visible([upcoming, live, archive],
+            hideLiveStreams: true, hideUpcomingStreams: false), [upcoming, archive])
+        XCTAssertEqual(TVLiveStreamDisplayPolicy.visible([upcoming, live, archive],
+            hideLiveStreams: true), [archive])
+    }
+
+    func test122OptionalRepresentationSizeDoesNotAffectSelection() throws {
+        let video = try JSONDecoder().decode(SabrBootstrap.Video.self, from: Data(
+            #"{"itag":137,"codec":"avc1","height":1080,"contentLength":123456789}"#.utf8
+        ))
+        XCTAssertEqual(video.contentLength, 123456789)
+        XCTAssertFalse(SabrStreamSizeLabel.suffix(video.contentLength).isEmpty)
+        XCTAssertEqual(SabrStreamSizeLabel.suffix(0), "")
+        XCTAssertEqual(SabrStreamSizeLabel.suffix(nil), "")
+    }
+
     func testMissingOptionalErrorFieldsDecode() {
         let problem = TVServerErrorMapping.decoded(Data(#"{"error":"Not found"}"#.utf8))
         XCTAssertEqual(problem?.error, "Not found")

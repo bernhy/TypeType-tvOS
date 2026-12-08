@@ -90,3 +90,15 @@ Hardware feedback after the v1.19.1 server update confirmed persistence of `watc
 
 - Server: [SettingsItem](https://github.com/TypeType-Video/TypeType-Server/blob/v1.19.1/server-core/src/main/kotlin/dev/typetype/server/models/SettingsItem.kt), [SettingsRoutes](https://github.com/TypeType-Video/TypeType-Server/blob/v1.19.1/server-http/src/main/kotlin/dev/typetype/server/routes/SettingsRoutes.kt), [SabrPlaybackHandler](https://github.com/TypeType-Video/TypeType-Server/blob/v1.19.1/server-http/src/main/kotlin/dev/typetype/server/routes/SabrPlaybackHandler.kt).
 - tvOS: `TypeTypeTV/TypeTypeAPI.swift`, `SabrAPI.swift`, `SabrPlayer.swift`, `SabrDirect/`, `TVHLSPlayback.swift`, `PreferencesView.swift`, `TVServerSettings.swift`, `TVPlaybackProgress.swift`, `BrowseView.swift`.
+
+
+## TypeType 1.22.0 compatibility (2026-12-08)
+
+- SponsorBlock wire timestamps are milliseconds, converted once on decoding. Direct SponsorBlock fallback already uses seconds. The long-video regression has a dedicated unit test.
+- Optional `hideSubscriptionUpcomingStreams` separates upcoming streams/premieres from running lives in the existing global list policy. Old servers omitting the field retain the previous filter and do not display the new switch. Upcoming rows have their own badge; existing live transport routing remains intact.
+- Guest JWT subjects suppress history, progress and search-history calls without extra identity requests. Signed-in account behavior is retained. Top Shelf remains account-only.
+- Typed YouTube restrictions retain the reason, a canonical matching YouTube watch QR, and an optional TypeType account connection QR to `/youtube-session` only when explicitly available. QR codes are local and contain no token. Legacy typed Kotlin errors can use the current video's validated ID. A failed resume offers an explicit start at zero; bounded retries remain in place.
+- Video/audio option rows display the optional positive `contentLength` for the individual representation; missing values are omitted. No bandwidth estimator, speed test, auto-quality or codec-selection change was introduced.
+- Account deletion is a separate, explicit Settings action. Discovery requires 1.22+, a read-only 405 response at `/account`, and valid account/profile responses; this is a compatibility heuristic, not a standardized capability advertisement. No destructive probe, automatic DELETE retry, or deletion of other household accounts. Password or managed-account email and a second destructive confirmation are required. Only HTTP 204 is success; profile IDs from the server constrain local cleanup.
+- The 1.22 Go and frontend contracts are verified from source; the released Kotlin tag did not expose a matching new source revision in the audit. Live Kotlin support and actual tvOS device behavior still require verification. Plugins and server code are out of scope.
+- Code commits: `2fa2d7b`, `0e7269a`, `28607e9`, `4510b75`, `d9eef96`. CI and device tests are not assumed successful until observed.

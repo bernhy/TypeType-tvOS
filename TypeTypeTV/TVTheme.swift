@@ -18,9 +18,14 @@ enum TTTheme {
 
     static func accessibilityText(for video: VideoItem) -> String {
         let origin = video.uploaderName ?? ""
-        let duration = TVLiveStreamDisplayPolicy.isOngoing(video)
-            ? TVL10n.value("video.liveAccessibility") :
-            video.duration.map { time($0) } ?? ""
+        let duration: String
+        if TVLiveStreamDisplayPolicy.isUpcoming(video) {
+            duration = TVL10n.value("video.upcomingBadge")
+        } else {
+            duration = TVLiveStreamDisplayPolicy.isOngoing(video)
+                ? TVL10n.value("video.liveAccessibility") :
+                video.duration.map { time($0) } ?? ""
+        }
         return [video.title, origin, duration].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }

@@ -112,7 +112,8 @@ struct VideoDetailView: View {
             // A fixed GeometryReader height used to clip buttons on long
             // titles while the progress section overlapped them.
             VStack(alignment: .leading, spacing: 22) {
-                    Text(TVL10n.value(isOngoingLive ? "video.liveBadge" : "video.badge"))
+                    Text(TVL10n.value(TVLiveStreamDisplayPolicy.isUpcoming(detailedVideo)
+                        ? "video.upcomingBadge" : (isOngoingLive ? "video.liveBadge" : "video.badge")))
                         .font(.subheadline.bold()).tracking(2.5)
                         .foregroundStyle(TTTheme.accent)
                     Text(selectedDeArrow?.title ?? video.title)
@@ -160,7 +161,10 @@ struct VideoDetailView: View {
                             .foregroundStyle(.white.opacity(0.84))
                     }
                     HStack(spacing: 22) {
-                        if isOngoingLive {
+                        if TVLiveStreamDisplayPolicy.isUpcoming(detailedVideo) {
+                            Label("video.upcomingBadge", systemImage: "calendar")
+                                .foregroundStyle(TTTheme.accent)
+                        } else if isOngoingLive {
                             Label("video.liveStream", systemImage: "dot.radiowaves.left.and.right")
                                 .foregroundStyle(TTTheme.accent)
                         } else if let seconds = detailedVideo.duration, seconds > 0 {

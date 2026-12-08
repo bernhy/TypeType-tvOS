@@ -80,6 +80,82 @@ final class TVAPIWireTests: XCTestCase {
         )
     }
 
+    func test122GuestHistoryRequestsAreSuppressedBeforeTransport() async throws {
+        let host = "guest-privacy-122.invalid"
+        TVAPIWireProtocol.install(host: host) { _ in
+            XCTFail("Guest history must not reach the server")
+            return (500, Data())
+        }
+        let claims = Data(#"{"sub":"guest:example"}"#.utf8).base64EncodedString()
+        let api = try fixtureAPI(host: host, token: "header." + claims + ".signature")
+        XCTAssertTrue(api.isGuestSession)
+        let video = VideoItem(id: "v", title: "Video", url: "https://youtu.be/abc123def45",
+                              thumbnailUrl: nil, uploaderName: nil, duration: 300, isLive: false)
+        let history = try await api.historyPage(offset: 0)
+        let search = try await api.searchHistory()
+        let saved = try await api.savedPosition(videoURL: video.url)
+        let unchanged = await api.withProgress([video])
+        XCTAssertTrue(history.isEmpty)
+        XCTAssertTrue(search.isEmpty)
+        XCTAssertNil(saved)
+        XCTAssertEqual(unchanged, [video])
+        try await api.addHistory(video: video, milliseconds: 1000)
+        do {
+            try await api.savePosition(videoURL: video.url, milliseconds: 1000)
+            XCTFail("Guest must not report a successful progress write")
+        } catch TypeTypeError.http(401, _) {}
+        do {
+            _ = try await api.addSearchHistory("test")
+            XCTFail("Guest must not report a successful search write")
+        } catch TypeTypeError.http(401, _) {}
+    }
+
+    func test122AccountDeletionDiscoveryAndConfirmedRequest() async throws {
+        let host = "account-delete-122.invalid"
+        let lock = NSLock()
+        var methods: [String] = []
+        TVAPIWireProtocol.install(host: host) { request in
+            lock.withLock { methods.append((request.httpMethod ?? "") + " " + (request.url?.path ?? "")) }
+            switch (request.httpMethod, request.url?.path) {
+            case ("GET", "/api/instance"):
+                return (200, Data(#"{"name":"Test","version":"1.22.0","apiVersion":1}"#.utf8))
+            case ("GET", "/api/account"): return (405, Data())
+            case ("GET", "/api/profile/account"):
+                return (200, Data(#"{"managedByOidc":false}"#.utf8))
+            case ("GET", "/api/profiles"):
+                return (200, Data(#"{"profiles":[{"id":"owner"},{"id":"child"}],"activeProfileId":"owner"}"#.utf8))
+            case ("DELETE", "/api/account"):
+                let body = try? JSONDecoder().decode([String:String].self, from: request.httpBody ?? Data())
+                XCTAssertEqual(body, ["currentPassword": "fixture-password"])
+                return (204, Data())
+            default:
+                XCTFail("Unexpected request")
+                return (404, Data())
+            }
+        }
+        let api = try fixtureAPI(host: host)
+        let discovered = try await api.accountDeletionInfo()
+        let info = try XCTUnwrap(discovered)
+        XCTAssertEqual(info.profileIDs, Set(["owner", "child"]))
+        XCTAssertFalse(lock.withLock { methods }.contains(where: { $0.hasPrefix("DELETE") }))
+        try await api.deleteOwnAccount(info, confirmation: "fixture-password")
+        XCTAssertEqual(lock.withLock { methods }.filter { $0.hasPrefix("DELETE") }, ["DELETE /api/account"])
+    }
+
+    func test122AccountDeletionUnavailableOnLegacyRoute() async throws {
+        let host = "account-delete-unavailable-122.invalid"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            if request.url?.path == "/api/instance" {
+                return (200, Data(#"{"name":"Test","version":"1.22.0","apiVersion":1}"#.utf8))
+            }
+            XCTAssertEqual(request.url?.path, "/api/account")
+            return (404, Data())
+        }
+        let info = try await fixtureAPI(host: host).accountDeletionInfo()
+        XCTAssertNil(info)
+    }
+
     func testOfflineFormerServerNeverDeletesOrInvalidatesLocalLogin() async throws {
         let host = "inactive-offline-\(UUID().uuidString.lowercased()).invalid"
         let old = try XCTUnwrap(URL(string: "https://\(host)/"))
