@@ -524,6 +524,59 @@ struct TypeTypeAPI {
     }
 
     /// These are account-level preferences shared with the Android and web clients.
+    /// Only a user explicitly opening account deletion triggers discovery.
+    /// The published 1.22 Go route responds 405 to a read-only GET /account.
+    /// A version number alone (notably a Kotlin build) does not establish support.
+    func accountDeletionInfo() async throws -> TVAccountDeletionInfo? {
+        guard !isGuestSession, let token = accountToken else { return nil }
+        let info = try await instance()
+        let parts = info.version.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
+            .split(separator: ".").compactMap { Int($0) }
+        guard parts.count >= 2, parts[0] > 1 || (parts[0] == 1 && parts[1] >= 22),
+              accountToken == token else { return nil }
+        let (_, reply) = try await session.data(for: authorizedRequest(
+            base.appendingPathComponent("account"), method: "GET"
+        ))
+        guard let http = reply as? HTTPURLResponse, http.statusCode == 405,
+              accountToken == token else { return nil }
+        if let allow = http.value(forHTTPHeaderField: "Allow"),
+           !allow.uppercased().split(separator: ",").contains(where: {
+               $0.trimmingCharacters(in: .whitespaces) == "DELETE"
+           }) { return nil }
+        let identity: TVAccountDeletionIdentity = try await get("profile/account")
+        let profiles: TVAccountDeletionProfiles = try await get("profiles")
+        guard accountToken == token,
+              !profiles.profiles.isEmpty,
+              profiles.profiles.contains(where: { $0.id == profiles.activeProfileId })
+        else { return nil }
+        return TVAccountDeletionInfo(managedByOidc: identity.managedByOidc,
+            profileIDs: Set(profiles.profiles.map(\.id)), token: token)
+    }
+
+    /// The destructive request is never a capability probe, and is never
+    /// automatically retried after a network failure or account change.
+    func deleteOwnAccount(_ info: TVAccountDeletionInfo, confirmation: String) async throws {
+        guard !isGuestSession, accountToken == info.token, !confirmation.isEmpty else {
+            throw TypeTypeError.http(401, "account")
+        }
+        var request = authorizedRequest(base.appendingPathComponent("account"), method: "DELETE")
+        request.setValue("Bearer " + info.token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let key = info.managedByOidc ? "email" : "currentPassword"
+        request.httpBody = try JSONEncoder().encode([key: confirmation])
+        let (data, reply) = try await session.data(for: request)
+        guard let http = reply as? HTTPURLResponse else { throw TypeTypeError.unexpectedResponse }
+        guard http.statusCode == 204 else {
+            if http.statusCode == 403 {
+                throw TVAccountDeletionError.confirmation
+            }
+            if http.statusCode == 409 {
+                throw TVAccountDeletionError.lastAdmin
+            }
+            throw TVServerErrorMapping.apiError(data: data, response: http, route: "account")
+        }
+    }
+
     /// TypeType Server merges and validates the PUT payload with current settings.
     func accountSettings() async throws -> TVServerSettings {
         try await get("settings")

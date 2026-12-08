@@ -41,6 +41,7 @@ struct PreferencesView: View {
     @State private var confirmCertificateRemoval = false
     @State private var confirmLogout = false
     @State private var showAddAccountSheet = false
+    @State private var showDeleteAccountSheet = false
     @State private var accountIdentity: TVAccountIdentity?
     @State private var savedAccounts: [TVSavedAccount] = []
     // Local privacy opt-ins for the displayed household profiles. Only this
@@ -161,6 +162,33 @@ struct PreferencesView: View {
                 refreshTopShelfChoices()
                 showAddAccountSheet = false
                 onAccountChanged()
+            }
+        }
+        .sheet(isPresented: $showDeleteAccountSheet) {
+            TVDeleteAccountSheet(api: api) { info in
+                let credentials = TypeTypeCredentials.shared
+                var allRemoved = true
+                for id in info.profileIDs {
+                    if !credentials.forget(id, for: api.origin) { allRemoved = false }
+                    TVTopShelfAccountPreferences().remove(accountID: id, origin: api.origin)
+                    topShelfAllowed.removeValue(forKey: id)
+                }
+                // Do not touch a different account that was selected while
+                // the server processed the confirmed request.
+                let current = credentials.token(for: api.origin)
+                if current == info.token ||
+                    current.flatMap(TVJWTClaims.userID(from:)).map(info.profileIDs.contains) == true {
+                    credentials.clear(for: api.origin)
+                    accountIdentity = nil
+                    TVLocalProgress.shared.clear()
+                    remote = nil
+                    remoteError = nil
+                    onAccountChanged()
+                }
+                savedAccounts = credentials.savedAccounts(for: api.origin)
+                refreshTopShelfChoices()
+                showDeleteAccountSheet = false
+                status = TVL10n.value(allRemoved ? "settings.accountDeleted" : "settings.accountDeletedLocalWarning")
             }
         }
         .confirmationDialog(
@@ -804,6 +832,13 @@ struct PreferencesView: View {
                     .onMoveCommand { direction in
                         if direction == .up { focusedControl = "account.add" }
                     }
+                    // Discovery and confirmation happen only on explicit
+                    // entry into the separate account-deletion sheet.
+                    Button("settings.accountDeleteCheck", role: .destructive) {
+                        showDeleteAccountSheet = true
+                    }
+                    .buttonStyle(.bordered)
+                    .focused($focusedControl, equals: "account.delete")
                 }
 
                 if let accountError {

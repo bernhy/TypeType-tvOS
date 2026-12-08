@@ -65,7 +65,8 @@ struct SabrPlayerOptions: View {
                                 selectedItag: engine.fixedVideoItag
                             ), id: \.itag) { track in
                                 optionRow(
-                                    "\(track.height ?? 0)p · \(track.fps ?? 0) fps",
+                                    "\(track.height ?? 0)p · \(track.fps ?? 0) fps" +
+                                        SabrStreamSizeLabel.suffix(track.contentLength),
                                     checked: engine.fixedVideoItag == track.itag
                                 ) { onQuality(track.itag) }
                                 .focused($focusedQualityRow, equals: "quality.video.\(track.itag)")
@@ -259,7 +260,16 @@ enum SabrAudioOptionLabel {
     static func text(for track: SabrBootstrap.Audio) -> String {
         let name = track.audioTrackName ?? track.audioLocale ??
             "AAC · itag \(track.itag)"
-        guard let kbps = bitrateKbps(track.bitrate) else { return name }
-        return name + " · \(kbps) kbit/s"
+        let bitrate = bitrateKbps(track.bitrate).map { " · \($0) kbit/s" } ?? ""
+        return name + bitrate + SabrStreamSizeLabel.suffix(track.contentLength)
+    }
+}
+
+/// Size of the selected individual video/audio representation, not an
+/// estimated download or a combined multiplexed file. Absent values stay hidden.
+enum SabrStreamSizeLabel {
+    static func suffix(_ bytes: Int64?) -> String {
+        guard let bytes, bytes > 0 else { return "" }
+        return " · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
