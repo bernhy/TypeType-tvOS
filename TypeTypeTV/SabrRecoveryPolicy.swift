@@ -125,6 +125,8 @@ enum SabrRecoverySplicePolicy {
             case .server: return "http"
             case .expired: return "expired"
             case .throttled: return "throttled"
+            case .blocked: return "blocked"
+            case .resumeRefused: return "resume-refused"
             case .stalled: return "stalled"
             case .unsupported: return "unsupported"
             case .unavailable: return "unavailable"
@@ -323,6 +325,9 @@ struct SabrRecoveryPolicy {
         if case let SabrFailure.throttled(_, _, wait) = error {
             return max(defaultDelay, UInt64(wait) * 1_000_000_000)
         }
+        if case let SabrFailure.resumeRefused(wait, _) = error {
+            return max(defaultDelay, UInt64(wait) * 1_000_000_000)
+        }
         return defaultDelay
     }
 
@@ -334,7 +339,7 @@ struct SabrRecoveryPolicy {
         if let failure = error as? SabrFailure {
             switch failure {
             case .expired, .stalled: return true
-            case .throttled(_, _, let wait):
+            case .throttled(_, _, let wait), .resumeRefused(let wait, _):
                 return elapsedSeconds + Double(wait) <= maxRecoverySeconds
             case .server(let code, _):
                 return code == 404 || code == 408 || code == 410 ||
@@ -343,7 +348,7 @@ struct SabrRecoveryPolicy {
                 return description == "segment window timed out" ||
                     description == "SABR window stopped advancing" ||
                     description == "SABR segment gap before next media sample"
-            case .unsupported, .unavailable, .stopped: return false
+            case .unsupported, .unavailable, .stopped, .blocked: return false
             }
         }
         if let network = error as? URLError {

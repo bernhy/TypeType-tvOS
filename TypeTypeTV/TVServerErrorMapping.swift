@@ -39,7 +39,8 @@ enum TVServerErrorMapping {
     static func displayedMessage(status: Int, route: String, problem: TVStreamProblem?,
                                  headerRequestID: String?) -> String {
         let code = problem?.code?.lowercased() ?? ""
-        let title = messageKeys[code].map { TVL10n.value($0) } ??
+        let restriction = problem?.restriction?.lowercased() ?? ""
+        let title = (messageKeys[restriction] ?? messageKeys[code]).map { TVL10n.value($0) } ??
                     TVL10n.formatted("error.http", status, route)
         let requestID = safeRequestID(headerRequestID) ??
                         safeRequestID(problem?.requestId)
@@ -94,6 +95,16 @@ enum TVServerErrorMapping {
         // A terminal bootstrap 422 means no playable video formats exist.
         // Do not confuse that with a transient no-streams error while
         // preparing or recovering an already established SABR session.
+        if status == 503, let problem, problem.code == "resume_refused", problem.startOver == true {
+            return .resumeRefused(retrySeconds(response, problem: problem) ?? 4,
+                                  TVL10n.value("player.resumeRefused"))
+        }
+        if (400..<500).contains(status), let problem,
+           problem.youtubeVideoID != nil, let restriction = problem.restriction,
+           messageKeys[restriction] != nil {
+            return .blocked(status, displayedMessage(status: status, route: route,
+                problem: problem, headerRequestID: response.value(forHTTPHeaderField: "X-Request-ID")), problem)
+        }
         let bootstrapUnavailable = status == 422 &&
             problem?.code == "no_playable_streams" &&
             route.contains("streams/youtube/sabr/bootstrap")

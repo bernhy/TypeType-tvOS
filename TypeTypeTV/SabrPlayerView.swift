@@ -317,6 +317,19 @@ struct SabrPlayerView: View {
             SabrPlaybackErrorDialog(
                 unavailable: engine.playbackUnavailable,
                 failure: failure,
+                youtubeURL: engine.blockedVideoProblem?.youtubeVideoID.flatMap { id in
+                    guard id == VideoAddress.youtubeID(video.url) else { return nil }
+                    return URL(string: "https://www.youtube.com/watch?v=" + id)
+                },
+                connectionURL: engine.blockedVideoProblem?.permitsYoutubeConnection == true
+                    ? api.origin.appendingPathComponent("youtube-session") : nil,
+                onStartOver: engine.canStartOverAfterFailure ? {
+                    retainsStartupPosterImage = true
+                    showingStartupPoster = true
+                    startupPosterProbe &+= 1
+                    engine.start(api: api, video: video, positionMs: 0)
+                    reveal()
+                } : nil,
                 onRetry: {
                     retainsStartupPosterImage = true
                     showingStartupPoster = true

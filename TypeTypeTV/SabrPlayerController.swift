@@ -217,6 +217,8 @@ private struct SabrPrewarmedRecoverySession {
 final class SabrPlayerController: ObservableObject {
     @Published var state = TVL10n.value("player.starting")
     @Published var failure: String?
+    @Published private(set) var blockedVideoProblem: TVStreamProblem?
+    @Published private(set) var canStartOverAfterFailure = false
     @Published private(set) var playbackUnavailable = false
     @Published private(set) var playbackFinished = false
     @Published var selectionDescription = ""
@@ -420,6 +422,8 @@ final class SabrPlayerController: ObservableObject {
             0, time: CMTime(value: playbackPositionMs, timescale: 1_000)
         )
         failure = nil
+        blockedVideoProblem = nil
+        canStartOverAfterFailure = false
         playbackUnavailable = false
         playbackFinished = false
         state = TVL10n.value("player.connecting")
@@ -616,6 +620,8 @@ final class SabrPlayerController: ObservableObject {
         playbackPositionMs = targetMs
         positionMs = targetMs
         failure = nil
+        blockedVideoProblem = nil
+        canStartOverAfterFailure = false
         playbackUnavailable = false
         playbackFinished = false
         // Hold the last frame as a still while the new generation arrives.
@@ -1394,6 +1400,17 @@ final class SabrPlayerController: ObservableObject {
             state = TVL10n.value("player.failed")
         } catch {
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
+            if case let SabrFailure.blocked(_, _, problem) = error {
+                blockedVideoProblem = problem
+                playbackUnavailable = problem.isPermanentlyUnavailable
+            }
+            if case SabrFailure.resumeRefused = error {
+                canStartOverAfterFailure = playbackPositionMs > 0
+            } else {
+                // Older servers omit startOver. A user may still explicitly
+                // restart a failed resume; do not auto-reset saved progress.
+                canStartOverAfterFailure = playbackPositionMs > 0 && blockedVideoProblem == nil
+            }
             failure = error.localizedDescription
             isPlaying = false
             state = TVL10n.value("player.failed")
@@ -1888,6 +1905,8 @@ final class SabrPlayerController: ObservableObject {
                         case .expired: reason = "expired"
                         case .server: reason = "http"
                         case .throttled: reason = "throttled"
+                        case .blocked: reason = "blocked"
+                        case .resumeRefused: reason = "resume-refused"
                         case .unsupported: reason = "unsupported"
                         case .unavailable: reason = "unavailable"
                         case .stopped: reason = "stopped"

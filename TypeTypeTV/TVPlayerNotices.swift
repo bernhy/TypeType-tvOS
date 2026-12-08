@@ -93,7 +93,7 @@ enum SabrManualQualityFallbackPolicy {
             // A service denied to the account cannot be fixed by a codec.
             return status == 408 || status == 410 || status == 425 ||
                 (500...599).contains(status)
-        case .throttled, .unavailable, .stopped:
+        case .throttled, .unavailable, .stopped, .blocked, .resumeRefused:
             return false
         }
     }
@@ -121,6 +121,8 @@ enum SabrManualQualityFallbackPolicy {
         case .stalled: return "stalled"
         case .server(let status, _): return "http-\(status)"
         case .throttled: return "throttled"
+        case .blocked: return "blocked"
+        case .resumeRefused: return "resume-refused"
         case .unavailable: return "unavailable"
         case .stopped: return "stopped"
         }
@@ -140,7 +142,8 @@ enum SabrManualQualityFallbackPolicy {
         case .expired: return "player.formatErrorSession"
         case .stalled, .invalidResponse: return "player.formatErrorMedia"
         case .server: return "player.formatErrorServer"
-        case .throttled: return "player.formatErrorThrottled"
+        case .throttled, .resumeRefused: return "player.formatErrorThrottled"
+        case .blocked: return "player.formatErrorUnavailable"
         case .unavailable: return "player.formatErrorUnavailable"
         case .stopped: return "player.formatErrorGeneral"
         }

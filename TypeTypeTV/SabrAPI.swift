@@ -14,6 +14,7 @@ struct SabrBootstrap: Decodable {
         let fps: Int?
         let bitrate: Int?
         let deliveryMethod: String?
+        var contentLength: Int64? = nil
     }
     struct Audio: Decodable {
         let itag: Int
@@ -27,6 +28,7 @@ struct SabrBootstrap: Decodable {
         // Since TypeType 1.19.0, SABR audio matches extracted audio: kbit/s.
         // The default preserves memberwise initializers used by older tests.
         var bitrate: Int? = nil
+        var contentLength: Int64? = nil
     }
     let id: String?
     let hlsUrl: String?
@@ -203,6 +205,8 @@ enum SabrFailure: LocalizedError {
     case invalidResponse(String)
     case server(Int, String)
     case throttled(Int, String, Int)
+    case blocked(Int, String, TVStreamProblem)
+    case resumeRefused(Int, String)
     case unavailable
     case expired
     case stalled(String)
@@ -215,6 +219,7 @@ enum SabrFailure: LocalizedError {
         case .server(let code, let value): return TVL10n.formatted("error.sabrHTTP", code, value)
         case .throttled(let code, let value, _):
             return TVL10n.formatted("error.sabrHTTP", code, value)
+        case .blocked(_, let message, _), .resumeRefused(_, let message): return message
         case .unavailable: return TVL10n.value("player.unavailable")
         case .expired: return TVL10n.value("error.sabrExpired")
         case .stalled(let detail): return TVL10n.formatted("error.sabrReply", detail)
@@ -886,6 +891,23 @@ struct TVStreamProblem: Decodable {
     let code: String?
     let requestId: String?
     let retryAfterMs: Int?
+    let restriction: String?
+    let youtubeUrl: String?
+    let youtubeLoginAvailable: Bool?
+    let startOver: Bool?
+
+    // Only canonical YouTube video identifiers may be put into a QR code.
+    // Reconstruct the URL; do not display arbitrary server-provided hosts,
+    // paths, query strings or credentials.
+    var youtubeVideoID: String? {
+        guard let youtubeUrl else { return nil }
+        return VideoAddress.youtubeID(youtubeUrl)
+    }
+
+    var permitsYoutubeConnection: Bool {
+        youtubeLoginAvailable == true &&
+            ["age_restricted", "members_only"].contains(restriction ?? code ?? "")
+    }
 
     var isPermanentlyUnavailable: Bool {
         guard let code else { return false }
