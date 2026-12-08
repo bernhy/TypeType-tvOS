@@ -1,6 +1,62 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "settings.remoteUpcomingStreams": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bevorstehende Livestreams"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upcoming live streams"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diffusions à venir"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Directos próximos"
+          }
+        }
+      }
+    },
+    "settings.explain.subscriptionUpcomingStreams": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geplante Übertragungen und Premieren anzeigen. Laufende Livestreams bleiben separat einstellbar."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show scheduled streams and premieres separately from live broadcasts."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les diffusions et premières programmées séparément des directs en cours."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar emisiones y estrenos programados por separado de los directos en curso."
+          }
+        }
+      }
+    },
     "settings.accountTopShelf": {
       "localizations": {
         "de": {

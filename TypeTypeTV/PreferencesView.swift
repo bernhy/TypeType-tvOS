@@ -359,7 +359,9 @@ struct PreferencesView: View {
                     ProgressView("settings.remoteLoading")
                         .padding(18)
                 } else if let remote {
-                    ForEach(TVServerToggle.allCases) { field in
+                    ForEach(TVServerToggle.allCases.filter {
+                        $0 != .subscriptionUpcomingStreams || remote.hideSubscriptionUpcomingStreams != nil
+                    }) { field in
                         TVSettingsSwitchRow(
                             LocalizedStringKey(field.titleKey),
                             isOn: Binding(
@@ -922,8 +924,13 @@ struct PreferencesView: View {
         remoteError = nil
         Task {
             do {
-                remote = try await api.setAccountSetting(field.rawValue, value: .boolean(!enabled))
-                if let remote { TVContentPreferences.shared.apply(remote, api: api) }
+                let response = try await api.setAccountSetting(field.rawValue, value: .boolean(!enabled))
+                if field == .subscriptionUpcomingStreams,
+                   response.hideSubscriptionUpcomingStreams != !enabled {
+                    throw TypeTypeError.unexpectedResponse
+                }
+                remote = response
+                TVContentPreferences.shared.apply(response, api: api)
             } catch {
                 remote = previous
                 remoteError = error.localizedDescription

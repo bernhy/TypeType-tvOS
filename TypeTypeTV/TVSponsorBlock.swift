@@ -5,6 +5,27 @@ struct TVSponsorBlockSegment: Decodable, Hashable {
     let endTime: Double
     let category: String
     let action: String
+
+    // In-memory values and the direct SponsorBlock fallback are seconds.
+    init(startTime: Double, endTime: Double, category: String, action: String) {
+        self.startTime = startTime
+        self.endTime = endTime
+        self.category = category
+        self.action = action
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case startTime, endTime, category, action
+    }
+
+    // TypeType's wire contract uses milliseconds, independent of video length.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(startTime: try c.decode(Double.self, forKey: .startTime) / 1000,
+                  endTime: try c.decode(Double.self, forKey: .endTime) / 1000,
+                  category: try c.decode(String.self, forKey: .category),
+                  action: try c.decode(String.self, forKey: .action))
+    }
 }
 
 struct TVSponsorBlockActive: Equatable {
@@ -42,10 +63,8 @@ enum TVSponsorBlock {
 
     static func bounds(_ segment: TVSponsorBlockSegment, duration: Double) -> ClosedRange<Double>? {
         guard segment.startTime.isFinite && segment.endTime.isFinite else { return nil }
-        let ms = duration > 0 && segment.endTime > duration + 30
-        let factor = ms ? 0.001 : 1.0
-        let start = max(0, segment.startTime * factor)
-        let rawEnd = max(0, segment.endTime * factor)
+        let start = max(0, segment.startTime)
+        let rawEnd = max(0, segment.endTime)
         let end = duration > 0 ? min(duration, rawEnd) : rawEnd
         guard end > start else { return nil }
         return start...end

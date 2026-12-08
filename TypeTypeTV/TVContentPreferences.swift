@@ -13,9 +13,20 @@ enum TVLiveStreamDisplayPolicy {
         (item.isLive == true || item.isLiveContent == true)
     }
 
-    static func visible(_ items: [VideoItem], hideLiveStreams: Bool) -> [VideoItem] {
-        guard hideLiveStreams else { return items }
-        return items.filter { !isOngoing($0) }
+    // The 1.22 feed contract uses a negative duration for scheduled lives.
+    // Unknown duration alone is not evidence that a stream is upcoming.
+    static func isUpcoming(_ item: VideoItem) -> Bool {
+        item.isPostLive != true && item.isLiveContent == true &&
+            item.isLive != true && (item.duration ?? 0) < 0
+    }
+
+    static func visible(_ items: [VideoItem], hideLiveStreams: Bool,
+                        hideUpcomingStreams: Bool? = nil) -> [VideoItem] {
+        guard hideLiveStreams || hideUpcomingStreams == true else { return items }
+        return items.filter { item in
+            if isUpcoming(item), let hideUpcomingStreams { return !hideUpcomingStreams }
+            return !hideLiveStreams || !isOngoing(item)
+        }
     }
 }
 
@@ -90,7 +101,8 @@ final class TVContentPreferences: ObservableObject {
     /// items but respect the user's globally disabled live broadcasts.
     func withoutHiddenLivestreams(_ items: [VideoItem]) -> [VideoItem] {
         TVLiveStreamDisplayPolicy.visible(
-            items, hideLiveStreams: settings?.hideSubscriptionLiveStreams == true
+            items, hideLiveStreams: settings?.hideSubscriptionLiveStreams == true,
+            hideUpcomingStreams: settings?.hideSubscriptionUpcomingStreams
         )
     }
 

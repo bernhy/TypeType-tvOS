@@ -30,12 +30,24 @@ final class TVSponsorBlockPolicyTests: XCTestCase {
 
     func testMillisecondsNormalizationAndMinimumDuration() throws {
         let config = try settings(#"{"sponsorBlockMinimumDuration":5}"#)
-        XCTAssertEqual(TVSponsorBlock.target(segments: [segment(10_000, 20_000)],
+        let wire = try JSONDecoder().decode(TVSponsorBlockSegment.self, from: Data(
+            #"{"startTime":10000,"endTime":20000,"category":"sponsor","action":"skip"}"#.utf8
+        ))
+        XCTAssertEqual(TVSponsorBlock.target(segments: [wire],
             settings: config, position: 15, duration: 300, streamCategory: nil), 20)
         XCTAssertNil(TVSponsorBlock.target(segments: [segment(10, 13)],
             settings: config, position: 11, duration: 300, streamCategory: nil))
     }
  
+    func testEarlyMillisecondsInLongVideoAndDirectSeconds() throws {
+        let wire = try JSONDecoder().decode(TVSponsorBlockSegment.self, from: Data(
+            #"{"startTime":1000,"endTime":6000,"category":"sponsor","action":"skip"}"#.utf8
+        ))
+        XCTAssertEqual(wire, segment(1, 6))
+        XCTAssertEqual(TVSponsorBlock.target(segments: [wire], settings: try settings(),
+            position: 2, duration: 7200, streamCategory: nil), 6)
+    }
+
     func testNonSkipActionTypesNeverTriggerAutomaticSeek() throws {
         let config = try settings()
         for action in ["mute", "poi", "chapter", "full"] {
