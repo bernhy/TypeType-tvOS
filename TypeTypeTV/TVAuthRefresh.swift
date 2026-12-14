@@ -106,6 +106,14 @@ enum TVJWTClaims {
         }
         return json["sub"] as? String
     }
+
+    /// Retrying an old request with another household member's JWT would
+    /// read or mutate the wrong account. Token rotation is the only exception.
+    static func sameAccount(_ first: String, _ second: String) -> Bool {
+        if first == second { return true }
+        guard let subject = userID(from: first), !subject.isEmpty else { return false }
+        return subject == userID(from: second)
+    }
 }
 
 /// A shared single-flight refresh prevents simultaneous /auth/me, history,
@@ -118,12 +126,21 @@ actor TVAuthRefreshCoordinator {
     func refresh(origin: URL, session: URLSession, failedAccessToken: String) async throws -> String? {
         let credentials = TypeTypeCredentials.shared
         guard let current = credentials.token(for: origin), !current.isEmpty else { return nil }
-        if current != failedAccessToken { return current }
+        if current != failedAccessToken {
+            return TVJWTClaims.sameAccount(current, failedAccessToken) ? current : nil
+        }
 
-        let scope = origin.absoluteString
-        if let existing = pending[scope] { return try await existing.value }
+        let scope = origin.absoluteString + "|" + (TVJWTClaims.userID(from: failedAccessToken) ?? failedAccessToken)
+        if let existing = pending[scope] {
+            let result = try await existing.value
+            guard let result, let active = credentials.token(for: origin),
+                  TVJWTClaims.sameAccount(active, failedAccessToken),
+                  TVJWTClaims.sameAccount(result, active) else { return nil }
+            return result
+        }
         let task = Task<String?, Error> {
-            guard let refreshToken = credentials.refreshToken(for: origin) else {
+            guard credentials.token(for: origin) == failedAccessToken,
+                  let refreshToken = credentials.refreshToken(for: origin) else {
                 return nil
             }
             var request = URLRequest(url: origin.appendingPathComponent("api/auth/refresh"))
@@ -170,8 +187,11 @@ actor TVAuthRefreshCoordinator {
             // A user might have switched profile while the request was in flight.
             guard credentials.token(for: origin) == failedAccessToken,
                   credentials.refreshToken(for: origin) == refreshToken else {
-                return credentials.token(for: origin)
+                guard let active = credentials.token(for: origin),
+                      TVJWTClaims.sameAccount(active, failedAccessToken) else { return nil }
+                return active
             }
+            guard TVJWTClaims.sameAccount(reply.accessToken, failedAccessToken) else { return nil }
             let previousLabel = credentials.displayIdentifier(for: origin)
             guard credentials.saveRefreshToken(rotated, for: origin),
                   credentials.save(reply.accessToken, for: origin) else {

@@ -69,6 +69,8 @@ struct BrowseView: View {
     @State private var searchFocusRequest = 0
     @State private var sidebarIdentity: TVAccountIdentity?
     @State private var sessionRevoked = false
+    @State private var recoveringSession = false
+    @State private var loginRequiredAfterRevocation = false
     private var playbackVisibility = TVPlaybackVisibility.shared
     @ObservedObject private var playlistPopup = TVPlaylistPopupPresenter.shared
     @State private var settingsEntryGroup: TVSettingsGroup
@@ -129,8 +131,8 @@ struct BrowseView: View {
                             // A collapsed rail cannot steal focus from content.
                             // The native focus engine chooses within the enabled
                             // region; no post-transition correction is needed.
-                            .disabled(homeStartupFocusPending ||
-                                      focusRegion != .sidebar)
+                            .disabled(homeStartupFocusPending || recoveringSession ||
+                                      loginRequiredAfterRevocation || focusRegion != .sidebar)
                             .zIndex(1)
                     }
                 NavigationStack {
@@ -244,7 +246,15 @@ struct BrowseView: View {
                 .ignoresSafeArea(.container, edges: .leading)
                 // Keep the entire existing navigation screen visible beneath
                 // the picker instead of presenting an opaque tvOS sheet.
-                .disabled(playlistPopup.request != nil)
+                .disabled(playlistPopup.request != nil || recoveringSession)
+
+                if recoveringSession {
+                    ProgressView("login.accountChecking")
+                        .padding(40)
+                        .background(TTTheme.surface, in: RoundedRectangle(cornerRadius: 18))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .zIndex(11)
+                }
 
                 if let request = playlistPopup.request {
                     ZStack {
@@ -266,7 +276,8 @@ struct BrowseView: View {
             .background(TTTheme.ink.ignoresSafeArea())
             .task { await reloadSidebarIdentity(api: api) }
             .onOpenURL { url in
-                guard let snapshot = TVTopShelfSnapshotStore.read(),
+                guard !recoveringSession, !loginRequiredAfterRevocation,
+                      let snapshot = TVTopShelfSnapshotStore.read(),
                       let item = TVTopShelfSnapshotStore.item(
                           for: url, in: snapshot,
                           origin: api.origin.absoluteString,
@@ -282,11 +293,26 @@ struct BrowseView: View {
                 topShelfSelection = item
             }
             .onReceive(NotificationCenter.default.publisher(for: .typeTypeSessionRevoked)) { notice in
-                guard notice.object as? URL == api.origin,
+                guard notice.object as? URL == api.origin, !recoveringSession,
                       TypeTypeCredentials.shared.token(for: api.origin) == nil else { return }
-                sessionRevoked = true
+                recoveringSession = true
+                loginRequiredAfterRevocation = true
                 accountDidChange(api: api)
-                section = .account
+                open(.account)
+                Task { @MainActor in
+                    // The server may disallow guests. In that case keep the
+                    // account chooser accessible and ordinary browsing locked.
+                    do {
+                        try await SabrService(api: api).guestLogin()
+                    } catch {
+                        NSLog("TypeType AUTH guest recovery unavailable")
+                    }
+                    loginRequiredAfterRevocation = TypeTypeCredentials.shared.token(for: api.origin) == nil
+                    recoveringSession = false
+                    accountDidChange(api: api)
+                    open(.account)
+                    sessionRevoked = true
+                }
             }
             .alert(TVL10n.value("login.sessionRevoked"), isPresented: $sessionRevoked) {
                 Button("common.ok", role: .cancel) {}
@@ -487,12 +513,16 @@ struct BrowseView: View {
     private func accountDidChange(api: TypeTypeAPI) {
         // Unmount the previous user's Home/Library/player state immediately.
         // Later requests and progress UI must belong to the newly selected user.
+        if TypeTypeCredentials.shared.token(for: api.origin) != nil {
+            loginRequiredAfterRevocation = false
+        }
         TVLocalProgress.shared.clear()
         TVTopShelfPublisher.shared.clear()
         topShelfSelection = nil
         directPlaybackSelection = nil
         playlistPopup.finish()
         TVWatchLaterMembership.shared.invalidate()
+        TVPlaylistMembership.shared.invalidate(api: api)
         TVFavoriteMembership.shared.invalidate()
         TVContentPreferences.shared.invalidate()
         accountGeneration += 1
@@ -516,6 +546,7 @@ struct BrowseView: View {
     }
 
     private func open(_ destination: TVSection) {
+        guard !loginRequiredAfterRevocation || destination == .account || destination == .settings else { return }
         // Only explicit Right/Select or a Back on the Home menu icon
         // transfers ownership. A vertical sidebar move only previews.
         section = destination
@@ -537,6 +568,11 @@ struct BrowseView: View {
     }
 
     private func revealMenu() {
+        if recoveringSession { return }
+        if loginRequiredAfterRevocation {
+            if section == .settings { open(.account) }
+            return
+        }
         // Make the rail eligible for native focus before restoring the
         // selected section. No delayed correction or icon suppression.
         focusRegion = .sidebar

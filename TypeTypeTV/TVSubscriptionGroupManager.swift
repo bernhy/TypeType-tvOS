@@ -196,13 +196,13 @@ struct TVSubscriptionGroupManager: View {
         guard !saving else { return }
         saving = true
         error = nil
-        let scope = api.metadataCacheScope
+        let scope = api.accountIdentityScope
         Task { @MainActor in
             defer { saving = false }
             do {
-                guard api.metadataCacheScope == scope else { return }
+                guard api.accountIdentityScope == scope else { return }
                 try await action()
-                guard api.metadataCacheScope == scope else { return }
+                guard api.accountIdentityScope == scope else { return }
                 await reload(publish: true)
                 if focus == .create && !validName { focus = selectedID.map(Control.group) ?? .newName }
                 if focus == .delete && selectedID == nil { focus = .newName }
@@ -211,13 +211,13 @@ struct TVSubscriptionGroupManager: View {
     }
 
     private func reload(publish: Bool) async {
-        let scope = api.metadataCacheScope
+        let scope = api.accountIdentityScope
         defer { loading = false }
         do {
             async let list = api.subscriptionGroups()
             async let membership = api.subscriptionGroupMemberships()
             let (newGroups, newChannels) = try await (list, membership)
-            guard !Task.isCancelled, api.metadataCacheScope == scope else { return }
+            guard !Task.isCancelled, api.accountIdentityScope == scope else { return }
             groups = newGroups
             channels = newChannels.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             if !groups.contains(where: { $0.id == selectedID }) { selectedID = groups.first?.id }
