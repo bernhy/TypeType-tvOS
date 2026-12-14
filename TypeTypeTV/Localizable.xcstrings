@@ -1,6 +1,34 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "player.hlsStartupTimeout": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der HLS-Stream liefert keine Wiedergabedaten. Bitte versuche es erneut oder prüfe die Wiedergabe im TypeType-Webplayer."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The HLS stream did not start playing. Try again or check playback in the TypeType web player."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le flux HLS n’a pas démarré. Réessayez ou vérifiez la lecture dans le lecteur web TypeType."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La transmisión HLS no ha comenzado. Inténtalo de nuevo o comprueba la reproducción en el reproductor web de TypeType."
+          }
+        }
+      }
+    },
     "login.sessionRevoked": {
       "localizations": {
         "de": {

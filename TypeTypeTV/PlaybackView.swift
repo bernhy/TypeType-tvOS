@@ -58,6 +58,9 @@ struct PlaybackView: View {
                     throw TypeTypeError.unavailableFormat
                 }
                 guard !Task.isCancelled else { return }
+                NSLog("TypeType HLS manifest selected live=%d apiPath=%d",
+                      TVLiveStreamDisplayPolicy.isOngoing(video) ? 1 : 0,
+                      url.path == "/api/streams/hls-manifest" ? 1 : 0)
                 hlsMetadata = stream
                 hlsURL = url
                 return

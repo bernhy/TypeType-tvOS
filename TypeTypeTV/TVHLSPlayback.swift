@@ -12,76 +12,25 @@ struct TVHLSPlaybackView: View {
     var streamMetadata: StreamInfo? = nil
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dismiss) private var dismiss
+    private enum ErrorAction: Hashable { case retry, back }
+    @FocusState private var focusedErrorAction: ErrorAction?
     @StateObject private var playback = TVHLSPlaybackController()
     @State private var dismissedSponsorSegmentID: String?
     @State private var historyNotices = TVPlayerNoticeStack()
-    @State private var showingStartupPoster = true
-    @State private var startupPosterProbe = 0
-
-    /// The system player has no exposed first-frame callback. Wait until its
-    /// playback clock actually advances rather than just reporting ready.
-    private func hideStartupPosterWhenPlaying() async {
-        var lastTime: Double?
-        while !Task.isCancelled && showingStartupPoster {
-            // A reused view must never reveal the previous AVPlayerItem
-            // while the new video's account settings/resume are still loading.
-            let itemURL = (playback.player.currentItem?.asset as? AVURLAsset)?.url
-            let playing = itemURL == url &&
-                playback.player.timeControlStatus == .playing
-            let current = CMTimeGetSeconds(playback.player.currentTime())
-            if TVPlaybackStartupPosterPolicy.hlsAdvanced(
-                previous: lastTime, current: current, playing: playing
-            ) {
-                withAnimation(.easeOut(duration: 0.24)) {
-                    showingStartupPoster = false
-                }
-                return
-            }
-            lastTime = playing && current.isFinite ? current : nil
-            do { try await Task.sleep(for: .milliseconds(100)) }
-            catch { return }
-        }
-    }
-
     var body: some View {
         ZStack {
-            SystemVideoPlayer(player: playback.player)
-            if showingStartupPoster {
-                TVPlaybackStartupPoster(api: api, video: video)
-                    .transition(.opacity)
-            }
-            if let segment = playback.sponsorCurrent,
-               dismissedSponsorSegmentID != segment.id,
-               playback.errorMessage == nil {
-                TVSponsorBlockNotice(
-                    category: segment.category,
-                    onSkip: {
-                        dismissedSponsorSegmentID = segment.id
-                        playback.skipSponsorSegment(segment)
-                    },
-                    onDismiss: { dismissedSponsorSegmentID = segment.id }
-                )
-                .id(segment.id)
-                .frame(maxWidth: .infinity, maxHeight: .infinity,
-                       alignment: .topTrailing)
-                .padding(.top, 4)
-                .padding(.trailing, 4)
-            }
+            Color.black.ignoresSafeArea()
+            // AVPlayerViewController is itself a UIKit focus environment.
+            // A disabled overlay does not reliably remove its focus items.
+            // Mount either the native player or the error controls, never both.
             if let error = playback.errorMessage {
-                VStack(spacing: 18) {
-                    Text("player.unavailable").font(.title.bold())
-                    Text(error).font(.callout)
-                    Button("common.retry") {
-                        showingStartupPoster = true
-                        startupPosterProbe &+= 1
-                        Task { await playback.restartAfterFailure(userInitiated: true) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                .padding(40)
-                .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 16))
+                errorContent(error)
+            } else {
+                playerContent
             }
         }
+        .animation(.easeOut(duration: 0.24), value: playback.hasStarted)
         .overlay(alignment: .topTrailing) {
             VStack(spacing: 12) {
                 ForEach(historyNotices.items) { notice in
@@ -99,12 +48,7 @@ struct TVHLSPlaybackView: View {
                 historyNotices.dismiss(id)
             }
         }
-        .task(id: startupPosterProbe) {
-            await hideStartupPosterWhenPlaying()
-        }
         .task(id: url.absoluteString) {
-            showingStartupPoster = true
-            startupPosterProbe &+= 1
             dismissedSponsorSegmentID = nil
             await playback.prepare(api: api, video: video, url: url,
                                    streamMetadata: streamMetadata)
@@ -125,12 +69,80 @@ struct TVHLSPlaybackView: View {
         }
         .onDisappear { playback.stop() }
     }
+
+    private var playerContent: some View {
+        ZStack {
+            SystemVideoPlayer(player: playback.player)
+            if !playback.hasStarted {
+                TVPlaybackStartupPoster(api: api, video: video)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                ProgressView("player.preparing")
+                    .padding(28)
+                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
+                    .allowsHitTesting(false)
+            }
+            if let segment = playback.sponsorCurrent,
+               dismissedSponsorSegmentID != segment.id {
+                TVSponsorBlockNotice(
+                    category: segment.category,
+                    onSkip: {
+                        dismissedSponsorSegmentID = segment.id
+                        playback.skipSponsorSegment(segment)
+                    },
+                    onDismiss: { dismissedSponsorSegmentID = segment.id }
+                )
+                .id(segment.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: .topTrailing)
+                .padding(.top, 4)
+                .padding(.trailing, 4)
+            }
+        }
+    }
+
+    private func errorContent(_ error: String) -> some View {
+        VStack(spacing: 18) {
+            Text("player.unavailable").font(.title.bold())
+            Text(error).font(.callout)
+                .multilineTextAlignment(.center)
+            if playback.recovering {
+                ProgressView("player.preparing")
+            }
+            HStack(spacing: 28) {
+                Button("common.retry") {
+                    guard !playback.recovering else { return }
+                    Task { await playback.restartAfterFailure(userInitiated: true) }
+                }
+                .buttonStyle(.borderedProminent)
+                .focused($focusedErrorAction, equals: .retry)
+                .accessibilityIdentifier("hls-error-retry")
+                Button("common.back") {
+                    playback.stop()
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
+                .focused($focusedErrorAction, equals: .back)
+                .accessibilityIdentifier("hls-error-back")
+            }
+            .focusSection()
+        }
+        .padding(40)
+        .frame(maxWidth: 1400)
+        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .focusSection()
+        .defaultFocus($focusedErrorAction, .retry, priority: .userInitiated)
+    }
 }
 
 @MainActor
 final class TVHLSPlaybackController: ObservableObject {
     let player = AVPlayer()
     @Published private(set) var errorMessage: String?
+    @Published private(set) var hasStarted = false
+    @Published private(set) var recovering = false
     @Published private(set) var playbackFinished = false
     @Published private(set) var playbackUnavailable = false
     @Published private(set) var historyRecordingDisabled = false
@@ -151,6 +163,7 @@ final class TVHLSPlaybackController: ObservableObject {
     private var itemStallObservation: NSObjectProtocol?
     private var itemStatusObservation: NSKeyValueObservation?
     private var stallTask: Task<Void, Never>?
+    private var startupTask: Task<Void, Never>?
     private var historyEnabled = false
     private var historyRecorded = false
     private var lastPositionMs: Int64 = 0
@@ -186,10 +199,24 @@ final class TVHLSPlaybackController: ObservableObject {
         errorMessage = nil
         playbackFinished = false
         playbackUnavailable = false
+        hasStarted = false
+
+        // Live playback has no VOD resume, history or SponsorBlock work.
+        // Do not make its first media request wait for account settings.
+        if TVLiveStreamDisplayPolicy.isOngoing(video) {
+            historyEnabled = false
+            sponsorSettings = nil
+            sponsorSegments = []
+            sponsorCurrent = nil
+            startItem(url: url, positionSeconds: 0)
+            return
+        }
 
         // If account preferences cannot be read, fail closed: never create
         // history entries while the server's privacy choice is unknown.
         let settings = try? await api.accountSettings()
+        guard !Task.isCancelled, !isStopped,
+              playbackGeneration == generation else { return }
         sponsorSettings = settings
         let allowed = !api.isGuestSession && settings != nil &&
             settings?.disableWatchHistory != true && !TVLiveStreamDisplayPolicy.isOngoing(video)
@@ -200,6 +227,8 @@ final class TVHLSPlaybackController: ObservableObject {
               playbackGeneration == generation else { return }
         await progressWriter.flush()
         await progressWriter.enable(allowed)
+        guard !Task.isCancelled, !isStopped,
+              playbackGeneration == generation else { return }
         // Shorts are replayed from the beginning, even without a known duration.
         let saved = !video.isShort
             ? (try? await api.savedPosition(videoURL: video.url)) : nil
@@ -216,8 +245,12 @@ final class TVHLSPlaybackController: ObservableObject {
     }
 
     private func startItem(url: URL, positionSeconds: Double) {
+        startupTask?.cancel()
+        hasStarted = false
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
+        NSLog("TypeType HLS start live=%d retry=%d",
+              video.map { TVLiveStreamDisplayPolicy.isOngoing($0) } == true ? 1 : 0, retryCount)
         lastPositionMs = max(0, Int64(positionSeconds * 1_000))
         initialSeekFinished = positionSeconds == 0
 
@@ -229,11 +262,13 @@ final class TVHLSPlaybackController: ObservableObject {
                 self?.checkpoint()
             }
         }
-        sponsorObserver = player.addPeriodicTimeObserver(
-            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.checkSponsorBlock() }
+        if sponsorSettings != nil && !sponsorSegments.isEmpty {
+            sponsorObserver = player.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.checkSponsorBlock() }
+            }
         }
         timeControlObservation = player.observe(
             \.timeControlStatus, options: [.new]
@@ -253,7 +288,7 @@ final class TVHLSPlaybackController: ObservableObject {
                 }
             }
         }
-        itemStatusObservation = item.observe(\.status, options: [.new]) {
+        itemStatusObservation = item.observe(\.status, options: [.initial, .new]) {
             [weak self] item, _ in
             if item.status == .failed {
                 // Diagnose failed native live playback without logging signed
@@ -267,8 +302,7 @@ final class TVHLSPlaybackController: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self, !self.isStopped,
                           self.player.currentItem === item else { return }
-                    self.errorMessage = message
-                    self.scheduleStallRecovery(delay: 3)
+                    self.handleItemFailure(message, item: item)
                 }
             }
         }
@@ -279,7 +313,9 @@ final class TVHLSPlaybackController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, !self.isStopped,
                       self.player.currentItem === item else { return }
-                self.scheduleStallRecovery(delay: 12)
+                // The startup watchdog owns initial stalls, preventing
+                // repeated notifications from extending its deadline.
+                if self.hasStarted { self.scheduleStallRecovery(delay: 12) }
             }
         }
         itemEndObservation = NotificationCenter.default.addObserver(
@@ -302,9 +338,8 @@ final class TVHLSPlaybackController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, !self.isStopped,
                       self.player.currentItem === item else { return }
-                self.errorMessage = detail?.localizedDescription ??
-                    TVL10n.value("player.unavailable")
-                self.scheduleStallRecovery(delay: 3)
+                self.handleItemFailure(detail?.localizedDescription ??
+                    TVL10n.value("player.unavailable"), item: item)
             }
         }
 
@@ -321,13 +356,63 @@ final class TVHLSPlaybackController: ObservableObject {
                     } else {
                         // A failed initial resume seek must not leave an
                         // indefinitely waiting player. Renew the stream.
-                        self.errorMessage = TVL10n.value("player.seekFailed")
-                        self.scheduleStallRecovery(delay: 3)
+                        self.handleItemFailure(TVL10n.value("player.seekFailed"), item: item)
                     }
                 }
             }
         } else {
             player.play()
+        }
+        watchStartup(item)
+    }
+
+    /// The initial waiting state is not guaranteed to emit a stall or error
+    /// notification. Track actual advancement with a monotonic deadline,
+    /// bound to the current item (including a renewed signed manifest).
+    private func watchStartup(_ item: AVPlayerItem) {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(TVHLSStartupPolicy.timeoutSeconds))
+        startupTask = Task { @MainActor [weak self] in
+            var previous: Double?
+            while !Task.isCancelled {
+                guard let self, !self.isStopped,
+                      self.player.currentItem === item else { return }
+                let playing = self.player.timeControlStatus == .playing
+                let current = self.player.currentTime().seconds
+                switch TVHLSStartupPolicy.outcome(previous: previous, current: current,
+                    playing: playing, deadlineReached: clock.now >= deadline) {
+                case .ready:
+                    self.hasStarted = true
+                    NSLog("TypeType HLS started")
+                    return
+                case .timedOut:
+                    let ns = item.error as NSError?
+                    let event = item.errorLog()?.events.last
+                    NSLog("TypeType HLS startup timeout item=%d player=%d domain=%@ code=%d status=%d",
+                          item.status.rawValue, self.player.timeControlStatus.rawValue,
+                          ns?.domain ?? "none", ns?.code ?? 0, event?.errorStatusCode ?? 0)
+                    self.handleItemFailure(TVL10n.value("player.hlsStartupTimeout"), item: item)
+                    return
+                case .waiting:
+                    previous = playing && current.isFinite ? current : nil
+                }
+                do { try await Task.sleep(for: .milliseconds(100)) }
+                catch { return }
+            }
+        }
+    }
+
+    private func handleItemFailure(_ message: String, item: AVPlayerItem) {
+        guard !isStopped, player.currentItem === item else { return }
+        if !hasStarted {
+            // Release the blocked AVPlayerItem and its observers, but keep
+            // the video/API available for an explicit, fresh-manifest retry.
+            tearDown(save: false)
+            isStopped = false
+            errorMessage = message
+        } else {
+            errorMessage = message
+            scheduleStallRecovery(delay: 3)
         }
     }
 
@@ -437,6 +522,8 @@ final class TVHLSPlaybackController: ObservableObject {
                 status: self.player.timeControlStatus,
                 hasFailure: self.errorMessage != nil
             ) else { return }
+            // Do not cancel our own recovery when replacing the item.
+            self.stallTask = nil
             await self.restartAfterFailure()
         }
     }
@@ -452,6 +539,8 @@ final class TVHLSPlaybackController: ObservableObject {
         sponsorCurrent = nil
         stallTask?.cancel()
         stallTask = nil
+        startupTask?.cancel()
+        startupTask = nil
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
         if let itemStallObservation {
@@ -494,7 +583,11 @@ final class TVHLSPlaybackController: ObservableObject {
         guard !isStopped, retryCount < 3,
               let api, let video else { return }
         recoveryInFlight = true
-        defer { recoveryInFlight = false }
+        recovering = true
+        defer {
+            recoveryInFlight = false
+            recovering = false
+        }
         let generation = playbackGeneration
         retryCount += 1
         lastRecoveryAttempt = now
@@ -512,8 +605,9 @@ final class TVHLSPlaybackController: ObservableObject {
                 }
                 guard !Task.isCancelled, !isStopped,
                       playbackGeneration == generation else { return }
-                let seconds = max(0, Double(lastPositionMs) / 1_000)
-                sponsorSegments = stream.sponsorBlockSegments ?? []
+                let isLive = TVLiveStreamDisplayPolicy.isOngoing(video)
+                let seconds = isLive ? 0 : max(0, Double(lastPositionMs) / 1_000)
+                sponsorSegments = isLive ? [] : (stream.sponsorBlockSegments ?? [])
                 sponsorStreamCategory = stream.category
                 tearDown(save: false)
                 isStopped = false
@@ -544,10 +638,23 @@ final class TVHLSPlaybackController: ObservableObject {
     }
 }
 
+/// An initial item must advance its clock within a bounded startup window.
+enum TVHLSStartupPolicy {
+    static let timeoutSeconds = 25
+    enum Outcome: Equatable { case waiting, ready, timedOut }
+
+    static func outcome(previous: Double?, current: Double,
+                        playing: Bool, deadlineReached: Bool) -> Outcome {
+        if TVPlaybackStartupPosterPolicy.hlsAdvanced(previous: previous,
+            current: current, playing: playing) { return .ready }
+        return deadlineReached ? .timedOut : .waiting
+    }
+}
+
 /// A player may pause intentionally after reporting a stalled item.
-    /// Never restart a paused, otherwise healthy stream simply because the
-    /// earlier stall timer fired late. Conversely, an apparently "playing"
-    /// AVPlayer whose timeline has not advanced must be recoverable.
+/// Never restart a paused, otherwise healthy stream simply because the
+/// earlier stall timer fired late. Conversely, an apparently "playing"
+/// AVPlayer whose timeline has not advanced must be recoverable.
 enum TVHLSStallPolicy {
     static func shouldRecover(progressed: Bool,
                               status: AVPlayer.TimeControlStatus,
