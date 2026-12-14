@@ -9,6 +9,16 @@ final class TVServerErrorMappingTests: XCTestCase {
                         headerFields: headers)!
     }
 
+    func testLiveWindowUsesServerSourceCoordinates() throws {
+        let data = Data(#"{"sessionId":"s","generation":1,"ready":true,"startTimeMs":120000,"live":{"active":true,"postLiveDvr":false,"headSequence":30,"headTimeMs":128000,"seekableStartMs":60000,"seekableEndMs":124000,"atLiveEdge":true,"targetLatencyMs":2000}}"#.utf8)
+        let reply = try JSONDecoder().decode(SabrSessionReply.self, from: data)
+        XCTAssertEqual(reply.startTimeMs, 120_000)
+        let window = try XCTUnwrap(reply.live)
+        XCTAssertTrue(window.valid)
+        XCTAssertEqual(window.clamped(1_000), 60_000)
+        XCTAssertEqual(window.clamped(999_000), 124_000)
+    }
+
     func test123YouTubeProviderRepairIsNotACodecFailure() throws {
         for recovering in [true, false] {
             let data = Data("""

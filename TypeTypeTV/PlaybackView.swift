@@ -7,6 +7,7 @@ struct PlaybackView: View {
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var hlsURL: URL?
+    @State private var liveBootstrap: SabrBootstrap?
     @State private var hlsMetadata: StreamInfo?
     @State private var errorMessage: String?
     @State private var blockedProblem: TVStreamProblem?
@@ -15,6 +16,9 @@ struct PlaybackView: View {
         Group {
             if VideoAddress.youtubeID(video.url) != nil && !TVYouTubeStreamRouting.isLiveHLS(video) {
                 SabrPlayerView(api: api, video: video, onPlaybackEvent: onPlaybackEvent)
+            } else if let liveBootstrap {
+                SabrPlayerView(api: api, video: video, onPlaybackEvent: onPlaybackEvent,
+                               initialBootstrap: liveBootstrap)
             } else if let hlsURL {
                 TVHLSPlaybackView(api: api, video: video, url: hlsURL,
                                   streamMetadata: hlsMetadata,
@@ -48,6 +52,28 @@ struct PlaybackView: View {
     private func prepare() async {
         errorMessage = nil
         blockedProblem = nil
+        liveBootstrap = nil
+        // Explicit playback only. Use the same hardware/codec eligibility
+        // as VOD. Upstream exposes live SABR only for suitable broadcasts;
+        // low-resolution or unsupported broadcasts keep native HLS.
+        if VideoAddress.youtubeID(video.url) != nil,
+           TVLiveStreamDisplayPolicy.isLiveHLSCandidateForExperiment(video) {
+            do {
+                let bootstrap = try await SabrService(api: api, live: true).bootstrap(videoURL: video.url)
+                try Task.checkCancellation()
+                let maximum = UserDefaults.standard.integer(forKey: "typetype.maxHeight")
+                let software = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")
+                let options = HardwareCodec.candidates(from: bootstrap,
+                    maxHeight: maximum > 0 ? maximum : 2160, allowSoftware: software)
+                NSLog("TypeType LIVE probe isLive=%d advertised=%d playable=%d",
+                      bootstrap.isLive == true ? 1 : 0, bootstrap.videoOnlyStreams?.count ?? 0, options.count)
+                if bootstrap.isLive == true, !options.isEmpty {
+                    liveBootstrap = bootstrap
+                    return
+                }
+            } catch is CancellationError { return }
+            catch { NSLog("TypeType LIVE SABR probe failed kind=%@", String(describing: type(of: error))) }
+        }
         let policy = TVStreamRecoveryPolicy()
         let started = Date()
         for attempt in 1...policy.maxAttempts {
@@ -107,5 +133,11 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
     static func dismantleUIViewController(_ controller: AVPlayerViewController,
                                          coordinator: ()) {
         controller.player = nil
+    }
+}
+
+private extension TVLiveStreamDisplayPolicy {
+    static func isLiveHLSCandidateForExperiment(_ video: VideoItem) -> Bool {
+        isOngoing(video) && !isUpcoming(video)
     }
 }
