@@ -13,68 +13,21 @@ struct TVHLSPlaybackView: View {
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var retryFocused: Bool
+    private enum ErrorAction: Hashable { case retry, back }
+    @FocusState private var focusedErrorAction: ErrorAction?
     @StateObject private var playback = TVHLSPlaybackController()
     @State private var dismissedSponsorSegmentID: String?
     @State private var historyNotices = TVPlayerNoticeStack()
     var body: some View {
         ZStack {
-            SystemVideoPlayer(player: playback.player)
-                .disabled(playback.errorMessage != nil)
-            if !playback.hasStarted && playback.errorMessage == nil {
-                TVPlaybackStartupPoster(api: api, video: video)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-                ProgressView("player.preparing")
-                    .padding(28)
-                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
-                    .allowsHitTesting(false)
-            }
-            if let segment = playback.sponsorCurrent,
-               dismissedSponsorSegmentID != segment.id,
-               playback.errorMessage == nil {
-                TVSponsorBlockNotice(
-                    category: segment.category,
-                    onSkip: {
-                        dismissedSponsorSegmentID = segment.id
-                        playback.skipSponsorSegment(segment)
-                    },
-                    onDismiss: { dismissedSponsorSegmentID = segment.id }
-                )
-                .id(segment.id)
-                .frame(maxWidth: .infinity, maxHeight: .infinity,
-                       alignment: .topTrailing)
-                .padding(.top, 4)
-                .padding(.trailing, 4)
-            }
+            Color.black.ignoresSafeArea()
+            // AVPlayerViewController is itself a UIKit focus environment.
+            // A disabled overlay does not reliably remove its focus items.
+            // Mount either the native player or the error controls, never both.
             if let error = playback.errorMessage {
-                VStack(spacing: 18) {
-                    Text("player.unavailable").font(.title.bold())
-                    Text(error).font(.callout)
-                        .multilineTextAlignment(.center)
-                    if playback.recovering {
-                        ProgressView("player.preparing")
-                    }
-                    HStack(spacing: 28) {
-                        Button("common.retry") {
-                            guard !playback.recovering else { return }
-                            Task { await playback.restartAfterFailure(userInitiated: true) }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .focused($retryFocused)
-                        Button("common.back") {
-                            playback.stop()
-                            dismiss()
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .focusSection()
-                    .defaultFocus($retryFocused, true, priority: .userInitiated)
-                }
-                .padding(40)
-                .frame(maxWidth: 1400)
-                .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 16))
+                errorContent(error)
+            } else {
+                playerContent
             }
         }
         .animation(.easeOut(duration: 0.24), value: playback.hasStarted)
@@ -115,6 +68,72 @@ struct TVHLSPlaybackView: View {
             if next != .active { playback.checkpoint(force: true) }
         }
         .onDisappear { playback.stop() }
+    }
+
+    private var playerContent: some View {
+        ZStack {
+            SystemVideoPlayer(player: playback.player)
+            if !playback.hasStarted {
+                TVPlaybackStartupPoster(api: api, video: video)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                ProgressView("player.preparing")
+                    .padding(28)
+                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 16))
+                    .allowsHitTesting(false)
+            }
+            if let segment = playback.sponsorCurrent,
+               dismissedSponsorSegmentID != segment.id {
+                TVSponsorBlockNotice(
+                    category: segment.category,
+                    onSkip: {
+                        dismissedSponsorSegmentID = segment.id
+                        playback.skipSponsorSegment(segment)
+                    },
+                    onDismiss: { dismissedSponsorSegmentID = segment.id }
+                )
+                .id(segment.id)
+                .frame(maxWidth: .infinity, maxHeight: .infinity,
+                       alignment: .topTrailing)
+                .padding(.top, 4)
+                .padding(.trailing, 4)
+            }
+        }
+    }
+
+    private func errorContent(_ error: String) -> some View {
+        VStack(spacing: 18) {
+            Text("player.unavailable").font(.title.bold())
+            Text(error).font(.callout)
+                .multilineTextAlignment(.center)
+            if playback.recovering {
+                ProgressView("player.preparing")
+            }
+            HStack(spacing: 28) {
+                Button("common.retry") {
+                    guard !playback.recovering else { return }
+                    Task { await playback.restartAfterFailure(userInitiated: true) }
+                }
+                .buttonStyle(.borderedProminent)
+                .focused($focusedErrorAction, equals: .retry)
+                .accessibilityIdentifier("hls-error-retry")
+                Button("common.back") {
+                    playback.stop()
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
+                .focused($focusedErrorAction, equals: .back)
+                .accessibilityIdentifier("hls-error-back")
+            }
+            .focusSection()
+        }
+        .padding(40)
+        .frame(maxWidth: 1400)
+        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .focusSection()
+        .defaultFocus($focusedErrorAction, .retry, priority: .userInitiated)
     }
 }
 
