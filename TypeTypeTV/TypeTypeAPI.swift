@@ -310,6 +310,11 @@ struct TypeTypeAPI {
         origin.absoluteString + "|" + (accountToken ?? "guest")
     }
 
+    /// Stable through access-token renewal but not through account switches.
+    var accountIdentityScope: String {
+        origin.absoluteString + "|" + (accountToken.flatMap { TVJWTClaims.userID(from: $0) } ?? accountToken ?? "anonymous")
+    }
+
     init(address: String, session injectedSession: URLSession? = nil, token injectedToken: String? = nil) throws {
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let scheme = URLComponents(string: text)?.scheme?.lowercased(),
@@ -1140,9 +1145,15 @@ struct TypeTypeAPI {
     func translateComment(_ text: String, language: String) async throws -> String {
         struct Request: Encodable { let text: String; let language: String }
         struct Reply: Decodable { let text: String }
-        let reply: Reply = try await postJSON("comments/translate",
-            payload: Request(text: text, language: language))
-        return reply.text
+        var request = authorizedRequest(base.appendingPathComponent("comments/translate"), method: "POST")
+        request.httpBody = try JSONEncoder().encode(Request(text: text, language: language))
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await authenticatedData(for: request)
+        guard let http = response as? HTTPURLResponse else { throw TypeTypeError.unexpectedResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            throw TVServerErrorMapping.apiError(data: data, response: http, route: "comments/translate")
+        }
+        return try JSONDecoder().decode(Reply.self, from: data).text
     }
 
     /// Comment pages are read-only. No comments are fetched until the user
