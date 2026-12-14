@@ -259,6 +259,8 @@ struct TVCommentContent: View {
     let api: TypeTypeAPI
     let videoURL: String
     let comment: TVCommentItem
+    private enum Control: Hashable { case text, translate }
+    @FocusState private var focus: Control?
     @State private var canTranslate = false
     @State private var checkedLanguage: String?
     @State private var translation: String?
@@ -298,7 +300,16 @@ struct TVCommentContent: View {
                         .font(.body)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .focusable(!canTranslate)
+                        .contentShape(Rectangle())
+                        .background(focus == .text ? Color.white.opacity(0.10) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .focusable(true)
+                        .focusEffectDisabled()
+                        .focused($focus, equals: .text)
+                        .accessibilityIdentifier("video-comment-text-" + comment.id)
+                        .onMoveCommand { direction in
+                            if direction == .right && canTranslate { focus = .translate }
+                        }
                     if canTranslate {
                         Button {
                             guard !translationLoading else { return }
@@ -316,9 +327,14 @@ struct TVCommentContent: View {
                             .font(.callout)
                         }
                         .buttonStyle(.bordered)
+                        .focused($focus, equals: .translate)
                         .accessibilityIdentifier("video-comment-translate-" + comment.id)
+                        .onMoveCommand { direction in
+                            if direction == .left { focus = .text }
+                        }
                     }
                 }
+                .focusSection()
                 if let translationError {
                     Text(translationError).font(.caption).foregroundStyle(.orange)
                 }
@@ -350,8 +366,10 @@ struct TVCommentContent: View {
             translationTask?.cancel()
             translationTask = nil
             translationLoading = false
-            canTranslate = VideoAddress.youtubeID(videoURL) != nil &&
+            let available = VideoAddress.youtubeID(videoURL) != nil &&
                 TVCommentTranslationPolicy.canTranslate(comment.text, targetLanguage: language)
+            if !available && focus == .translate { focus = .text }
+            canTranslate = available
             translation = nil
             showingTranslation = false
             translationError = nil
