@@ -224,6 +224,8 @@ final class SabrPlayerController: ObservableObject {
     @Published var selectionDescription = ""
     @Published var isPlaying = false
     @Published var durationMs: Int64 = 0
+    @Published private(set) var liveWindow: SabrLiveWindow?
+    var isLivePlayback: Bool { currentVideo.map(TVLiveStreamDisplayPolicy.isOngoing) ?? false }
     @Published var positionMs: Int64 = 0
     @Published var cachedThroughMs: Int64 = 0
     @Published var diskCacheBytes = 0
@@ -397,13 +399,18 @@ final class SabrPlayerController: ObservableObject {
 
     /// nil means resume from the account's recorded position; explicit values
     /// (including zero) are used for seeking and quality/audio changes.
-    func start(api: TypeTypeAPI, video: VideoItem, positionMs: Int64? = nil) {
-        prepareStart(api: api, video: video, positionMs: positionMs, reusing: nil)
+    func start(api: TypeTypeAPI, video: VideoItem, positionMs: Int64? = nil,
+               initialBootstrap: SabrBootstrap? = nil) {
+        prepareStart(api: api, video: video, positionMs: positionMs, reusing: nil,
+                     initialBootstrap: initialBootstrap)
     }
 
     private func prepareStart(api: TypeTypeAPI, video: VideoItem,
-                              positionMs: Int64?, reusing: SabrSeekReuse?) {
+                              positionMs: Int64?, reusing: SabrSeekReuse?,
+                              initialBootstrap: SabrBootstrap? = nil) {
         stop(preservingSessionId: reusing?.sessionId)
+        liveWindow = nil
+        durationMs = 0
         #if DEBUG
         startupStartedUptime = ProcessInfo.processInfo.systemUptime
         startupMetrics = SabrStartupMetrics()
@@ -432,7 +439,8 @@ final class SabrPlayerController: ObservableObject {
         let epoch = playbackEpoch
         running = Task {
             await run(api: api, video: video, explicitPositionMs: positionMs,
-                      buffer: settings, epoch: epoch, reusing: reusing)
+                      buffer: settings, epoch: epoch, reusing: reusing,
+                      initialBootstrap: initialBootstrap)
         }
     }
 
@@ -547,9 +555,15 @@ final class SabrPlayerController: ObservableObject {
         let liveAnchor = isInitialized && seconds.isFinite
             ? Int64(seconds * 1_000) : playbackPositionMs
         let anchor = pendingSeekTargetMs ?? liveAnchor
-        let target = SabrSeekTargetPolicy.target(
-            anchorMs: anchor, offsetMs: offsetMs, durationMs: durationMs
-        )
+        let target: Int64
+        if isLivePlayback {
+            guard let window = liveWindow, window.valid else { return }
+            target = window.clamped(SabrSeekTargetPolicy.target(
+                anchorMs: anchor, offsetMs: offsetMs, durationMs: window.seekableEndMs))
+        } else {
+            target = SabrSeekTargetPolicy.target(
+                anchorMs: anchor, offsetMs: offsetMs, durationMs: durationMs)
+        }
         pendingSeekTargetMs = target
         pendingSeekTask?.cancel()
         // Coalesce fast consecutive remote presses before calling the stateful
@@ -568,7 +582,7 @@ final class SabrPlayerController: ObservableObject {
                              anchor: Int64, target: Int64) {
         let wasPaused = prefersPause
         let reuse: SabrSeekReuse?
-        if isInitialized && !bufferingClockPaused,
+        if !isLivePlayback && isInitialized && !bufferingClockPaused,
            !sessionId.isEmpty, let service = playbackService,
            let selection {
             reuse = SabrSeekReuse(
@@ -975,9 +989,11 @@ final class SabrPlayerController: ObservableObject {
 
     private func run(api: TypeTypeAPI, video: VideoItem,
                      explicitPositionMs: Int64?, buffer: SabrBufferSettings,
-                     epoch: UInt64, reusing: SabrSeekReuse?) async {
+                     epoch: UInt64, reusing: SabrSeekReuse?,
+                     initialBootstrap: SabrBootstrap? = nil) async {
         guard playbackEpoch == epoch, !Task.isCancelled else { return }
-        let service = reusing?.service ?? SabrService(api: api)
+        let live = TVLiveStreamDisplayPolicy.isOngoing(video)
+        let service = reusing?.service ?? SabrService(api: api, live: live)
         playbackService = service
         // Retain ownership while the bootstrap resolves; stop() must still
         // be able to release the reused session if the user leaves meanwhile.
@@ -1002,7 +1018,7 @@ final class SabrPlayerController: ObservableObject {
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
             // Previously saved positions remain readable when NEW history
             // recording has been disabled; only future writes are suppressed.
-            let recordedPosition = explicitPositionMs == nil && !video.isShort
+            let recordedPosition = !live && explicitPositionMs == nil && !video.isShort
                 ? (try? await api.savedPosition(videoURL: video.url)) : nil
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
             var positionMs = TVShortsPolicy.startPositionMs(
@@ -1031,6 +1047,7 @@ final class SabrPlayerController: ObservableObject {
                 throw SabrFailure.unsupported(TVL10n.value("player.notYoutube"))
             }
             let bootstrap: SabrBootstrap = try await retryTransient {
+                if let initialBootstrap { return initialBootstrap }
                 do {
                     return try await service.bootstrap(videoURL: video.url)
                 } catch SabrFailure.server(let code, _) where
@@ -1048,10 +1065,10 @@ final class SabrPlayerController: ObservableObject {
             #if DEBUG
             noteStartup(.bootstrap)
             #endif
-            sponsorSegments = bootstrap.sponsorBlockSegments ?? []
+            sponsorSegments = live ? [] : bootstrap.sponsorBlockSegments ?? []
             endScreenElements = bootstrap.endScreenElements ?? []
             sponsorStreamCategory = bootstrap.category
-            if sponsorSegments.isEmpty, let settings,
+            if !live, sponsorSegments.isEmpty, let settings,
                settings.sponsorBlockMode != "disabled" {
                 // The server's SABR fallback intentionally has no segments.
                 // Query SponsorBlock's hash-prefix endpoint asynchronously:
@@ -1260,9 +1277,30 @@ final class SabrPlayerController: ObservableObject {
                     #if DEBUG
                     noteStartup(.session)
                     #endif
+                    let actualStart: Int64
+                    let actualPresentation: Int64
+                    if live {
+                        guard let start = session.startTimeMs, start >= 0 else {
+                            throw SabrFailure.invalidResponse("live session has no source start time")
+                        }
+                        actualStart = start
+                        actualPresentation = playbackStart == 0 ? start : max(start, playbackStart)
+                        if let window = session.live, window.valid {
+                            liveWindow = window
+                            durationMs = window.seekableEndMs
+                        }
+                        playbackPositionMs = actualPresentation
+                        positionMs = actualPresentation
+                        synchronizer.setRate(0, time: CMTime(value: actualPresentation, timescale: 1_000))
+                        NSLog("TypeType LIVE SABR startMs=%lld targetMs=%lld height=%d",
+                              start, actualPresentation, choice.video.height ?? 0)
+                    } else {
+                        actualStart = transportStart
+                        actualPresentation = playbackStart
+                    }
                     try await consume(
                         service: service, videoId: id, choice: choice,
-                        positionMs: transportStart, presentationStartMs: playbackStart,
+                        positionMs: actualStart, presentationStartMs: actualPresentation,
                         buffer: buffer
                     )
                     return
@@ -2084,6 +2122,9 @@ final class SabrPlayerController: ObservableObject {
                 let clockMs = max(0, Int64(playbackSeconds() * 1_000))
                 let confirmedMs = max(restartPosition, positionMs - 1_000)
                 restartPosition = min(clockMs, confirmedMs)
+                if isLivePlayback, let window = liveWindow, window.valid {
+                    restartPosition = window.clamped(restartPosition)
+                }
                 // A failed window during seek preroll has not shown the
                 // requested picture yet. Preserve the target on retry;
                 // otherwise the transport look-behind becomes playback time.
@@ -2180,6 +2221,12 @@ final class SabrPlayerController: ObservableObject {
                       renewed.generation)
                 sessionId = renewed.sessionId
                 generation = renewed.generation
+                if isLivePlayback, let actual = renewed.startTimeMs, actual >= 0 {
+                    restartPosition = actual
+                    presentationStart = max(restartPosition, presentationStart)
+                    if let window = renewed.live, window.valid { liveWindow = window }
+                    synchronizer.setRate(0, time: CMTime(value: presentationStart, timescale: 1_000))
+                }
                 if oldSession != renewed.sessionId {
                     Task { try? await service.release(sessionId: oldSession) }
                 }
@@ -2334,7 +2381,7 @@ final class SabrPlayerController: ObservableObject {
                 endOfStream: original.endOfStream, startTimeMs: original.startTimeMs,
                 audio: audio, video: video, terminalError: original.terminalError,
                 recoveryAction: original.recoveryAction,
-                retryVideoItags: original.retryVideoItags
+                retryVideoItags: original.retryVideoItags, live: original.live
             )
             for (track, originalParts, repairedParts) in [
                 ("audio", originalAudio.segments, audio.segments),
@@ -2440,7 +2487,7 @@ final class SabrPlayerController: ObservableObject {
                     ),
                     terminalError: requested.terminalError,
                     recoveryAction: requested.recoveryAction,
-                    retryVideoItags: requested.retryVideoItags
+                    retryVideoItags: requested.retryVideoItags, live: requested.live
                 )
                 #if DEBUG
                 NSLog("TypeType SABR PRODUCER progressive-delivery requestMs=%lld audio=%d video=%d",
@@ -2588,7 +2635,10 @@ final class SabrPlayerController: ObservableObject {
             await self?.pauseForEmptyBufferIfNeeded()
         }) {
             try Task.checkCancellation()
-            if let ms = response.durationMs { durationMs = ms }
+            if isLivePlayback, let window = response.live, window.valid {
+                liveWindow = window
+                durationMs = window.seekableEndMs
+            } else if !isLivePlayback, let ms = response.durationMs { durationMs = ms }
             // Producer may switch sessions while old windows are still in
             // the FIFO mailbox. Keep each window's own media credentials.
             guard let responseSession = response.sessionId else {

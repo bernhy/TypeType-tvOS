@@ -115,7 +115,9 @@ final class TVSabrNowPlayingCenter {
         let seconds = player.durationMs > 0
             ? Double(player.durationMs) / 1_000
             : Double(video.duration ?? 0)
-        if seconds > 0 {
+        if player.isLivePlayback {
+            info[MPNowPlayingInfoPropertyIsLiveStream] = true
+        } else if seconds > 0 {
             info[MPMediaItemPropertyPlaybackDuration] = seconds
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info

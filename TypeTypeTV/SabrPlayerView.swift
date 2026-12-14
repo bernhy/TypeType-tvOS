@@ -7,6 +7,7 @@ struct SabrPlayerView: View {
     let api: TypeTypeAPI
     let video: VideoItem
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
+    var initialBootstrap: SabrBootstrap? = nil
     @StateObject private var engine = SabrPlayerController()
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
@@ -278,7 +279,7 @@ struct SabrPlayerView: View {
                                 engine.playbackSeconds(), durationMs: engine.durationMs),
                             total: SabrProgressDisplay.total(durationMs: engine.durationMs)
                         )
-                        Text(engine.totalTimeLabel())
+                        Text(engine.isLivePlayback ? TVL10n.value("video.liveBadge") : engine.totalTimeLabel())
                             .monospacedDigit()
                             .frame(width: engine.durationMs >= 3_600_000 ? 140 : 105)
                     }
@@ -363,6 +364,7 @@ struct SabrPlayerView: View {
         playerLayerContent
         .task(id: video.url) {
             extraEndScreenElements = []
+            guard !TVLiveStreamDisplayPolicy.isOngoing(video) else { return }
             let cached = await TVStreamMetadataCache.shared.cachedDetails(
                 for: video, api: api
             )
@@ -519,7 +521,7 @@ struct SabrPlayerView: View {
     private var playerRunningContent: some View {
         playerOverlaysContent
         .task {
-            engine.start(api: api, video: video)
+            engine.start(api: api, video: video, initialBootstrap: initialBootstrap)
             TVSabrNowPlayingCenter.shared.activate(for: engine, video: video)
             reveal()
         }

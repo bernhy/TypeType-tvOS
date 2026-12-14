@@ -75,12 +75,35 @@ struct SabrSessionRequest: Encodable {
     }
 }
 
+/// Go 1.23 live DVR coordinates, in milliseconds on the source timeline.
+struct SabrLiveWindow: Decodable, Equatable {
+    let active: Bool
+    let postLiveDvr: Bool
+    let headSequence: Int
+    let headTimeMs: Int64
+    let seekableStartMs: Int64
+    let seekableEndMs: Int64
+    let atLiveEdge: Bool
+    let targetLatencyMs: Int64
+
+    var valid: Bool {
+        seekableStartMs >= 0 && seekableEndMs >= seekableStartMs &&
+            headTimeMs >= seekableEndMs && targetLatencyMs >= 0
+    }
+
+    func clamped(_ position: Int64) -> Int64 {
+        min(max(seekableStartMs, position), seekableEndMs)
+    }
+}
+
 struct SabrSessionReply: Decodable {
     let sessionId: String
     let generation: Int64
     let ready: Bool?
     let status: String?
     let retryAfterMs: Int?
+    var startTimeMs: Int64? = nil
+    var live: SabrLiveWindow? = nil
 }
 
 struct SabrBufferedRange: Encodable {
@@ -149,6 +172,7 @@ struct SabrWindow: Decodable {
     let retryVideoItags: [Int]?
     // v1.19.0: the server explicitly signals an in-flight token renewal.
     var blockedBy: String? = nil
+    var live: SabrLiveWindow? = nil
 }
 
 /// Extend a single window only when the server says it is refreshing its
@@ -490,14 +514,17 @@ final class SabrService: @unchecked Sendable {
     private let base: URL
     private let session: URLSession
     private let prefetchInterval: TimeInterval
+    private let live: Bool
     private let transportRetry: SabrEarlyTransportRetryPolicy
     private let json = JSONDecoder()
     private let encoder = JSONEncoder()
 
     init(api: TypeTypeAPI, session injectedSession: URLSession? = nil,
          prefetchInterval: TimeInterval = SabrWindowPrefetchPolicy.minimumInterval,
-         transportRetry: SabrEarlyTransportRetryPolicy = SabrEarlyTransportRetryPolicy()) {
+         transportRetry: SabrEarlyTransportRetryPolicy = SabrEarlyTransportRetryPolicy(),
+         live: Bool = false) {
         self.transportRetry = transportRetry
+        self.live = live
         origin = api.origin
         base = api.origin.appendingPathComponent("api", isDirectory: true)
         session = injectedSession ?? TVNetwork.session(for: origin)
@@ -541,9 +568,10 @@ final class SabrService: @unchecked Sendable {
     }
 
     func bootstrap(videoURL: String) async throws -> SabrBootstrap {
+        var query = [URLQueryItem(name: "url", value: videoURL)]
+        if live { query.append(URLQueryItem(name: "liveSabr", value: "true")) }
         let result: SabrBootstrap = try await request(
-            "streams/youtube/sabr/bootstrap",
-            query: [URLQueryItem(name: "url", value: videoURL)]
+            "streams/youtube/sabr/bootstrap", query: query
         )
         // One diagnostic per audio track and successful bootstrap, not per
         // segment, poll, focus move or settings menu opening. No extra GET.
@@ -599,13 +627,13 @@ final class SabrService: @unchecked Sendable {
         let query = refreshUpstream
             ? [URLQueryItem(name: "refreshUpstream", value: "true")] : []
         return try await request("sabr/playback/\(videoId)", query: query, method: "POST",
-                                 body: try encoder.encode(SabrSessionRequest(selection, positionMs: positionMs)),
+                                 body: try encoder.encode(SabrSessionRequest(selection, positionMs: positionMs, live: live)),
                                  allowedStatuses: [200, 202])
     }
 
     func seek(sessionId: String, selection: SabrSelection, positionMs: Int64) async throws -> SabrSessionReply {
         try await request("sabr/playback/\(sessionId)/seek", method: "POST",
-                          body: try encoder.encode(SabrSessionRequest(selection, positionMs: positionMs)),
+                          body: try encoder.encode(SabrSessionRequest(selection, positionMs: positionMs, live: live)),
                           allowedStatuses: [200, 202])
     }
 
