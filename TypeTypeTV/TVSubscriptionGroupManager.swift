@@ -32,7 +32,7 @@ struct TVSubscriptionGroupManager: View {
     @State private var error: String?
     @State private var confirmDelete = false
     private enum Control: Hashable {
-        case close, newName, create, group(String), rename, saveName, visibility, delete, channel(String), retry
+        case close, newName, create, group(String), rename, visibility, delete, channel(String), retry
     }
     @FocusState private var focus: Control?
 
@@ -125,19 +125,12 @@ struct TVSubscriptionGroupManager: View {
 
     private func editor(_ group: TVSubscriptionGroup) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                TextField("subscriptions.groupName", text: $rename)
-                    .focused($focus, equals: .rename)
-                Button("subscriptions.groupRename") {
-                    let name = rename.trimmingCharacters(in: .whitespacesAndNewlines)
-                    perform { try await api.changeSubscriptionGroup(group.id, name: name) }
-                }
-                .buttonStyle(.bordered)
-                .focused($focus, equals: .saveName)
-                .disabled(rename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                          rename.utf16.count > 100)
-            }
-            .focusSection()
+            TextField("subscriptions.groupName", text: $rename)
+                .autocorrectionDisabled()
+                .focused($focus, equals: .rename)
+                .accessibilityIdentifier("subscription-group-rename")
+                .onSubmit { submitRename(group) }
+                .focusSection()
             HStack {
                 if let hidden = group.hiddenFromAll {
                     Button {
@@ -180,6 +173,19 @@ struct TVSubscriptionGroupManager: View {
             }
             .focusSection()
         }
+    }
+
+    private func submitRename(_ group: TVSubscriptionGroup) {
+        guard !saving, selectedID == group.id else { return }
+        let name = rename.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name.utf16.count <= 100 else {
+            rename = group.name
+            return
+        }
+        guard name != group.name else { return }
+        // The native keyboard's submit action saves once, rather than
+        // requiring a second button or sending a write for every keystroke.
+        perform { try await api.changeSubscriptionGroup(group.id, name: name) }
     }
 
     private func create() {
