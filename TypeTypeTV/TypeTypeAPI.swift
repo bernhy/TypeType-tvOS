@@ -345,6 +345,16 @@ struct TypeTypeAPI {
         return resolved
     }
 
+    /// Signed TypeType manifests are API-relative, not frontend-relative.
+    /// The official web client also prefixes /api for this exact route.
+    func hlsPlaybackURL(_ value: String?) -> URL? {
+        guard let value else { return nil }
+        if value.hasPrefix("/streams/hls-manifest?") {
+            return relativeMediaURL("/api" + value)
+        }
+        return relativeMediaURL(value)
+    }
+
     func instance() async throws -> InstanceInfo {
         try await get("instance")
     }

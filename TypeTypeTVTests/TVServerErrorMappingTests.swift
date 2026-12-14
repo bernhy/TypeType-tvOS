@@ -9,6 +9,45 @@ final class TVServerErrorMappingTests: XCTestCase {
                         headerFields: headers)!
     }
 
+    func test123YouTubeProviderRepairIsNotACodecFailure() throws {
+        for recovering in [true, false] {
+            let data = Data("""
+                {"code":"provider_access_blocked","recovering":\(recovering),"retryAfterMs":2000}
+                """.utf8)
+            let error = TVServerErrorMapping.sabrError(
+                data: data, response: response(503), route: "sabr/playback/v"
+            )
+            guard case .providerAccessBlocked(let actual, let wait) = error else {
+                return XCTFail("Missing typed provider state")
+            }
+            XCTAssertEqual(actual, recovering)
+            XCTAssertEqual(wait, 2)
+            XCTAssertEqual(SabrRecoveryPolicy().canRetry(error, completedAttempts: 1, elapsedSeconds: 0), recovering)
+            XCTAssertFalse(SabrEarlySessionPrewarmPolicy.shouldPrepare(for: error))
+            XCTAssertFalse(SabrManualQualityFallbackPolicy.shouldTryNext(
+                error: error, initialized: false, currentIndex: 0, candidateCount: 2))
+        }
+    }
+
+    func test123SignedHLSManifestUsesAPIRoute() throws {
+        let api = try TypeTypeAPI(address: "https://example.invalid")
+        XCTAssertEqual(api.hlsPlaybackURL("/streams/hls-manifest?token=test")?.absoluteString,
+                       "https://example.invalid/api/streams/hls-manifest?token=test")
+        XCTAssertEqual(api.hlsPlaybackURL("/api/streams/hls-manifest?token=test")?.absoluteString,
+                       "https://example.invalid/api/streams/hls-manifest?token=test")
+        XCTAssertNil(api.hlsPlaybackURL("//other.invalid/streams/hls-manifest?token=test"))
+    }
+
+    func test123DismissedContinueWatchingIsNotEligible() throws {
+        var video = VideoItem(id: "v", title: "Video", url: "https://youtu.be/abc123def45",
+                              thumbnailUrl: nil, uploaderName: nil, duration: 300, isLive: false)
+        XCTAssertTrue(TVContinueWatchingPolicy.isEligible(video, positionMs: 30_000))
+        video.hiddenFromContinue = true
+        XCTAssertFalse(TVContinueWatchingPolicy.isEligible(video, positionMs: 30_000))
+        video.hiddenFromContinue = false
+        XCTAssertTrue(TVContinueWatchingPolicy.isEligible(video, positionMs: 30_000))
+    }
+
     func test122RestrictionLinksAreCanonicalAndBoundToTheCurrentVideo() throws {
         let body = Data(#"{"code":"youtube_session_required","restriction":"age_restricted","youtubeUrl":"https://www.youtube.com/watch?v=abc123def45","youtubeLoginAvailable":true}"#.utf8)
         let mapped = TVServerErrorMapping.sabrError(

@@ -54,7 +54,7 @@ struct PlaybackView: View {
             do {
                 try Task.checkCancellation()
                 let stream = try await api.stream(for: video)
-                guard let url = api.relativeMediaURL(stream.hlsUrl) else {
+                guard let url = api.hlsPlaybackURL(stream.hlsUrl) else {
                     throw TypeTypeError.unavailableFormat
                 }
                 guard !Task.isCancelled else { return }

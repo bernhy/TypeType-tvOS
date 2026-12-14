@@ -256,6 +256,12 @@ final class TVHLSPlaybackController: ObservableObject {
         itemStatusObservation = item.observe(\.status, options: [.new]) {
             [weak self] item, _ in
             if item.status == .failed {
+                // Diagnose failed native live playback without logging signed
+                // manifest tokens, media URLs or upstream error bodies.
+                let ns = item.error as NSError?
+                let event = item.errorLog()?.events.last
+                NSLog("TypeType HLS failed domain=%@ code=%d status=%d",
+                      ns?.domain ?? "unknown", ns?.code ?? 0, event?.errorStatusCode ?? 0)
                 let message = item.error?.localizedDescription ??
                     TVL10n.value("player.unavailable")
                 Task { @MainActor [weak self] in
@@ -501,7 +507,7 @@ final class TVHLSPlaybackController: ObservableObject {
                 // Request a fresh manifest after the old URL expired. Preserve
                 // the last known playback position through a slow renewal.
                 let stream = try await api.stream(for: video)
-                guard let nextURL = api.relativeMediaURL(stream.hlsUrl) else {
+                guard let nextURL = api.hlsPlaybackURL(stream.hlsUrl) else {
                     throw TypeTypeError.unavailableFormat
                 }
                 guard !Task.isCancelled, !isStopped,
