@@ -64,6 +64,11 @@ enum TVServerErrorMapping {
                          route: String) -> TypeTypeError {
         let problem = decoded(data)
         let status = response.statusCode
+        if status == 503, let problem, problem.code == "provider_access_blocked",
+           let recovering = problem.recovering {
+            return .providerAccessBlocked(recovering: recovering,
+                retryAfter: retrySeconds(response, problem: problem) ?? (recovering ? 2 : 60))
+        }
         // A non-YouTube extractor's terminal 422/no_playable_streams is
         // permanent for this video. The same code during SABR setup may
         // recover with another session or codec and must remain retryable.
@@ -97,6 +102,11 @@ enum TVServerErrorMapping {
                           route: String) -> SabrFailure {
         let problem = decoded(data)
         let status = response.statusCode
+        if status == 503, let problem, problem.code == "provider_access_blocked",
+           let recovering = problem.recovering {
+            return .providerAccessBlocked(recovering: recovering,
+                retryAfter: retrySeconds(response, problem: problem) ?? (recovering ? 2 : 60))
+        }
         // A terminal bootstrap 422 means no playable video formats exist.
         // Do not confuse that with a transient no-streams error while
         // preparing or recovering an already established SABR session.
@@ -130,6 +140,7 @@ enum TVServerErrorMapping {
         if case TypeTypeError.http(let status, _) = error { return status }
         if case TypeTypeError.serverDetails(let status, _, _) = error { return status }
         if case TypeTypeError.blocked(let status, _, _) = error { return status }
+        if case TypeTypeError.providerAccessBlocked = error { return 503 }
         return nil
     }
 }

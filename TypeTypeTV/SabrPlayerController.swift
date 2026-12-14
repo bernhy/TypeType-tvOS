@@ -953,15 +953,24 @@ final class SabrPlayerController: ObservableObject {
                     error, completedAttempts: attempt,
                     elapsedSeconds: Date().timeIntervalSince(started)
                 ) else { throw error }
-                state = TVL10n.value("player.connecting") + " (\(attempt))"
-                try await Task.sleep(
-                    nanoseconds: policy.delayNanoseconds(
-                        for: error, attempt: attempt
-                    )
-                )
+                try await waitForRetry(error, attempt: attempt, policy: policy,
+                                       fallbackState: "player.connecting")
             }
         }
         throw SabrFailure.stalled("stream retry budget exhausted")
+    }
+
+    /// Keep the established playback position and retry budget. No new polling
+    /// task, no quality fallback and no interruption of a healthy renderer.
+    private func waitForRetry(_ error: Error, attempt: Int, policy: SabrRecoveryPolicy,
+                              fallbackState: String) async throws {
+        if case SabrFailure.providerAccessBlocked(true, _) = error {
+            state = TVL10n.value("player.youtubeRecovering")
+        } else {
+            state = TVL10n.value(fallbackState) + " (\(attempt))"
+        }
+        try await Task.sleep(nanoseconds: policy.delayNanoseconds(for: error, attempt: attempt))
+        try Task.checkCancellation()
     }
 
     private func run(api: TypeTypeAPI, video: VideoItem,
@@ -1404,7 +1413,9 @@ final class SabrPlayerController: ObservableObject {
                 blockedVideoProblem = problem
                 playbackUnavailable = problem.isPermanentlyUnavailable
             }
-            if case SabrFailure.resumeRefused = error {
+            if case SabrFailure.providerAccessBlocked = error {
+                canStartOverAfterFailure = false
+            } else if case SabrFailure.resumeRefused = error {
                 canStartOverAfterFailure = playbackPositionMs > 0
             } else {
                 // Older servers omit startOver. A user may still explicitly
@@ -1907,6 +1918,7 @@ final class SabrPlayerController: ObservableObject {
                         case .throttled: reason = "throttled"
                         case .blocked: reason = "blocked"
                         case .resumeRefused: reason = "resume-refused"
+                        case .providerAccessBlocked: reason = "provider-access-blocked"
                         case .unsupported: reason = "unsupported"
                         case .unavailable: reason = "unavailable"
                         case .stopped: reason = "stopped"
@@ -2099,14 +2111,10 @@ final class SabrPlayerController: ObservableObject {
                 // A decoder/timebase restart can happen even after the
                 // TypeType server has already reconnected. Do not tell the
                 // user the network is still disconnected.
-                state = TVL10n.value("player.recoveringPlayback") +
-                    " (\(recoveryAttempt))"
+                state = TVL10n.value("player.recoveringPlayback") + " (\(recoveryAttempt))"
                 if prepared == nil {
-                    try await Task.sleep(
-                        nanoseconds: policy.delayNanoseconds(
-                            for: error, attempt: recoveryAttempt
-                        )
-                    )
+                    try await waitForRetry(error, attempt: recoveryAttempt, policy: policy,
+                                           fallbackState: "player.recoveringPlayback")
                 }
                 try Task.checkCancellation()
                 if refreshUpstream {

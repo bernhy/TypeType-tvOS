@@ -16,6 +16,9 @@ struct TVStreamRecoveryPolicy {
         let seconds: Int
         if let failure = error as? TypeTypeError {
             switch failure {
+            case .providerAccessBlocked(let recovering, let wait):
+                guard recovering else { return nil }
+                seconds = max(fallback, wait)
             case .retryAfter(_, _, let wait):
                 seconds = max(fallback, wait)
             case .http(let status, _)

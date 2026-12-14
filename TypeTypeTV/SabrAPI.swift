@@ -205,6 +205,7 @@ enum SabrFailure: LocalizedError {
     case invalidResponse(String)
     case server(Int, String)
     case throttled(Int, String, Int)
+    case providerAccessBlocked(recovering: Bool, retryAfter: Int)
     case blocked(Int, String, TVStreamProblem)
     case resumeRefused(Int, String)
     case unavailable
@@ -220,6 +221,8 @@ enum SabrFailure: LocalizedError {
         case .throttled(let code, let value, _):
             return TVL10n.formatted("error.sabrHTTP", code, value)
         case .blocked(_, let message, _), .resumeRefused(_, let message): return message
+        case .providerAccessBlocked(let recovering, _):
+            return TVL10n.value(recovering ? "player.youtubeRecovering" : "player.youtubeBlocked")
         case .unavailable: return TVL10n.value("player.unavailable")
         case .expired: return TVL10n.value("error.sabrExpired")
         case .stalled(let detail): return TVL10n.formatted("error.sabrReply", detail)
@@ -887,6 +890,7 @@ private struct SabrSegmentPreparing: Decodable {
 }
 
 struct TVStreamProblem: Decodable {
+    let recovering: Bool?
     let error: String?
     let code: String?
     let requestId: String?

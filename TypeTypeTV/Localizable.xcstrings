@@ -1,6 +1,62 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "player.youtubeRecovering": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube blockiert den Server. Verbindung wird wiederhergestellt – Wiedergabe wird automatisch erneut versucht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube is blocking the server. Restoring connection – playback will retry automatically."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube bloque le serveur. Rétablissement de la connexion – nouvelle tentative automatique."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube bloquea el servidor. Restableciendo la conexión; se reintentará automáticamente."
+          }
+        }
+      }
+    },
+    "player.youtubeBlocked": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube blockiert momentan diesen Server. Versuche es später erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube is currently blocking this server. Try again later."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube bloque actuellement ce serveur. Réessayez plus tard."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "YouTube bloquea este servidor. Inténtalo más tarde."
+          }
+        }
+      }
+    },
     "subscriptions.groupsAll": {
       "localizations": {
         "de": {

@@ -88,7 +88,8 @@ enum SabrEarlySessionPrewarmPolicy {
     }
 
     static func shouldPrepare(for error: Error) -> Bool {
-        SabrRecoveryPolicy().canRetry(
+        if case SabrFailure.providerAccessBlocked = error { return false }
+        return SabrRecoveryPolicy().canRetry(
             error, completedAttempts: 1, elapsedSeconds: 0
         )
     }
@@ -127,6 +128,7 @@ enum SabrRecoverySplicePolicy {
             case .throttled: return "throttled"
             case .blocked: return "blocked"
             case .resumeRefused: return "resume-refused"
+            case .providerAccessBlocked: return "provider-access-blocked"
             case .stalled: return "stalled"
             case .unsupported: return "unsupported"
             case .unavailable: return "unavailable"
@@ -325,6 +327,9 @@ struct SabrRecoveryPolicy {
         if case let SabrFailure.throttled(_, _, wait) = error {
             return max(defaultDelay, UInt64(wait) * 1_000_000_000)
         }
+        if case let SabrFailure.providerAccessBlocked(_, wait) = error {
+            return max(defaultDelay, UInt64(max(1, min(wait, 3600))) * 1_000_000_000)
+        }
         if case let SabrFailure.resumeRefused(wait, _) = error {
             return max(defaultDelay, UInt64(wait) * 1_000_000_000)
         }
@@ -339,6 +344,8 @@ struct SabrRecoveryPolicy {
         if let failure = error as? SabrFailure {
             switch failure {
             case .expired, .stalled: return true
+            case .providerAccessBlocked(let recovering, let wait):
+                return recovering && elapsedSeconds + Double(max(1, wait)) <= maxRecoverySeconds
             case .throttled(_, _, let wait), .resumeRefused(let wait, _):
                 return elapsedSeconds + Double(wait) <= maxRecoverySeconds
             case .server(let code, _):

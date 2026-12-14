@@ -186,6 +186,7 @@ enum TypeTypeError: LocalizedError {
     case loginInvalidCredentials
     case loginDisabled
     case accountSuspended
+    case providerAccessBlocked(recovering: Bool, retryAfter: Int)
 
     var errorDescription: String? {
         switch self {
@@ -217,6 +218,8 @@ enum TypeTypeError: LocalizedError {
             return TVL10n.value("login.disabled")
         case .accountSuspended:
             return TVL10n.value("login.accountSuspended")
+        case .providerAccessBlocked(let recovering, _):
+            return TVL10n.value(recovering ? "player.youtubeRecovering" : "player.youtubeBlocked")
         }
     }
 }
