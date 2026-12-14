@@ -439,6 +439,44 @@ struct TypeTypeAPI {
         return try JSONDecoder().decode(TVAccountIdentity.self, from: data)
     }
 
+    /// A public handle is optional; the account endpoint exposes the real name.
+    /// Only call it when adding a login or repairing a missing/opaque label.
+    func resolvedAccountLabel(_ identity: TVAccountIdentity, fallback: String?,
+                              lookUp: Bool = false) async -> String? {
+        if let name = identity.visibleName { return name }
+        let known = fallback?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let usable = known.flatMap { value in
+            value.isEmpty || value == identity.id || value == TVL10n.value("login.accountActive")
+                ? nil : value
+        }
+        guard !identity.isGuest, lookUp || usable == nil else { return usable }
+        let scope = accountIdentityScope
+        struct Profile: Decodable { let name: String?; let email: String? }
+        if let profile: Profile = try? await get("profile/account"),
+           accountIdentityScope == scope {
+            for field in [profile.name, profile.email] {
+                if let value = field?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !value.isEmpty { return value }
+            }
+        }
+        return usable
+    }
+
+    /// Keep a stored display name in sync without querying profile/account
+    /// on every launch or focus movement. Never persist another user's data.
+    @MainActor
+    func rememberActiveAccount(_ identity: TVAccountIdentity) async {
+        let credentials = TypeTypeCredentials.shared
+        guard !identity.isGuest, let token = credentials.token(for: origin) else { return }
+        let label = await resolvedAccountLabel(identity, fallback: credentials.displayIdentifier(for: origin))
+        guard !Task.isCancelled, let active = credentials.token(for: origin),
+              TVJWTClaims.sameAccount(active, token),
+              TVJWTClaims.userID(from: active) == identity.id else { return }
+        if credentials.remember(identity, token: active, displayIdentifier: label, for: origin) {
+            credentials.saveDisplayIdentifier(label, for: origin)
+        }
+    }
+
     /// Cursor based TypeType recommendations. The first page is delivered
     /// without a cursor; subsequent pages use the exact server cursor.
     func home(cursor: String? = nil, limit: Int = 30) async throws -> HomeRecommendations {

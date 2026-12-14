@@ -192,7 +192,8 @@ struct TVAccountSwitcherView: View {
             if let actual, !actual.isGuest {
                 // Existing single-account installations acquire a saved
                 // profile without requiring the user to log in again.
-                TypeTypeCredentials.shared.rememberActive(actual, for: api.origin)
+                await api.rememberActiveAccount(actual)
+                guard !Task.isCancelled, refreshGeneration == generation, !changing else { return }
             }
             accounts = TypeTypeCredentials.shared.savedAccounts(for: api.origin)
         } catch {
@@ -230,6 +231,8 @@ struct TVAccountSwitcherView: View {
                 throw TypeTypeError.unexpectedResponse
             }
             identity = verified
+            if let verified { await api.rememberActiveAccount(verified) }
+            accounts = credentials.savedAccounts(for: api.origin)
             TVLocalProgress.shared.clear()
             onAccountChanged()
         } catch {

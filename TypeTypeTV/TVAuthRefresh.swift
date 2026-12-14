@@ -191,7 +191,8 @@ actor TVAuthRefreshCoordinator {
                       TVJWTClaims.sameAccount(active, failedAccessToken) else { return nil }
                 return active
             }
-            guard TVJWTClaims.sameAccount(reply.accessToken, failedAccessToken) else { return nil }
+            if let expected = TVJWTClaims.userID(from: failedAccessToken),
+               TVJWTClaims.userID(from: reply.accessToken) != expected { return nil }
             let previousLabel = credentials.displayIdentifier(for: origin)
             guard credentials.saveRefreshToken(rotated, for: origin),
                   credentials.save(reply.accessToken, for: origin) else {
