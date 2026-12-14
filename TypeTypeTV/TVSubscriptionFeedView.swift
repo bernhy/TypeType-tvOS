@@ -20,7 +20,7 @@ struct TVSubscriptionFeedView: View {
     }
     private var visibleVideos: [VideoItem] {
         TVSubscriptionFeedFilter.visible(
-            contentPreferences.displayed(videos),
+            contentPreferences.displayed(videos.filter { $0.hiddenFromSubscriptions != true }),
             hideWatched: hideWatched,
             dateRange: dateRange,
             thresholdPercent: contentPreferences.watchedThresholdPercent,
@@ -471,9 +471,11 @@ struct TVSubscriptionFeedView: View {
         }
         mutationCursor.lastID = max(mutationCursor.lastID, events.last?.id ?? 0)
         guard !pending.isEmpty else { return }
-        if videos.contains(where: { item in pending.contains { $0.removes(item) } }) {
-            videos.removeAll { item in pending.contains { $0.removes(item) } }
-        }
+        let updated = videos.filter { item in !pending.contains { $0.removes(item) } }
+            .map { item in
+                pending.reduce(item) { row, event in event.applyingHidden(to: row, place: .subscriptions) }
+            }
+        if updated != videos { videos = updated }
     }
 
     @MainActor

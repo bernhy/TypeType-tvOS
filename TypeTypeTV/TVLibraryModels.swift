@@ -44,6 +44,7 @@ struct TVHistoryDTO: Decodable {
     let channelName: String
     let duration: Int
     let progress: Int
+    let hiddenFromContinue: Bool?
     let channelUrl: String?
     let viewCount: Int64?
     let publishedAt: Int64?
@@ -58,6 +59,7 @@ struct TVHistoryDTO: Decodable {
         // not trap the entire library screen via Int64 multiplication.
         let boundedSeconds = min(Int64(max(0, progress)), Int64.max / 1_000)
         row.watchPositionMs = boundedSeconds * 1_000
+        row.hiddenFromContinue = hiddenFromContinue
         return row
     }
 }

@@ -48,7 +48,7 @@ private struct TVHomeResumeTile: View {
         .id(id)
         .modifier(TVHomeLightweightVideoActions(
             api: api, video: video, model: homeMenu,
-            focus: focus, focusID: id
+            focus: focus, focusID: id, hiddenPlace: .continueWatching
         ))
         .onMoveCommand { direction in
             // No SwiftUI state change: just defer metadata-driven row updates
@@ -713,9 +713,14 @@ struct TVHomeSubscriptionsBaselineView: View {
         if videos.contains(where: { item in pending.contains { $0.removes(item) } }) {
             videos.removeAll { item in pending.contains { $0.removes(item) } }
         }
-        if recentVideos.contains(where: { item in pending.contains { $0.removes(item) } }) {
-            recentVideos.removeAll { item in pending.contains { $0.removes(item) } }
+        let updated = recentVideos.filter { item in !pending.contains { $0.removes(item) } }
+            .map { item in
+                pending.reduce(item) { row, event in event.applyingHidden(to: row, place: .continueWatching) }
+            }
+        if updated != recentVideos {
+            recentVideos = updated
             resumeMetadata.reconcile(with: recentVideos)
+            publishTopShelf()
         }
     }
 

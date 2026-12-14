@@ -1,6 +1,12 @@
 import Foundation
 import Combine
 
+/// Dismissal is independent of blocking, history and reactions.
+enum TVHiddenVideoPlace: String, Codable, Equatable {
+    case continueWatching = "continue"
+    case subscriptions
+}
+
 /// Successful account mutations only. A page receives one inexpensive
 /// screen-level event; video cards themselves do not subscribe or fetch.
 /// The bounded log also covers a pushed detail temporarily suspending its
@@ -21,6 +27,7 @@ final class TVVideoMutationCenter: ObservableObject {
         case watchLater(added: Bool)
         case favorite(added: Bool)
         case dislike(added: Bool)
+        case hidden(place: TVHiddenVideoPlace, hidden: Bool)
         case playlist(id: String, added: Bool)
         case videoBlocked
         case channelBlocked
@@ -45,6 +52,17 @@ final class TVVideoMutationCenter: ObservableObject {
             default:
                 return false
             }
+        }
+
+        func applyingHidden(to video: VideoItem, place: TVHiddenVideoPlace) -> VideoItem {
+            guard case .hidden(let target, let hidden) = kind, target == place,
+                  TVVideoIdentity.equivalent(video.url, videoURL) else { return video }
+            var row = video
+            switch place {
+            case .continueWatching: row.hiddenFromContinue = hidden
+            case .subscriptions: row.hiddenFromSubscriptions = hidden
+            }
+            return row
         }
 
         func removesFromWatchLater(_ video: VideoItem) -> Bool {

@@ -144,7 +144,8 @@ enum TVWatchedState {
 enum TVContinueWatchingPolicy {
     static func isEligible(_ video: VideoItem, positionMs: Int64?,
                            thresholdPercent: Int = TVWatchedThresholdPolicy.defaultPercent) -> Bool {
-        guard !TVLiveStreamDisplayPolicy.isOngoing(video), let positionMs, positionMs > 0,
+        guard video.hiddenFromContinue != true,
+              !TVLiveStreamDisplayPolicy.isOngoing(video), let positionMs, positionMs > 0,
               let duration = video.duration, duration > 0 else {
             return false
         }
@@ -166,7 +167,14 @@ enum TVContinueWatchingLocalUpdate {
         let previous = history.first { TVHistoryDeduplicator.key(for: $0) == key }
         // A sparse recommendation may omit duration, while its existing
         // history entry already knows it. Never invent duration metadata.
-        let source = (video.duration ?? 0) > 0 ? video : (previous ?? video)
+        var source = (video.duration ?? 0) > 0 ? video : (previous ?? video)
+        // Only a new playback/progress checkpoint may bring a dismissed
+        // entry back; returning from details with unchanged progress must not.
+        if previous?.hiddenFromContinue == true,
+           previous?.watchPositionMs == positionMs {
+            return history
+        }
+        source.hiddenFromContinue = false
         var result = history.filter { TVHistoryDeduplicator.key(for: $0) != key }
         if TVContinueWatchingPolicy.isEligible(
             source, positionMs: positionMs, thresholdPercent: thresholdPercent

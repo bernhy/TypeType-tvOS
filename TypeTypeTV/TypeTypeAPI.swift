@@ -47,6 +47,8 @@ struct VideoItem: Decodable, Hashable, Identifiable {
     var uploaderUrl: String? = nil
     var watchPositionMs: Int64? = nil
     var watched: Bool? = nil
+    var hiddenFromContinue: Bool? = nil
+    var hiddenFromSubscriptions: Bool? = nil
     // TypeType's video responses already expose these fields. Preserve them
     // for the recommendation cards instead of discarding view/time metadata.
     var viewCount: Int64? = nil
@@ -834,6 +836,17 @@ struct TypeTypeAPI {
     /// tvOS-local shadow favorites and no optimistic write without rollback.
     /// Favorites and Watch Later are keyed by exact URL on TypeType.
     /// Resolve equivalent YouTube URLs before inserting or deleting.
+    func setHidden(videoURL: String, place: TVHiddenVideoPlace, hidden: Bool) async throws {
+        guard !isGuestSession else { throw TypeTypeError.http(401, "hidden-videos") }
+        struct Write: Encodable {
+            let url: String
+            let place: TVHiddenVideoPlace
+            let hidden: Bool
+        }
+        try await writeLibrary(base.appendingPathComponent("hidden-videos"), method: "PUT",
+                               body: try JSONEncoder().encode(Write(url: videoURL, place: place, hidden: hidden)))
+    }
+
     func dislikes() async throws -> [TVDislikedDTO] {
         guard !isGuestSession else { return [] }
         return try await get("dislikes")

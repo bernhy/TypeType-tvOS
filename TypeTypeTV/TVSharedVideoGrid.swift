@@ -38,6 +38,7 @@ private struct TVSharedVideoGridTile: View {
     let accessibilityPrefix: String
     let lookupMissingMetadata: Bool
     let isWatchLaterEntry: Bool
+    let hiddenPlace: TVHiddenVideoPlace?
     let playbackQueue: [VideoItem]?
     let onReturnToList: (String) -> Void
     let onReturnedVideo: ((VideoItem) -> Void)?
@@ -72,7 +73,7 @@ private struct TVSharedVideoGridTile: View {
             api: api, video: video, model: menu,
             focus: focus, focusID: focusID,
             isWatchLaterEntry: isWatchLaterEntry,
-            onRemoveFromPlaylist: onRemoveFromPlaylist
+            hiddenPlace: hiddenPlace, onRemoveFromPlaylist: onRemoveFromPlaylist
         ))
         .onMoveCommand { direction in
             onNavigation()
@@ -134,6 +135,7 @@ struct TVSharedVideoGrid: View, Equatable {
                     accessibilityPrefix: snapshot.accessibilityPrefix,
                     lookupMissingMetadata: snapshot.lookupMissingMetadata,
                     isWatchLaterEntry: snapshot.isWatchLaterEntry,
+                    hiddenPlace: snapshot.destination == "subscriptions-feed" ? .subscriptions : nil,
                     playbackQueue: snapshot.playbackQueue,
                     onReturnToList: onReturnToList,
                     onReturnedVideo: onReturnedVideo,

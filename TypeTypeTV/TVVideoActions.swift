@@ -222,6 +222,16 @@ final class TVHomeMenuCoordinator: ObservableObject {
         let focusID: String
     }
 
+    struct HiddenRequest: Identifiable {
+        let id = UUID()
+        let api: TypeTypeAPI
+        let scope: String
+        let video: VideoItem
+        let place: TVHiddenVideoPlace
+        let focusID: String
+    }
+
+    @Published var hiddenRequest: HiddenRequest?
     @Published var blockRequest: BlockRequest?
     @Published var errorMessage: String?
     @Published var feedback: TVHomeCardToast?
@@ -354,6 +364,32 @@ final class TVHomeMenuCoordinator: ObservableObject {
         }
     }
 
+    func hide(api: TypeTypeAPI, video: VideoItem, focusID: String, place: TVHiddenVideoPlace) {
+        guard !working else { return }
+        let request = HiddenRequest(api: api, scope: api.metadataCacheScope, video: video,
+                                    place: place, focusID: focusID)
+        run(focusID: focusID) {
+            try await api.setHidden(videoURL: video.url, place: place, hidden: true)
+            guard request.scope == api.metadataCacheScope else { throw CancellationError() }
+            TVVideoMutationCenter.shared.record(api: api, video: video, kind: .hidden(place: place, hidden: true))
+            self.hiddenRequest = request
+            return TVL10n.value("action.hiddenVideo")
+        }
+    }
+
+    func undoHidden(_ request: HiddenRequest) {
+        hiddenRequest = nil
+        guard request.api.metadataCacheScope == request.scope else { return }
+        run(focusID: request.focusID) {
+            try await request.api.setHidden(videoURL: request.video.url, place: request.place, hidden: false)
+            guard request.api.metadataCacheScope == request.scope else { throw CancellationError() }
+            TVVideoMutationCenter.shared.record(api: request.api, video: request.video,
+                                               kind: .hidden(place: request.place, hidden: false))
+            self.restoreFocus(request.focusID)
+            return TVL10n.value("action.hiddenUndoSuccess")
+        }
+    }
+
     func react(api: TypeTypeAPI, video: VideoItem, focusID: String, dislike: Bool, enabled: Bool) {
         run(focusID: focusID) {
             try await TVFavoriteMembership.shared.setReaction(video: video, dislike: dislike,
@@ -454,6 +490,7 @@ private struct TVHomeCardMenuContents: View {
     let model: TVHomeMenuCoordinator
     let focusID: String
     var isWatchLaterEntry = false
+    var hiddenPlace: TVHiddenVideoPlace? = nil
     var onRemoveFromPlaylist: (() async throws -> Void)? = nil
 
     @ObservedObject private var localProgress = TVLocalProgress.shared
@@ -564,6 +601,14 @@ private struct TVHomeCardMenuContents: View {
                         Label("action.removePlaylistVideo", systemImage: "minus.circle")
                     }
                 }
+                if let hiddenPlace, reactions.supportsDislikes, !api.isGuestSession {
+                    Button {
+                        model.hide(api: api, video: video, focusID: focusID, place: hiddenPlace)
+                    } label: {
+                        Label(hiddenPlace == .continueWatching ? "action.hideContinue" : "action.hideSubscription",
+                              systemImage: "eye.slash")
+                    }
+                }
                 Button(role: .destructive) {
                     model.requestBlock(.video, api: api, video: video,
                                        focusID: focusID)
@@ -587,6 +632,7 @@ struct TVHomeLightweightVideoActions: ViewModifier {
     let focus: FocusState<String?>.Binding
     let focusID: String
     var isWatchLaterEntry = false
+    var hiddenPlace: TVHiddenVideoPlace? = nil
     var onRemoveFromPlaylist: (() async throws -> Void)? = nil
 
     func body(content: Content) -> some View {
@@ -596,7 +642,7 @@ struct TVHomeLightweightVideoActions: ViewModifier {
                 TVHomeCardMenuContents(
                     api: api, video: video, model: model,
                     focusID: focusID, isWatchLaterEntry: isWatchLaterEntry,
-                    onRemoveFromPlaylist: onRemoveFromPlaylist
+                    hiddenPlace: hiddenPlace, onRemoveFromPlaylist: onRemoveFromPlaylist
                 )
             }
             .anchorPreference(key: TVHomeCardToastAnchorKey.self, value: .bounds) {
@@ -716,6 +762,11 @@ struct TVHomeMenuPresentation: ViewModifier {
                 Button("common.cancel", role: .cancel) {
                     model.dismissBlock()
                 }
+            }
+            .alert(item: $model.hiddenRequest) { request in
+                Alert(title: Text("action.hiddenVideo"), message: Text(request.video.title),
+                      primaryButton: .default(Text("action.hiddenUndo")) { model.undoHidden(request) },
+                      secondaryButton: .cancel(Text("common.ok")))
             }
             .alert(
                 TVL10n.value("action.failed"),
