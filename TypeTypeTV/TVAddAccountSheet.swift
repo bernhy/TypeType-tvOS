@@ -1,5 +1,19 @@
 import Foundation
 import SwiftUI
+import CoreImage.CIFilterBuiltins
+import UIKit
+
+private enum TVDeviceQRCode {
+    static func image(for url: URL) -> UIImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(url.absoluteString.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        guard let image = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: image)
+    }
+}
 
 /// Account creation is a self-contained modal. The settings page only lists
 /// already saved household accounts; passwords and device codes never appear
@@ -13,7 +27,7 @@ struct TVAddAccountSheet: View {
         case choose, password, device
     }
     private enum Control: Hashable {
-        case choosePassword, chooseDevice, identifier, password, submit
+        case choosePassword, chooseDevice, identifier, password, submit, deviceBack
     }
 
     @State private var method: Method = .choose
@@ -22,6 +36,7 @@ struct TVAddAccountSheet: View {
     @State private var password = ""
     @State private var deviceCode: String?
     @State private var deviceLink: URL?
+    @State private var deviceQRCode: UIImage?
     @State private var message: String?
     @State private var busy = false
     @State private var passwordTask: Task<Void, Never>?
@@ -103,12 +118,26 @@ struct TVAddAccountSheet: View {
                 Text("accounts.deviceHelp")
                     .foregroundStyle(TTTheme.muted)
                 if let deviceCode, let deviceLink {
-                    Text(TVL10n.formatted("login.deviceCode", deviceCode))
-                        .font(.system(size: 34, weight: .bold))
-                        .monospacedDigit()
-                    Text(deviceLink.absoluteString)
-                        .font(.callout)
-                        .foregroundStyle(TTTheme.muted)
+                    HStack(alignment: .center, spacing: 30) {
+                        if let deviceQRCode {
+                            Image(uiImage: deviceQRCode)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 200, height: 200)
+                                .padding(18)
+                                .background(.white)
+                                .accessibilityLabel("accounts.deviceQR")
+                        }
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text(TVL10n.formatted("login.deviceCode", deviceCode))
+                                .font(.system(size: 34, weight: .bold))
+                                .monospacedDigit()
+                            Text(deviceLink.absoluteString)
+                                .font(.callout)
+                                .foregroundStyle(TTTheme.muted)
+                        }
+                    }
                 } else if busy {
                     ProgressView("login.starting")
                 }
@@ -117,8 +146,10 @@ struct TVAddAccountSheet: View {
                     message = nil
                     deviceCode = nil
                     deviceLink = nil
+                    deviceQRCode = nil
                 }
                 .buttonStyle(.bordered)
+                .focused($focus, equals: .deviceBack)
             }
 
             if let message {
@@ -151,7 +182,7 @@ struct TVAddAccountSheet: View {
             case .password:
                 focus = .identifier
             case .device:
-                focus = nil
+                focus = .deviceBack
                 await signInWithDeviceCode()
             }
         }
@@ -163,6 +194,7 @@ struct TVAddAccountSheet: View {
             password = ""
             deviceCode = nil
             deviceLink = nil
+            deviceQRCode = nil
         }
     }
 
@@ -204,6 +236,7 @@ struct TVAddAccountSheet: View {
         busy = true
         deviceCode = nil
         deviceLink = nil
+        deviceQRCode = nil
         message = TVL10n.value("login.starting")
         defer { busy = false }
         do {
@@ -217,6 +250,7 @@ struct TVAddAccountSheet: View {
                 if let resolved = parts.url { link = resolved }
             }
             deviceLink = link
+            deviceQRCode = TVDeviceQRCode.image(for: link)
             message = TVL10n.value("login.waiting")
             let interval = UInt64(max(1, flow.interval)) * 1_000_000_000
             for _ in 0..<max(1, flow.expiresIn / max(1, flow.interval)) {
@@ -277,12 +311,16 @@ struct TVAddAccountSheet: View {
                   !identity.isGuest else {
                 throw TypeTypeError.unexpectedResponse
             }
+            let label = await api.resolvedAccountLabel(identity, fallback: fallbackName, lookUp: true)
             try Task.checkCancellation()
-            guard credentials.remember(identity, token: token,
-                                       displayIdentifier: fallbackName,
+            guard let activeToken = credentials.token(for: api.origin),
+                  TVJWTClaims.sameAccount(activeToken, token),
+                  credentials.remember(identity, token: activeToken,
+                                       displayIdentifier: label,
                                        for: api.origin) else {
                 throw TypeTypeError.unexpectedResponse
             }
+            credentials.saveDisplayIdentifier(label, for: api.origin)
             TVLocalProgress.shared.clear()
             onAdded()
             dismiss()

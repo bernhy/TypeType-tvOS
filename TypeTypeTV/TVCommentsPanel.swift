@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import Combine
+import NaturalLanguage
 
 /// Read-only comments. Created only while the Comments tab is selected:
 /// opening a detail page never initiates an unnecessary comments fetch.
@@ -138,7 +139,7 @@ struct TVCommentCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            TVCommentContent(api: api, comment: comment)
+            TVCommentContent(api: api, videoURL: videoURL, comment: comment)
             if (comment.replyCount ?? 0) > 0,
                let page = comment.repliesPage, !page.isEmpty {
                 Button {
@@ -181,7 +182,7 @@ struct TVCommentRepliesPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
             ForEach(comments) { comment in
-                TVCommentContent(api: api, comment: comment)
+                TVCommentContent(api: api, videoURL: videoURL, comment: comment)
                     .padding(18)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.white.opacity(0.055),
@@ -236,9 +237,32 @@ struct TVCommentRepliesPanel: View {
     }
 }
 
+/// Local, conservative detection: unknown/short text remains translatable.
+enum TVCommentTranslationPolicy {
+    static func canTranslate(_ html: String, targetLanguage: String) -> Bool {
+        let text = TVCommentText.plain(html).replacingOccurrences(
+            of: #"https?://\S+"#, with: "", options: .regularExpression)
+        let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
+        guard letters > 0 else { return false }
+        guard letters >= 12 else { return true }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        let target = targetLanguage.split(separator: "-").first.map(String.init) ?? targetLanguage
+        let matches = recognizer.languageHypotheses(withMaximum: 1)
+        return !matches.contains { language, confidence in
+            language.rawValue == target && confidence >= 0.85
+        }
+    }
+}
+
 struct TVCommentContent: View {
     let api: TypeTypeAPI
+    let videoURL: String
     let comment: TVCommentItem
+    private enum Control: Hashable { case text, translate }
+    @FocusState private var focus: Control?
+    @State private var canTranslate = false
+    @State private var checkedLanguage: String?
     @State private var translation: String?
     @State private var showingTranslation = false
     @State private var translationLoading = false
@@ -271,22 +295,46 @@ struct TVCommentContent: View {
             .foregroundStyle(TTTheme.muted)
             let plainText = TVCommentText.plain(comment.text)
             if !plainText.isEmpty {
-                Text(showingTranslation ? (translation ?? plainText) : plainText)
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button {
-                    if translation != nil {
-                        showingTranslation.toggle()
-                    } else {
-                        translate(plainText)
+                HStack(alignment: .top, spacing: 24) {
+                    Text(showingTranslation ? (translation ?? plainText) : plainText)
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .background(focus == .text ? Color.white.opacity(0.10) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 8))
+                        .focusable(true)
+                        .focusEffectDisabled()
+                        .focused($focus, equals: .text)
+                        .accessibilityIdentifier("video-comment-text-" + comment.id)
+                        .onMoveCommand { direction in
+                            if direction == .right && canTranslate { focus = .translate }
+                        }
+                    if canTranslate {
+                        Button {
+                            guard !translationLoading else { return }
+                            if translation != nil {
+                                showingTranslation.toggle()
+                            } else {
+                                translate(comment.text)
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                if translationLoading { ProgressView().controlSize(.small) }
+                                Label(TVL10n.value(showingTranslation ? "video.commentOriginal" : "video.commentTranslate"),
+                                      systemImage: "character.bubble")
+                            }
+                            .font(.callout)
+                        }
+                        .buttonStyle(.bordered)
+                        .focused($focus, equals: .translate)
+                        .accessibilityIdentifier("video-comment-translate-" + comment.id)
+                        .onMoveCommand { direction in
+                            if direction == .left { focus = .text }
+                        }
                     }
-                } label: {
-                    Label(TVL10n.value(showingTranslation ? "video.commentOriginal" : "video.commentTranslate"),
-                          systemImage: "character.bubble")
                 }
-                .buttonStyle(.bordered)
-                .disabled(translationLoading)
-                if translationLoading { ProgressView() }
+                .focusSection()
                 if let translationError {
                     Text(translationError).font(.caption).foregroundStyle(.orange)
                 }
@@ -311,9 +359,21 @@ struct TVCommentContent: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .focusable(true)
-        .focusEffectDisabled()
+        .task(id: TVLanguages.activeLanguage + "|" + comment.id) {
+            let language = TVLanguages.activeLanguage
+            guard checkedLanguage != language else { return }
+            checkedLanguage = language
+            translationTask?.cancel()
+            translationTask = nil
+            translationLoading = false
+            let available = VideoAddress.youtubeID(videoURL) != nil &&
+                TVCommentTranslationPolicy.canTranslate(comment.text, targetLanguage: language)
+            if !available && focus == .translate { focus = .text }
+            canTranslate = available
+            translation = nil
+            showingTranslation = false
+            translationError = nil
+        }
         .onDisappear {
             translationTask?.cancel()
             translationTask = nil
@@ -325,13 +385,15 @@ struct TVCommentContent: View {
         guard !translationLoading else { return }
         translationLoading = true
         translationError = nil
-        let scope = api.metadataCacheScope
+        let language = TVLanguages.activeLanguage
+        let scope = api.accountIdentityScope
         translationTask = Task { @MainActor in
             defer { if !Task.isCancelled { translationLoading = false } }
             do {
-                let translated = try await api.translateComment(text, language: TVLanguages.activeLanguage)
-                guard !Task.isCancelled, api.metadataCacheScope == scope else { return }
-                translation = translated
+                let translated = try await api.translateComment(text, language: language)
+                guard !Task.isCancelled, api.accountIdentityScope == scope,
+                      TVLanguages.activeLanguage == language else { return }
+                translation = TVCommentText.plain(translated)
                 showingTranslation = true
             } catch {
                 if !Task.isCancelled { translationError = error.localizedDescription }

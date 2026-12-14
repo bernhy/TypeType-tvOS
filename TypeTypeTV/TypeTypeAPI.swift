@@ -310,6 +310,11 @@ struct TypeTypeAPI {
         origin.absoluteString + "|" + (accountToken ?? "guest")
     }
 
+    /// Stable through access-token renewal but not through account switches.
+    var accountIdentityScope: String {
+        origin.absoluteString + "|" + (accountToken.flatMap { TVJWTClaims.userID(from: $0) } ?? accountToken ?? "anonymous")
+    }
+
     init(address: String, session injectedSession: URLSession? = nil, token injectedToken: String? = nil) throws {
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let scheme = URLComponents(string: text)?.scheme?.lowercased(),
@@ -434,6 +439,44 @@ struct TypeTypeAPI {
         return try JSONDecoder().decode(TVAccountIdentity.self, from: data)
     }
 
+    /// A public handle is optional; the account endpoint exposes the real name.
+    /// Only call it when adding a login or repairing a missing/opaque label.
+    func resolvedAccountLabel(_ identity: TVAccountIdentity, fallback: String?,
+                              lookUp: Bool = false) async -> String? {
+        if let name = identity.visibleName { return name }
+        let known = fallback?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let usable = known.flatMap { value in
+            value.isEmpty || value == identity.id || value == TVL10n.value("login.accountActive")
+                ? nil : value
+        }
+        guard !identity.isGuest, lookUp || usable == nil else { return usable }
+        let scope = accountIdentityScope
+        struct Profile: Decodable { let name: String?; let email: String? }
+        if let profile: Profile = try? await get("profile/account"),
+           accountIdentityScope == scope {
+            for field in [profile.name, profile.email] {
+                if let value = field?.trimmingCharacters(in: .whitespacesAndNewlines),
+                   !value.isEmpty { return value }
+            }
+        }
+        return usable
+    }
+
+    /// Keep a stored display name in sync without querying profile/account
+    /// on every launch or focus movement. Never persist another user's data.
+    @MainActor
+    func rememberActiveAccount(_ identity: TVAccountIdentity) async {
+        let credentials = TypeTypeCredentials.shared
+        guard !identity.isGuest, let token = credentials.token(for: origin) else { return }
+        let label = await resolvedAccountLabel(identity, fallback: credentials.displayIdentifier(for: origin))
+        guard !Task.isCancelled, let active = credentials.token(for: origin),
+              TVJWTClaims.sameAccount(active, token),
+              TVJWTClaims.userID(from: active) == identity.id else { return }
+        if credentials.remember(identity, token: active, displayIdentifier: label, for: origin) {
+            credentials.saveDisplayIdentifier(label, for: origin)
+        }
+    }
+
     /// Cursor based TypeType recommendations. The first page is delivered
     /// without a cursor; subsequent pages use the exact server cursor.
     func home(cursor: String? = nil, limit: Int = 30) async throws -> HomeRecommendations {
@@ -524,8 +567,17 @@ struct TypeTypeAPI {
     func setSubscriptionGroupMembership(_ id: String, channelURL: String, included: Bool) async throws {
         struct Write: Encodable { let channelUrl: String }
         let target = try subscriptionGroupURL(id).appendingPathComponent("channels")
-        try await writeLibrary(target, method: included ? "PUT" : "DELETE",
-                               body: try JSONEncoder().encode(Write(channelUrl: channelURL)))
+        if included {
+            try await writeLibrary(target, method: "PUT",
+                                   body: try JSONEncoder().encode(Write(channelUrl: channelURL)))
+        } else {
+            // The original server contract uses the URL query parameter.
+            // Newer versions also accept a JSON body, but older ones may not.
+            var parts = URLComponents(url: target, resolvingAgainstBaseURL: false)
+            parts?.queryItems = [URLQueryItem(name: "url", value: channelURL)]
+            guard let url = parts?.url else { throw TypeTypeError.invalidServerAddress }
+            try await writeLibrary(url, method: "DELETE", body: nil)
+        }
     }
 
     func searchChannel(_ channelURL: String, term: String, nextpage: String? = nil) async throws -> TVChannelPage {
@@ -1140,9 +1192,15 @@ struct TypeTypeAPI {
     func translateComment(_ text: String, language: String) async throws -> String {
         struct Request: Encodable { let text: String; let language: String }
         struct Reply: Decodable { let text: String }
-        let reply: Reply = try await postJSON("comments/translate",
-            payload: Request(text: text, language: language))
-        return reply.text
+        var request = authorizedRequest(base.appendingPathComponent("comments/translate"), method: "POST")
+        request.httpBody = try JSONEncoder().encode(Request(text: text, language: language))
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await authenticatedData(for: request)
+        guard let http = response as? HTTPURLResponse else { throw TypeTypeError.unexpectedResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            throw TVServerErrorMapping.apiError(data: data, response: http, route: "comments/translate")
+        }
+        return try JSONDecoder().decode(Reply.self, from: data).text
     }
 
     /// Comment pages are read-only. No comments are fetched until the user

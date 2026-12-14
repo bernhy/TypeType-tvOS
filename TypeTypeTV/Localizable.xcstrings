@@ -12405,30 +12405,58 @@
         }
       }
     },
+    "accounts.deviceQR" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR-Code zur TypeType-Anmeldung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "QR code for TypeType sign-in"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code QR de connexion à TypeType"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código QR para iniciar sesión en TypeType"
+          }
+        }
+      }
+    },
     "accounts.deviceHelp": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffne die angezeigte Adresse auf einem anderen Gerät und bestätige den Code. Diese Anmeldung benötigt die Gerätecode-API des Servers."
+            "value": "Scanne den QR-Code mit deinem Smartphone oder öffne die angezeigte Adresse im Browser. Bestätige dort die Anmeldung bei TypeType. Der Gerätecode bleibt alternativ verfügbar."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open the displayed address on another device and confirm the code. This method requires the server's device-code API."
+            "value": "Scan the QR code with your phone or open the displayed address in a browser. Confirm the TypeType sign-in there. You can also enter the device code manually."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrez l’adresse affichée sur un autre appareil et confirmez le code. Cette méthode nécessite l’API de code d’appareil du serveur."
+            "value": "Scannez le code QR avec votre téléphone ou ouvrez l’adresse affichée dans un navigateur. Confirmez la connexion à TypeType. Vous pouvez aussi saisir le code manuellement."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abre la dirección mostrada en otro dispositivo y confirma el código. Este método requiere la API de código de dispositivo del servidor."
+            "value": "Escanea el código QR con tu teléfono o abre la dirección indicada en un navegador. Confirma el inicio de sesión en TypeType. También puedes introducir el código manualmente."
           }
         }
       }

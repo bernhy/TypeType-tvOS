@@ -49,9 +49,10 @@ extension TypeTypeCredentials {
         guard !identity.isGuest, !identity.id.isEmpty, !value.isEmpty else {
             return false
         }
+        let fallback = displayIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
         let label = identity.visibleName
-            ?? displayIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines)
-            ?? identity.id
+            ?? fallback.flatMap { $0.isEmpty || $0 == identity.id ? nil : $0 }
+            ?? TVL10n.value("login.accountActive")
         let account = Self.profileKey(origin: origin, userID: identity.id)
         let key: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

@@ -240,7 +240,7 @@ final class TVVideoMetadataTests: XCTestCase {
     func testYouTubeRoutingAgreesWithLiveBadgeAndPostLiveStatus() {
         var stream = VideoItem(
             id: "live", title: "Live", url: "https://youtu.be/abc123def45",
-            thumbnailUrl: nil, uploaderName: nil, duration: 300,
+            thumbnailUrl: nil, uploaderName: nil, duration: nil,
             isLive: false
         )
         stream.isLiveContent = true
@@ -254,6 +254,16 @@ final class TVVideoMetadataTests: XCTestCase {
             ", " + TVL10n.value("video.liveAccessibility")
         ))
 
+        // A positive duration without the active flag also identifies an
+        // archived broadcast in Go 1.23, even if isPostLive is absent.
+        stream.duration = 300
+        XCTAssertTrue(TVLiveStreamDisplayPolicy.isRecording(stream))
+        XCTAssertFalse(TVLiveStreamDisplayPolicy.isOngoing(stream))
+        XCTAssertFalse(TVYouTubeStreamRouting.isLiveHLS(stream))
+        XCTAssertEqual(TVYouTubeStreamRouting.endpoint(for: stream), "streams/youtube/sabr")
+        XCTAssertEqual(TTTheme.accessibilityText(for: stream),
+                       "Live, " + TVL10n.value("video.recordingBadge") + ", " + TTTheme.time(300))
+
         stream.isPostLive = true
         XCTAssertFalse(TVLiveStreamDisplayPolicy.isOngoing(stream))
         XCTAssertFalse(TVYouTubeStreamRouting.isLiveHLS(stream))
@@ -262,7 +272,7 @@ final class TVVideoMetadataTests: XCTestCase {
         // The title is literally "Live", but the post-live status must
         // announce the VOD duration instead of a live accessibility badge.
         XCTAssertEqual(TTTheme.accessibilityText(for: stream),
-                       "Live, " + TTTheme.time(300))
+                       "Live, " + TVL10n.value("video.recordingBadge") + ", " + TTTheme.time(300))
 
         // A stale isLive=true from older API entries must never override
         // the explicit post-live state.

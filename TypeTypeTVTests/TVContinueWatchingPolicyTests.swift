@@ -35,12 +35,25 @@ final class TVContinueWatchingPolicyTests: XCTestCase {
     }
 
     func testLiveContentWithoutLegacyLiveFlagIsNotResumable() {
-        var stream = video()
+        // No known duration: an ongoing stream even without the legacy flag.
+        var stream = video(duration: nil)
         stream.isLiveContent = true
+        XCTAssertTrue(TVLiveStreamDisplayPolicy.isOngoing(stream))
         XCTAssertFalse(TVContinueWatchingPolicy.isEligible(
             stream, positionMs: 30_000
         ))
         XCTAssertFalse(TVWatchedState.isWatched(stream, positionMs: 300_000))
+    }
+
+    func testLiveContentWithPositiveDurationAndNoLiveFlagIsRecording() {
+        // Go 1.23 can return a recording without an explicit isPostLive flag.
+        var archive = video()
+        archive.isLiveContent = true
+        XCTAssertTrue(TVLiveStreamDisplayPolicy.isRecording(archive))
+        XCTAssertFalse(TVLiveStreamDisplayPolicy.isOngoing(archive))
+        XCTAssertTrue(TVContinueWatchingPolicy.isEligible(archive, positionMs: 30_000))
+        XCTAssertTrue(TVWatchedState.isWatched(archive, positionMs: 270_000))
+        XCTAssertFalse(TVContinueWatchingPolicy.isEligible(archive, positionMs: 270_000))
     }
 
     func testPostLiveArchiveRestoresNormalResumeAndWatchedBehavior() {

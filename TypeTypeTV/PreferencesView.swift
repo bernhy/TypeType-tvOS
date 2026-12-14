@@ -1095,7 +1095,7 @@ struct PreferencesView: View {
         do {
             accountIdentity = try await api.currentAccount()
             if let accountIdentity, !accountIdentity.isGuest {
-                TypeTypeCredentials.shared.rememberActive(accountIdentity, for: api.origin)
+                await api.rememberActiveAccount(accountIdentity)
             }
             savedAccounts = TypeTypeCredentials.shared.savedAccounts(for: api.origin)
             refreshTopShelfChoices()
