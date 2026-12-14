@@ -167,8 +167,13 @@ struct VideoDetailView: View {
                         } else if isOngoingLive {
                             Label("video.liveStream", systemImage: "dot.radiowaves.left.and.right")
                                 .foregroundStyle(TTTheme.accent)
-                        } else if let seconds = detailedVideo.duration, seconds > 0 {
-                            Label(TTTheme.time(seconds), systemImage: "clock")
+                        } else {
+                            if TVLiveStreamDisplayPolicy.isRecording(detailedVideo) {
+                                Label("video.recordingBadge", systemImage: "record.circle")
+                            }
+                            if let seconds = detailedVideo.duration, seconds > 0 {
+                                Label(TTTheme.time(seconds), systemImage: "clock")
+                            }
                         }
                         if detailedVideo.isShort && !isOngoingLive {
                             Label("video.shortsBadge", systemImage: "play.rectangle.fill")
@@ -217,7 +222,7 @@ struct VideoDetailView: View {
                                         Task { await changeFavorite() }
                                     } label: {
                                         Label(TVL10n.value("library.favorites"),
-                                              systemImage: favorite ? "heart.fill" : "heart")
+                                              systemImage: favorite ? "hand.thumbsup.fill" : "hand.thumbsup")
                                             .symbolEffect(.bounce, value: favorite && !reduceMotion)
                                     }
                                     .accessibilityAddTraits(favorite ? .isSelected : [])

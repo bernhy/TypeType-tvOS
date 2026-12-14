@@ -182,6 +182,7 @@ enum TypeTypeError: LocalizedError {
     case loginMissingFields
     case loginInvalidCredentials
     case loginDisabled
+    case accountSuspended
 
     var errorDescription: String? {
         switch self {
@@ -211,6 +212,8 @@ enum TypeTypeError: LocalizedError {
             return TVL10n.value("login.invalidCredentials")
         case .loginDisabled:
             return TVL10n.value("login.disabled")
+        case .accountSuspended:
+            return TVL10n.value("login.accountSuspended")
         }
     }
 }
@@ -372,7 +375,11 @@ struct TypeTypeAPI {
         switch response.statusCode {
         case 200: break
         case 401: throw TypeTypeError.loginInvalidCredentials
-        case 403: throw TypeTypeError.loginDisabled
+        case 403:
+            if TVServerErrorMapping.decoded(data)?.error == "Account suspended" {
+                throw TypeTypeError.accountSuspended
+            }
+            throw TypeTypeError.loginDisabled
         default: throw TVServerErrorMapping.apiError(
             data: data, response: response, route: "auth/login"
         )
@@ -1044,6 +1051,14 @@ struct TypeTypeAPI {
         return try await get("search", query: query)
     }
 
+
+    func translateComment(_ text: String, language: String) async throws -> String {
+        struct Request: Encodable { let text: String; let language: String }
+        struct Reply: Decodable { let text: String }
+        let reply: Reply = try await postJSON("comments/translate",
+            payload: Request(text: text, language: language))
+        return reply.text
+    }
 
     /// Comment pages are read-only. No comments are fetched until the user
     /// opens the details page's Comments tab.

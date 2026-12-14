@@ -714,6 +714,13 @@ struct VideoCard: View {
                             .padding(8)
                             .background(TTTheme.accent,
                                         in: RoundedRectangle(cornerRadius: 6))
+                    } else if TVLiveStreamDisplayPolicy.isRecording(metadataVideo) {
+                        Text(TVL10n.value("video.recordingBadge") +
+                            ((metadataVideo.duration ?? 0) > 0
+                                ? " · " + TTTheme.time(metadataVideo.duration ?? 0) : ""))
+                            .font(.caption.bold())
+                            .padding(8)
+                            .background(.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 6))
                     } else if let duration = metadataVideo.duration, duration > 0 {
                         Text(TTTheme.time(duration))
                             .font(.caption.monospacedDigit())
@@ -776,7 +783,7 @@ struct VideoCard: View {
                                 .accessibilityLabel("action.playlists")
                         }
                         if favoriteMembership.contains(video.url) {
-                            Image(systemName: "heart.fill")
+                            Image(systemName: "hand.thumbsup.fill")
                                 .foregroundStyle(Color(red: 0.96, green: 0.25, blue: 0.38))
                                 .accessibilityIdentifier("favorite-membership-badge")
                                 .accessibilityLabel("library.favorites")

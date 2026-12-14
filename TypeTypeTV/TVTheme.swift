@@ -26,7 +26,9 @@ enum TTTheme {
                 ? TVL10n.value("video.liveAccessibility") :
                 video.duration.map { time($0) } ?? ""
         }
-        return [video.title, origin, duration].filter { !$0.isEmpty }.joined(separator: ", ")
+        let recording = TVLiveStreamDisplayPolicy.isRecording(video)
+            ? TVL10n.value("video.recordingBadge") : ""
+        return [video.title, origin, recording, duration].filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

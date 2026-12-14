@@ -239,6 +239,11 @@ struct TVCommentRepliesPanel: View {
 struct TVCommentContent: View {
     let api: TypeTypeAPI
     let comment: TVCommentItem
+    @State private var translation: String?
+    @State private var showingTranslation = false
+    @State private var translationLoading = false
+    @State private var translationError: String?
+    @State private var translationTask: Task<Void, Never>?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -266,9 +271,25 @@ struct TVCommentContent: View {
             .foregroundStyle(TTTheme.muted)
             let plainText = TVCommentText.plain(comment.text)
             if !plainText.isEmpty {
-                Text(plainText)
+                Text(showingTranslation ? (translation ?? plainText) : plainText)
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    if translation != nil {
+                        showingTranslation.toggle()
+                    } else {
+                        translate(plainText)
+                    }
+                } label: {
+                    Label(TVL10n.value(showingTranslation ? "video.commentOriginal" : "video.commentTranslate"),
+                          systemImage: "character.bubble")
+                }
+                .buttonStyle(.bordered)
+                .disabled(translationLoading)
+                if translationLoading { ProgressView() }
+                if let translationError {
+                    Text(translationError).font(.caption).foregroundStyle(.orange)
+                }
             }
             if let media = comment.image {
                 if let imageURL = api.relativeMediaURL(media.url) {
@@ -293,6 +314,29 @@ struct TVCommentContent: View {
         .contentShape(Rectangle())
         .focusable(true)
         .focusEffectDisabled()
+        .onDisappear {
+            translationTask?.cancel()
+            translationTask = nil
+            translationLoading = false
+        }
+    }
+
+    private func translate(_ text: String) {
+        guard !translationLoading else { return }
+        translationLoading = true
+        translationError = nil
+        let scope = api.metadataCacheScope
+        translationTask = Task { @MainActor in
+            defer { if !Task.isCancelled { translationLoading = false } }
+            do {
+                let translated = try await api.translateComment(text, language: TVLanguages.activeLanguage)
+                guard !Task.isCancelled, api.metadataCacheScope == scope else { return }
+                translation = translated
+                showingTranslation = true
+            } catch {
+                if !Task.isCancelled { translationError = error.localizedDescription }
+            }
+        }
     }
 }
 

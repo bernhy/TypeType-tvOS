@@ -1,6 +1,118 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "video.commentTranslate": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersetzen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Translate"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduire"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traducir"
+          }
+        }
+      }
+    },
+    "video.commentOriginal": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show original"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher l’original"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar original"
+          }
+        }
+      }
+    },
+    "video.recordingBadge": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufzeichnung"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recording"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grabación"
+          }
+        }
+      }
+    },
+    "login.accountSuspended": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Konto wurde vom Administrator gesperrt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This account has been suspended by the administrator."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce compte a été suspendu par l’administrateur."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El administrador ha suspendido esta cuenta."
+          }
+        }
+      }
+    },
     "video.upcomingBadge": {
       "localizations": {
         "de": {
@@ -5046,25 +5158,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Favoriten"
+            "value": "Videos, die ich mag"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Favorites"
+            "value": "Liked videos"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Favoris"
+            "value": "Vidéos que j’aime"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Favoritos"
+            "value": "Vídeos que me gustan"
           }
         }
       }
@@ -5130,25 +5242,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du hast noch keine Videos als Favoriten markiert."
+            "value": "Du hast noch keine Videos mit „Gefällt mir“ bewertet."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You haven't added any favorites yet."
+            "value": "You haven't liked any videos yet."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous n'avez pas encore de favoris."
+            "value": "Vous n’avez pas encore aimé de vidéos."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aún no has marcado vídeos como favoritos."
+            "value": "Todavía no has marcado ningún vídeo con Me gusta."
           }
         }
       }

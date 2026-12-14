@@ -8,8 +8,14 @@ import Combine
 /// post-live recordings; isPostLive therefore always takes precedence.
 /// Keep the original server setting key for compatibility.
 enum TVLiveStreamDisplayPolicy {
+    /// Go 1.23 also marks archived broadcasts via isLiveContent and duration.
+    static func isRecording(_ item: VideoItem) -> Bool {
+        item.isPostLive == true ||
+            (item.isLive != true && item.isLiveContent == true && (item.duration ?? 0) > 0)
+    }
+
     static func isOngoing(_ item: VideoItem) -> Bool {
-        item.isPostLive != true &&
+        !isRecording(item) &&
         (item.isLive == true || item.isLiveContent == true)
     }
 

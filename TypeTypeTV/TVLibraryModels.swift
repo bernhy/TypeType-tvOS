@@ -19,7 +19,7 @@ enum TVLibrarySection: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .history: return "clock.arrow.circlepath"
-        case .favorites: return "heart"
+        case .favorites: return "hand.thumbsup"
         case .watchLater: return "bookmark"
         }
     }
