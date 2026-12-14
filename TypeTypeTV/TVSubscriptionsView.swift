@@ -189,6 +189,16 @@ struct TVSubscriptionsView: View {
                                 Label("channels.podcasts", systemImage: "mic")
                             }
                             .focused($focusedAction, equals: "podcasts")
+                            if supportsShorts {
+                                NavigationLink {
+                                    TVChannelSearchView(api: api, channelURL: selectedChannelURL,
+                                                        channelName: channelTitle)
+                                } label: {
+                                    Label("channels.search", systemImage: "magnifyingglass")
+                                }
+                                .focused($focusedAction, equals: "channel-search")
+                                .accessibilityIdentifier("channel-action-search")
+                            }
                             if hasCourses {
                                 NavigationLink {
                                     TVChannelExtrasView(api: api, channelURL: selectedChannelURL,

@@ -96,6 +96,7 @@ struct TVSubscription: Decodable, Identifiable {
     let name: String
     let avatarUrl: String
     let subscribedAt: Int64?
+    var groupIds: [String]? = nil
     var id: String { channelUrl }
 }
 
@@ -463,7 +464,8 @@ struct TypeTypeAPI {
     /// The order must accompany every cursor request to keep the snapshot
     /// consistent; only the subscriptions screen changes this value.
     func subscriptionFeed(cursor: String? = nil, limit: Int = 30,
-                          order: TVSubscriptionFeedOrder = .newest) async throws -> TVSubscriptionFeedPage {
+                          order: TVSubscriptionFeedOrder = .newest,
+                          group: TVSubscriptionGroupFilter = .all) async throws -> TVSubscriptionFeedPage {
         var query = [
             URLQueryItem(name: "limit", value: String(max(1, min(limit, 100)))),
             URLQueryItem(name: "order", value: order.rawValue)
@@ -471,7 +473,51 @@ struct TypeTypeAPI {
         if let cursor, !cursor.isEmpty {
             query.append(URLQueryItem(name: "cursor", value: cursor))
         }
+        switch group {
+        case .all: break
+        case .ungrouped: query.append(URLQueryItem(name: "ungrouped", value: "true"))
+        case .group(let id): query.append(URLQueryItem(name: "groupId", value: id))
+        }
         return try await get("subscriptions/feed", query: query)
+    }
+
+    func subscriptionGroups() async throws -> [TVSubscriptionGroup] {
+        try await get("subscriptions/groups")
+    }
+
+    func subscriptionGroupMemberships() async throws -> [TVSubscription] {
+        try await get("subscriptions/group-memberships")
+    }
+
+    func createSubscriptionGroup(name: String) async throws -> TVSubscriptionGroup {
+        try await postJSON("subscriptions/groups", payload: TVSubscriptionGroupWrite(name: name))
+    }
+
+    private func subscriptionGroupURL(_ id: String) throws -> URL {
+        guard UUID(uuidString: id) != nil else { throw TypeTypeError.invalidServerAddress }
+        return base.appendingPathComponent("subscriptions/groups").appendingPathComponent(id)
+    }
+
+    func changeSubscriptionGroup(_ id: String, name: String? = nil,
+                                 hiddenFromAll: Bool? = nil) async throws {
+        try await writeLibrary(try subscriptionGroupURL(id), method: "PUT",
+            body: try JSONEncoder().encode(TVSubscriptionGroupWrite(name: name, hiddenFromAll: hiddenFromAll)))
+    }
+
+    func deleteSubscriptionGroup(_ id: String) async throws {
+        try await writeLibrary(try subscriptionGroupURL(id), method: "DELETE", body: nil)
+    }
+
+    func setSubscriptionGroupMembership(_ id: String, channelURL: String, included: Bool) async throws {
+        struct Write: Encodable { let channelUrl: String }
+        let target = try subscriptionGroupURL(id).appendingPathComponent("channels")
+        try await writeLibrary(target, method: included ? "PUT" : "DELETE",
+                               body: try JSONEncoder().encode(Write(channelUrl: channelURL)))
+    }
+
+    func searchChannel(_ channelURL: String, term: String, nextpage: String? = nil) async throws -> TVChannelPage {
+        let target = try TVChannelSearchAddress.url(channelURL: channelURL, term: term)
+        return try await channel(target, nextpage: nextpage, sort: "")
     }
 
     func channel(_ channelURL: String, nextpage: String? = nil,

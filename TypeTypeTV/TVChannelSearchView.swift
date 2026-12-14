@@ -1,0 +1,155 @@
+import SwiftUI
+
+enum TVChannelSearchAddress {
+    static func url(channelURL: String, term: String) throws -> String {
+        let clean = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, var parts = URLComponents(string: channelURL),
+              let host = parts.host?.lowercased(),
+              host == "youtube.com" || host.hasSuffix(".youtube.com") else {
+            throw TypeTypeError.invalidServerAddress
+        }
+        var segments = parts.path.split(separator: "/").map(String.init)
+        if let last = segments.last, ["videos","shorts","streams","search","featured",
+                                      "playlists","community","about","podcasts","releases"].contains(last) {
+            segments.removeLast()
+        }
+        guard !segments.isEmpty else { throw TypeTypeError.invalidServerAddress }
+        parts.path = "/" + (segments + ["search"]).joined(separator: "/")
+        parts.queryItems = [URLQueryItem(name: "query", value: clean)]
+        parts.fragment = nil
+        guard let url = parts.url else { throw TypeTypeError.invalidServerAddress }
+        return url.absoluteString
+    }
+}
+
+/// A dedicated channel-local destination. No request until Search is pressed.
+struct TVChannelSearchView: View {
+    let api: TypeTypeAPI
+    let channelURL: String
+    let channelName: String
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var preferences = TVContentPreferences.shared
+    @StateObject private var menu = TVHomeMenuCoordinator()
+    @State private var term = ""
+    @State private var submitted = ""
+    @State private var videos: [VideoItem] = []
+    @State private var cursor: String?
+    @State private var loading = false
+    @State private var error: String?
+    @State private var request = UUID()
+    @State private var fetch: Task<Void, Never>?
+    @State private var mutationCursor = TVVideoMutationCursor()
+    @FocusState private var fieldFocused: Bool
+    @FocusState private var focusedVideo: String?
+
+    private var visible: [VideoItem] { preferences.displayed(videos) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 25) {
+                HStack {
+                    Button("common.back") { dismiss() }.buttonStyle(.bordered)
+                    Text(channelName).font(.title.bold()).lineLimit(1)
+                    Spacer()
+                }
+                HStack {
+                    TextField("channels.search", text: $term)
+                        .focused($fieldFocused)
+                        .autocorrectionDisabled()
+                        .onSubmit { search() }
+                    Button("nav.search") { search() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                if loading { ProgressView("settings.remoteLoading") }
+                if let error { Text(error).foregroundStyle(.orange) }
+                if !submitted.isEmpty && !loading && visible.isEmpty && error == nil {
+                    Text("channels.searchEmpty").foregroundStyle(TTTheme.muted)
+                }
+                if !visible.isEmpty {
+                    TVSharedVideoGrid(snapshot: TVSharedVideoGridSnapshot(
+                        videos: visible, scope: api.metadataCacheScope,
+                        destination: "channel-search-" + channelURL + "-" + submitted,
+                        focusPrefix: "", accessibilityPrefix: "channel-search-result-",
+                        columns: 4, columnSpacing: 26, rowSpacing: 30,
+                        canLoadMore: cursor != nil && !loading && error == nil,
+                        loadAhead: 8, lookupMissingMetadata: false,
+                        isWatchLaterEntry: false, playbackQueue: nil),
+                        api: api, focus: $focusedVideo, menu: menu,
+                        onReturnToList: { focusedVideo = $0 },
+                        onLeftEdge: { _ in },
+                        onApproachEnd: { append() },
+                        onTopEdge: { _ in fieldFocused = true })
+                        .equatable()
+                }
+                if cursor != nil && !loading {
+                    Button("search.loadMore") { append() }.buttonStyle(.bordered)
+                }
+            }
+            .padding(42)
+        }
+        .defaultFocus($fieldFocused, true)
+        .modifier(TVHomeMenuPresentation(model: menu))
+        .onReceive(TVVideoMutationCenter.shared.$events) { events in
+            let pending = events.filter { $0.id > mutationCursor.lastID && $0.accountScope == api.metadataCacheScope }
+            mutationCursor.lastID = max(mutationCursor.lastID, events.last?.id ?? 0)
+            if videos.contains(where: { row in pending.contains { $0.removes(row) } }) {
+                videos.removeAll { row in pending.contains { $0.removes(row) } }
+            }
+        }
+        .onChange(of: menu.focusRestoreRequest) { _, _ in
+            if let id = menu.focusRestoreTarget, visible.contains(where: { $0.url == id }) {
+                focusedVideo = id
+            }
+        }
+        .task {
+            await preferences.ensureLoaded(api: api)
+            async let likes: Void = TVFavoriteMembership.shared.ensureLoaded(api: api)
+            async let playlists: Void = TVPlaylistMembership.shared.ensureLoaded(api: api)
+            async let saved: Void = TVWatchLaterMembership.shared.ensureLoaded(api: api)
+            _ = await (likes, playlists, saved)
+        }
+        .onDisappear {
+            fetch?.cancel()
+            fetch = nil
+            loading = false
+        }
+    }
+
+    private func search() {
+        let clean = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        fetch?.cancel()
+        submitted = clean
+        videos = []
+        cursor = nil
+        load(page: nil)
+    }
+
+    private func append() {
+        guard !loading, let cursor else { return }
+        load(page: cursor)
+    }
+
+    private func load(page: String?) {
+        let id = UUID()
+        let scope = api.metadataCacheScope
+        let query = submitted
+        request = id
+        loading = true
+        error = nil
+        fetch = Task { @MainActor in
+            defer { if request == id { loading = false; fetch = nil } }
+            do {
+                let response = try await api.searchChannel(channelURL, term: query, nextpage: page)
+                let enriched = await api.withProgress(response.videos)
+                guard !Task.isCancelled, request == id, api.metadataCacheScope == scope else { return }
+                videos = TVHistoryDeduplicator.unique(videos + enriched)
+                cursor = response.nextpage == page ? nil : response.nextpage
+                if page == nil, let first = visible.first { focusedVideo = first.url }
+            } catch {
+                if !Task.isCancelled && request == id { self.error = error.localizedDescription }
+            }
+        }
+    }
+}

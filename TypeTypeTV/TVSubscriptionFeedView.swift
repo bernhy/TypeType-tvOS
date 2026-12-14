@@ -11,6 +11,43 @@ struct TVSubscriptionFeedView: View {
 
     @State private var videos: [VideoItem] = []
     @State private var feedOrder: TVSubscriptionFeedOrder = .newest
+    @State private var groups: [TVSubscriptionGroup]?
+    @State private var groupFilter: TVSubscriptionGroupFilter = .all
+    @State private var managingGroups = false
+    @State private var groupsChanged = false
+
+    private var groupTitle: String {
+        switch groupFilter {
+        case .all: return TVL10n.value("subscriptions.groupsAll")
+        case .ungrouped: return TVL10n.value("subscriptions.groupsUngrouped")
+        case .group(let id): return groups?.first(where: { $0.id == id })?.name ??
+            TVL10n.value("subscriptions.groupsAll")
+        }
+    }
+
+    private var groupMenu: some View {
+        Menu {
+            Button { groupFilter = .all } label: {
+                Label("subscriptions.groupsAll", systemImage: groupFilter == .all ? "checkmark" : "tray.full")
+            }
+            Button { groupFilter = .ungrouped } label: {
+                Label("subscriptions.groupsUngrouped", systemImage: groupFilter == .ungrouped ? "checkmark" : "folder")
+            }
+            ForEach(groups ?? []) { group in
+                Button { groupFilter = .group(group.id) } label: {
+                    Label(group.name, systemImage: groupFilter == .group(group.id) ? "checkmark" :
+                            (group.hiddenFromAll == true ? "eye.slash" : "folder"))
+                }
+            }
+            Divider()
+            Button("subscriptions.groupsManage") { managingGroups = true }
+        } label: {
+            Label(groupTitle, systemImage: "folder").lineLimit(1)
+        }
+        .focused($focusedHeader, equals: .group)
+        .accessibilityIdentifier("subscriptions-feed-group")
+        .onMoveCommand { if $0 == .down { returnToVideoFromHeader() } }
+    }
     @State private var dateRange: TVSubscriptionFeedDateRange = .all
     @State private var watchedSettingSaving = false
     @State private var watchedSettingError: String?
@@ -49,7 +86,7 @@ struct TVSubscriptionFeedView: View {
     @FocusState private var focusedHeader: HeaderControl?
     @State private var headerReturnVideoID: String?
     private enum HeaderControl: Hashable {
-        case watched, order, date, refresh
+        case group, watched, order, date, refresh
     }
     @State private var railReturnVideoID: String?
     @State private var detailReturnVideoID: String?
@@ -74,6 +111,7 @@ struct TVSubscriptionFeedView: View {
                 // Opening the feed focuses the first video. Only Up from a
                 // first-row tile enters this header; Down returns to that tile.
                 HStack(spacing: 18) {
+                    if groups != nil { groupMenu }
                     Button {
                         Task { await saveWatchedPreference(!hideWatched) }
                     } label: {
@@ -191,7 +229,7 @@ struct TVSubscriptionFeedView: View {
                             headerReturnVideoID = id
                             let index = visibleVideos.firstIndex { $0.url == id } ?? 0
                             switch index % columns.count {
-                            case 0: focusedHeader = .watched
+                            case 0: focusedHeader = groups == nil ? .watched : .group
                             case 1: focusedHeader = .order
                             case 2: focusedHeader = .date
                             default: focusedHeader = .refresh
@@ -243,6 +281,32 @@ struct TVSubscriptionFeedView: View {
             if hideWatched { reconcileRecordedProgress() }
         }
         .onAppear { reconcileMutations(TVVideoMutationCenter.shared.events) }
+        .sheet(isPresented: $managingGroups, onDismiss: {
+            guard groupsChanged else { return }
+            groupsChanged = false
+            if case .group(let id) = groupFilter, groups?.contains(where: { $0.id == id }) != true {
+                groupFilter = .all
+            } else {
+                Task { await refreshFeed() }
+            }
+        }) {
+            TVSubscriptionGroupManager(api: api) { updated in
+                groups = updated
+                groupsChanged = true
+            }
+        }
+        .task {
+            guard api.origin.host != "preview.invalid", !api.isGuestSession else { return }
+            groups = try? await api.subscriptionGroups()
+        }
+        .onChange(of: groupFilter) { _, _ in
+            emptyPageStreak = 0
+            nextCursor = nil
+            Task {
+                await reload(replacing: true)
+                await autoLoadFilteredEmptyPages()
+            }
+        }
         .onChange(of: feedOrder) { _, _ in
             emptyPageStreak = 0
             Task {
@@ -492,6 +556,7 @@ struct TVSubscriptionFeedView: View {
         #endif
         let id = UUID()
         let requestedOrder = feedOrder
+        let requestedGroup = groupFilter
         requestID = id
         loading = true
         loadingMore = false
@@ -510,9 +575,9 @@ struct TVSubscriptionFeedView: View {
             // 202 means the server is preparing a cursor snapshot, not that
             // the feed is empty. Keep the existing bounded retry policy.
             for _ in 0..<12 {
-                let response = try await api.subscriptionFeed(order: requestedOrder)
+                let response = try await api.subscriptionFeed(order: requestedOrder, group: requestedGroup)
                 try Task.checkCancellation()
-                guard requestID == id, feedOrder == requestedOrder else { return }
+                guard requestID == id, feedOrder == requestedOrder, groupFilter == requestedGroup else { return }
                 if response.code == "subscription_feed_preparing" {
                     preparing = true
                     let ms = min(5_000, max(250, response.retryAfterMs ?? 1_000))
@@ -528,7 +593,7 @@ struct TVSubscriptionFeedView: View {
                 // screen and disappear a moment later.
                 let enriched = await api.withProgress(received)
                 guard !Task.isCancelled, requestID == id,
-                      feedOrder == requestedOrder else { return }
+                      feedOrder == requestedOrder, groupFilter == requestedGroup else { return }
                 videos = enriched
                 nextCursor = response.nextpage?.isEmpty == false
                     ? response.nextpage : nil
@@ -551,14 +616,15 @@ struct TVSubscriptionFeedView: View {
         pageError = nil
         let id = requestID
         let requestedOrder = feedOrder
+        let requestedGroup = groupFilter
         let before = visibleVideos.count
         defer { if requestID == id { loadingMore = false } }
         do {
             let response = try await api.subscriptionFeed(
-                cursor: cursor, order: requestedOrder
+                cursor: cursor, order: requestedOrder, group: requestedGroup
             )
             try Task.checkCancellation()
-            guard requestID == id, feedOrder == requestedOrder,
+            guard requestID == id, feedOrder == requestedOrder, groupFilter == requestedGroup,
                   nextCursor == cursor, let rows = response.videos else { return }
             let existing = Set(videos.map(\.url))
             var known = existing
@@ -567,7 +633,7 @@ struct TVSubscriptionFeedView: View {
             // progress/batch result, not a transient 0% assumption.
             let enriched = await api.withProgress(added)
             guard !Task.isCancelled, requestID == id,
-                  feedOrder == requestedOrder, nextCursor == cursor else { return }
+                  feedOrder == requestedOrder, groupFilter == requestedGroup, nextCursor == cursor else { return }
             videos.append(contentsOf: enriched)
             let next = response.nextpage?.isEmpty == false ? response.nextpage : nil
             nextCursor = next == cursor ? nil : next
