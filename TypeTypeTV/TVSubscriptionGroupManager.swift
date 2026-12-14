@@ -31,7 +31,10 @@ struct TVSubscriptionGroupManager: View {
     @State private var saving = false
     @State private var error: String?
     @State private var confirmDelete = false
-    @FocusState private var closeFocused: Bool
+    private enum Control: Hashable {
+        case close, newName, create, group(String), rename, saveName, visibility, delete, channel(String), retry
+    }
+    @FocusState private var focus: Control?
 
     private var selected: TVSubscriptionGroup? { groups.first { $0.id == selectedID } }
     private var validName: Bool {
@@ -44,35 +47,46 @@ struct TVSubscriptionGroupManager: View {
             HStack {
                 Text("subscriptions.groupsManage").font(.title.bold())
                 Spacer()
-                Button("common.back") { dismiss() }
+                Button("common.back") { if !saving { dismiss() } }
                     .buttonStyle(.borderedProminent)
-                    .focused($closeFocused)
-                    .disabled(saving)
+                    .focused($focus, equals: .close)
             }
-            if loading {
-                ProgressView("settings.remoteLoading")
-            } else {
-                HStack {
-                    TextField("subscriptions.groupName", text: $newName).autocorrectionDisabled()
-                    Button("subscriptions.groupCreate") { create() }
-                        .buttonStyle(.bordered)
-                        .disabled(saving || !validName)
-                }
-                HStack(alignment: .top, spacing: 40) {
-                    groupList
-                        .frame(width: 440)
-                    if let selected { editor(selected) }
-                }
+            HStack(spacing: 24) {
+                TextField("subscriptions.groupName", text: $newName)
+                    .autocorrectionDisabled()
+                    .focused($focus, equals: .newName)
+                    .accessibilityIdentifier("subscription-group-new-name")
+                    .onSubmit { if validName && !loading { create() } }
+                Button("subscriptions.groupCreate") { create() }
+                    .buttonStyle(.bordered)
+                    .focused($focus, equals: .create)
+                    .disabled(loading || !validName)
             }
+            .focusSection()
+            if loading { ProgressView("settings.remoteLoading") }
+            HStack(alignment: .top, spacing: 40) {
+                groupList.frame(width: 440)
+                if let selected { editor(selected) }
+                else { Spacer(minLength: 0) }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            if saving { ProgressView() }
             if let error {
                 Text(error).font(.callout).foregroundStyle(.orange)
-                Button("common.retry") { Task { await reload(publish: false) } }
-                    .buttonStyle(.bordered)
-                    .disabled(saving)
+                Button("common.retry") {
+                    guard !saving, !loading else { return }
+                    loading = true
+                    Task { await reload(publish: false) }
+                }
+                .buttonStyle(.bordered)
+                .focused($focus, equals: .retry)
             }
         }
-        .padding(55)
-        .defaultFocus($closeFocused, true)
+        .padding(44)
+        .frame(width: 1500, height: 850, alignment: .topLeading)
+        .tvGlassPopup()
+        .defaultFocus($focus, .newName)
+        .focusSection()
         .interactiveDismissDisabled(saving)
         .task { await reload(publish: false) }
         .confirmationDialog(TVL10n.value("subscriptions.groupDelete"), isPresented: $confirmDelete) {
@@ -102,7 +116,7 @@ struct TVSubscriptionGroupManager: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .disabled(saving)
+                    .focused($focus, equals: .group(group.id))
                 }
             }
         }
@@ -113,14 +127,17 @@ struct TVSubscriptionGroupManager: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 TextField("subscriptions.groupName", text: $rename)
+                    .focused($focus, equals: .rename)
                 Button("subscriptions.groupRename") {
                     let name = rename.trimmingCharacters(in: .whitespacesAndNewlines)
                     perform { try await api.changeSubscriptionGroup(group.id, name: name) }
                 }
                 .buttonStyle(.bordered)
-                .disabled(saving || rename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                .focused($focus, equals: .saveName)
+                .disabled(rename.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           rename.utf16.count > 100)
             }
+            .focusSection()
             HStack {
                 if let hidden = group.hiddenFromAll {
                     Button {
@@ -130,12 +147,15 @@ struct TVSubscriptionGroupManager: View {
                               systemImage: hidden ? "eye.slash" : "eye")
                     }
                     .buttonStyle(.bordered)
-                    .disabled(saving)
+                    .focused($focus, equals: .visibility)
                 }
-                Button("subscriptions.groupDelete", role: .destructive) { confirmDelete = true }
-                    .buttonStyle(.bordered)
-                    .disabled(saving)
+                Button("subscriptions.groupDelete", role: .destructive) {
+                    if !saving { confirmDelete = true }
+                }
+                .buttonStyle(.bordered)
+                .focused($focus, equals: .delete)
             }
+            .focusSection()
             Text("subscriptions.groupChannels").font(.headline)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 9) {
@@ -154,7 +174,7 @@ struct TVSubscriptionGroupManager: View {
                             }
                         }
                         .buttonStyle(.bordered)
-                        .disabled(saving)
+                        .focused($focus, equals: .channel(channel.channelUrl))
                     }
                 }
             }
@@ -163,6 +183,7 @@ struct TVSubscriptionGroupManager: View {
     }
 
     private func create() {
+        guard validName, !loading else { return }
         let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         perform {
             let group = try await api.createSubscriptionGroup(name: name)
@@ -183,6 +204,8 @@ struct TVSubscriptionGroupManager: View {
                 try await action()
                 guard api.metadataCacheScope == scope else { return }
                 await reload(publish: true)
+                if focus == .create && !validName { focus = selectedID.map(Control.group) ?? .newName }
+                if focus == .delete && selectedID == nil { focus = .newName }
             } catch { self.error = error.localizedDescription }
         }
     }
