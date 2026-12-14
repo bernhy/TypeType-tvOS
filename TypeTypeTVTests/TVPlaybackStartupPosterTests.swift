@@ -28,6 +28,18 @@ final class TVPlaybackStartupPosterTests: XCTestCase {
         ))
     }
 
+    func testHLSStartupCannotWaitIndefinitelyWithoutPlayback() {
+        XCTAssertEqual(TVHLSStartupPolicy.outcome(previous: nil, current: .nan,
+            playing: false, deadlineReached: false), .waiting)
+        XCTAssertEqual(TVHLSStartupPolicy.outcome(previous: 12, current: 12,
+            playing: true, deadlineReached: true), .timedOut)
+        XCTAssertEqual(TVHLSStartupPolicy.outcome(previous: nil, current: 12,
+            playing: false, deadlineReached: true), .timedOut)
+        XCTAssertEqual(TVHLSStartupPolicy.outcome(previous: 12, current: 12.2,
+            playing: true, deadlineReached: true), .ready)
+        XCTAssertEqual(TVHLSStartupPolicy.timeoutSeconds, 25)
+    }
+
     func testHLSWaitsForActualClockAdvancement() {
         XCTAssertFalse(TVPlaybackStartupPosterPolicy.hlsAdvanced(
             previous: nil, current: 12, playing: true

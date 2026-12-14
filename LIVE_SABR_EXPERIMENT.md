@@ -9,3 +9,9 @@ This branch is not production-ready. It is isolated from main. The Go server onl
 - Main's HLS API-prefix correction applies here too. Signed child manifests can still need appropriate root-route handling in a reverse proxy; no server changes have been made.
 
 Test with a currently running YouTube broadcast advertised in 1440p/2160p while keeping the existing hardware codec limit. Start playback, keep it running 3-5 minutes, test skip back, pause/resume, skip forward, and record TypeType LIVE probe / LIVE SABR start and SABR errors. Compare a 1080p-only live in HLS. Never share signed media URLs or tokens.
+
+## Current validation blocker
+
+The 1080p live `JvNotPTImGY` played on YouTube but not in the TypeType browser or tvOS app. The user observed HTTP 200 with `text/html` for an HLS request. In Go 1.23.0, `hlsPath` emits `/streams/hls-manifest?token=...` and `rewriteHLS` uses that root-relative path for signed child playlists; the first manifest is requested below `/api`. A proxy/frontend fallback can therefore return HTML instead of a playlist. Verify the failing request's path, redirects, content type and `#EXTM3U` body before attributing it to a decoder. Fix the server/reverse-proxy path rather than rewrite signed tokens or add a tvOS-only playlist proxy. No server changes made.
+
+HLS now keeps the startup poster non-interactive, shows a loading indicator, detects clock advancement on the actual current AVPlayerItem (including after a refreshed URL), and fails visibly after 25 seconds without playback once an item is installed. Retry obtains a fresh manifest; initial live HLS skips VOD settings/resume/history/SponsorBlock work. Runtime live tests are deferred until web playback is functional; no verified >1080p live sample is available.
