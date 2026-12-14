@@ -3,6 +3,23 @@ import XCTest
 @testable import TypeTypeTV
 
 final class TVAccountProfilesTests: XCTestCase {
+    func testRefreshRetryCannotUseAnotherAccount() {
+        func token(_ subject: String, signature: String) -> String {
+            let payload = Data(#"{"sub":"\#(subject)"}"#.utf8).base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+            return "e30.\(payload).\(signature)"
+        }
+        XCTAssertTrue(TVJWTClaims.sameAccount(token("alice", signature: "old"),
+                                               token("alice", signature: "new")))
+        XCTAssertFalse(TVJWTClaims.sameAccount(token("alice", signature: "old"),
+                                                token("bob", signature: "new")))
+        XCTAssertFalse(TVJWTClaims.sameAccount(token("alice", signature: "old"),
+                                                token("guest:1", signature: "new")))
+        XCTAssertFalse(TVJWTClaims.sameAccount("unknown-old", "unknown-new"))
+    }
+
     func testProfileKeysAreServerScoped() {
         let one = URL(string: "https://server-a.example")!
         let two = URL(string: "https://server-b.example")!

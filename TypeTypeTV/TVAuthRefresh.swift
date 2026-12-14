@@ -214,6 +214,9 @@ actor TVAuthRefreshCoordinator {
         }
         pending[scope] = task
         defer { pending[scope] = nil }
-        return try await task.value
+        let result = try await task.value
+        guard let result, let active = credentials.token(for: origin),
+              TVJWTClaims.sameAccount(result, active) else { return nil }
+        return result
     }
 }

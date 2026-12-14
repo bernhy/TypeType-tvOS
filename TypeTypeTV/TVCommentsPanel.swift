@@ -260,6 +260,7 @@ struct TVCommentContent: View {
     let videoURL: String
     let comment: TVCommentItem
     @State private var canTranslate = false
+    @State private var checkedLanguage: String?
     @State private var translation: String?
     @State private var showingTranslation = false
     @State private var translationLoading = false
@@ -344,6 +345,11 @@ struct TVCommentContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: TVLanguages.activeLanguage + "|" + comment.id) {
             let language = TVLanguages.activeLanguage
+            guard checkedLanguage != language else { return }
+            checkedLanguage = language
+            translationTask?.cancel()
+            translationTask = nil
+            translationLoading = false
             canTranslate = VideoAddress.youtubeID(videoURL) != nil &&
                 TVCommentTranslationPolicy.canTranslate(comment.text, targetLanguage: language)
             translation = nil

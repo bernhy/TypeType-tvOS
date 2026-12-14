@@ -567,8 +567,17 @@ struct TypeTypeAPI {
     func setSubscriptionGroupMembership(_ id: String, channelURL: String, included: Bool) async throws {
         struct Write: Encodable { let channelUrl: String }
         let target = try subscriptionGroupURL(id).appendingPathComponent("channels")
-        try await writeLibrary(target, method: included ? "PUT" : "DELETE",
-                               body: try JSONEncoder().encode(Write(channelUrl: channelURL)))
+        if included {
+            try await writeLibrary(target, method: "PUT",
+                                   body: try JSONEncoder().encode(Write(channelUrl: channelURL)))
+        } else {
+            // The original server contract uses the URL query parameter.
+            // Newer versions also accept a JSON body, but older ones may not.
+            var parts = URLComponents(url: target, resolvingAgainstBaseURL: false)
+            parts?.queryItems = [URLQueryItem(name: "url", value: channelURL)]
+            guard let url = parts?.url else { throw TypeTypeError.invalidServerAddress }
+            try await writeLibrary(url, method: "DELETE", body: nil)
+        }
     }
 
     func searchChannel(_ channelURL: String, term: String, nextpage: String? = nil) async throws -> TVChannelPage {

@@ -80,6 +80,54 @@ final class TVAPIWireTests: XCTestCase {
         )
     }
 
+    func testCommentTranslationUsesRawTextAndLanguage() async throws {
+        let host = "comment-translation-wire.invalid"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/api/comments/translate")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+            let body = try? JSONDecoder().decode([String: String].self,
+                                                  from: request.httpBody ?? Data())
+            XCTAssertEqual(body, ["text": "Great<br>video!", "language": "de"])
+            return (200, Data(#"{"text":"Tolles<br>Video!"}"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        let result = try await api.translateComment("Great<br>video!", language: "de")
+        XCTAssertEqual(result, "Tolles<br>Video!")
+        XCTAssertEqual(TVCommentText.plain(result), "Tolles\nVideo!")
+    }
+
+    func testDeviceLoginNameFallsBackToAccountProfile() async throws {
+        let host = "device-login-name-wire.invalid"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/api/profile/account")
+            return (200, Data(#"{"name":"Test Member","email":"member@example.invalid"}"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        let identity = TVAccountIdentity(id: "opaque-id", role: "user", publicUsername: nil)
+        let label = await api.resolvedAccountLabel(identity, fallback: identity.id)
+        XCTAssertEqual(label, "Test Member")
+    }
+
+    func testPublicHandleDoesNotRequireAccountLookup() async throws {
+        let host = "device-login-public-handle.invalid"
+        TVAPIWireProtocol.install(host: host) { _ in
+            XCTFail("No profile lookup needed for public handle")
+            return (500, Data())
+        }
+        let api = try fixtureAPI(host: host)
+        let identity = TVAccountIdentity(id: "opaque-id", role: "user", publicUsername: "Member")
+        let label = await api.resolvedAccountLabel(identity, fallback: nil, lookUp: true)
+        XCTAssertEqual(label, "Member")
+    }
+
+    func testCommentTranslationAvailability() {
+        XCTAssertFalse(TVCommentTranslationPolicy.canTranslate("😊 12:34", targetLanguage: "de"))
+        XCTAssertFalse(TVCommentTranslationPolicy.canTranslate("https://example.invalid", targetLanguage: "de"))
+        XCTAssertTrue(TVCommentTranslationPolicy.canTranslate("Hi", targetLanguage: "de"))
+    }
+
     func test122GuestHistoryRequestsAreSuppressedBeforeTransport() async throws {
         let host = "guest-privacy-122.invalid"
         TVAPIWireProtocol.install(host: host) { _ in
