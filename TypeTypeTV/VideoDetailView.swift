@@ -10,6 +10,8 @@ struct VideoDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var heroVisible = false
     @State private var favorite = false
+    @State private var disliked = false
+    @State private var supportsDislikes = false
     @State private var watchLater = false
     @State private var activityLoaded = false
     @State private var activitySaving = false
@@ -25,7 +27,7 @@ struct VideoDetailView: View {
     // Read-only native focus identity for visual feedback. tvOS determines
     // the next target using actual layout, not a per-button direction graph.
     enum DetailFocus: Hashable {
-        case play, back, favorite, watchLater, channel
+        case play, back, favorite, dislike, watchLater, channel
         case markWatched, playlist, descriptionEntry, descriptionBody, commentsTab
     }
 
@@ -221,7 +223,7 @@ struct VideoDetailView: View {
                                     Button {
                                         Task { await changeFavorite() }
                                     } label: {
-                                        Label(TVL10n.value("library.favorites"),
+                                        Label(TVL10n.value("action.like"),
                                               systemImage: favorite ? "hand.thumbsup.fill" : "hand.thumbsup")
                                             .symbolEffect(.bounce, value: favorite && !reduceMotion)
                                     }
@@ -235,6 +237,20 @@ struct VideoDetailView: View {
                                     .disabled(!activityLoaded)
                                     .focused($focusedDetail, equals: .favorite)
                                     .accessibilityIdentifier("video-detail-favorite")
+
+                                    if supportsDislikes {
+                                        Button {
+                                            Task { await changeDislike() }
+                                        } label: {
+                                            Label("action.dislike", systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .tint(disliked ? TTTheme.accent : TTTheme.muted)
+                                        .accessibilityAddTraits(disliked ? .isSelected : [])
+                                        .disabled(!activityLoaded)
+                                        .focused($focusedDetail, equals: .dislike)
+                                        .accessibilityIdentifier("video-detail-dislike")
+                                    }
 
                                     Button {
                                         Task { await changeWatchLater() }
@@ -596,11 +612,15 @@ struct VideoDetailView: View {
         activityLoaded = false
         activityError = nil
         do {
-            async let favorites = api.library(.favorites)
+            async let reactions: Void = TVFavoriteMembership.shared.ensureLoaded(api: api)
             async let saved = api.library(.watchLater)
-            let (favoriteItems, savedItems) = try await (favorites, saved)
+            let (_, savedItems) = try await (reactions, saved)
             guard !Task.isCancelled else { return }
-            favorite = favoriteItems.contains { TVVideoIdentity.equivalent($0.url, video.url) }
+            let membership = TVFavoriteMembership.shared
+            favorite = membership.contains(video.url)
+            disliked = membership.dislikes(video.url)
+            supportsDislikes = membership.supportsDislikes
+            guard membership.hasSnapshot(api: api) else { throw TypeTypeError.unexpectedResponse }
             watchLater = savedItems.contains { TVVideoIdentity.equivalent($0.url, video.url) }
             activityLoaded = true
         } catch is CancellationError {
@@ -620,15 +640,28 @@ struct VideoDetailView: View {
         activityError = nil
         defer { activitySaving = false }
         do {
-            try await api.setFavorite(videoURL: video.url, enabled: favorite)
-            TVFavoriteMembership.shared.mark(video.url, present: favorite, api: api)
-            TVVideoMutationCenter.shared.record(
-                api: api, video: video, kind: .favorite(added: favorite)
-            )
+            try await TVFavoriteMembership.shared.setReaction(video: video, dislike: false,
+                                                               enabled: favorite, api: api)
+            favorite = TVFavoriteMembership.shared.contains(video.url)
+            disliked = TVFavoriteMembership.shared.dislikes(video.url)
         } catch {
             favorite = old
             activityError = error.localizedDescription
         }
+    }
+
+    @MainActor
+    private func changeDislike() async {
+        guard activityLoaded, !activitySaving, supportsDislikes else { return }
+        activitySaving = true
+        activityError = nil
+        defer { activitySaving = false }
+        do {
+            try await TVFavoriteMembership.shared.setReaction(video: video, dislike: true,
+                                                               enabled: !disliked, api: api)
+            favorite = TVFavoriteMembership.shared.contains(video.url)
+            disliked = TVFavoriteMembership.shared.dislikes(video.url)
+        } catch { activityError = error.localizedDescription }
     }
 
     @MainActor

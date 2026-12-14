@@ -36,6 +36,7 @@ struct LibraryView: View {
     @FocusState private var focusedEditPlaylist: Bool
     @FocusState private var focusedDeletePlaylist: Bool
     @State private var playlists: [TVPlaylistDTO] = []
+    @State private var supportsDislikes = false
     @State private var firstPlaylistSelectionPending = true
     @State private var editPlaylistID: String?
     @State private var playlistToDelete: String?
@@ -168,7 +169,7 @@ struct LibraryView: View {
                                 canLoadMore: selected == .standard(.history) &&
                                     historyHasMore && !loading && !historyLoadingMore,
                                 loadAhead: 8,
-                                lookupMissingMetadata: selected == .standard(.history),
+                                lookupMissingMetadata: selected == .standard(.history) || selected == .standard(.dislikes),
                                 isWatchLaterEntry: selected == .standard(.watchLater),
                                 playbackQueue: playbackQueue
                             ),
@@ -275,6 +276,7 @@ struct LibraryView: View {
             async let playlists: Void = TVPlaylistMembership.shared.ensureLoaded(api: api)
             async let favorites: Void = TVFavoriteMembership.shared.ensureLoaded(api: api)
             _ = await (playlists, favorites)
+            supportsDislikes = TVFavoriteMembership.shared.supportsDislikes
         }
         .task { await contentPreferences.ensureLoaded(api: api) }
         .task {
@@ -420,6 +422,8 @@ struct LibraryView: View {
                     return event.removesFromWatchLater(video)
                 case .standard(.favorites):
                     return event.removesFromFavorites(video)
+                case .standard(.dislikes):
+                    return event.removesFromDislikes(video)
                 case .playlist(let id):
                     return event.removesFromPlaylist(video, id: id)
                 case .standard(.history):
@@ -463,7 +467,11 @@ struct LibraryView: View {
                     railButton(.standard(.history), title: TVL10n.value("library.history"),
                                symbol: "clock.arrow.circlepath")
                     railButton(.standard(.favorites), title: TVL10n.value("library.favorites"),
-                               symbol: "heart")
+                               symbol: "hand.thumbsup")
+                    if supportsDislikes {
+                        railButton(.standard(.dislikes), title: TVL10n.value("library.dislikes"),
+                                   symbol: "hand.thumbsdown")
+                    }
                     Divider().padding(.vertical, 12)
                     Text("action.playlists")
                         .font(.caption.bold())

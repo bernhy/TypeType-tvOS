@@ -6,6 +6,7 @@ import Foundation
 enum TVLibrarySection: String, CaseIterable, Identifiable {
     case history = "history"
     case favorites = "favorites"
+    case dislikes = "dislikes"
     case watchLater = "watch-later"
 
     var id: String { rawValue }
@@ -13,6 +14,7 @@ enum TVLibrarySection: String, CaseIterable, Identifiable {
         switch self {
         case .history: return TVL10n.value("library.history")
         case .favorites: return TVL10n.value("library.favorites")
+        case .dislikes: return TVL10n.value("library.dislikes")
         case .watchLater: return TVL10n.value("library.watchLater")
         }
     }
@@ -20,6 +22,7 @@ enum TVLibrarySection: String, CaseIterable, Identifiable {
         switch self {
         case .history: return "clock.arrow.circlepath"
         case .favorites: return "hand.thumbsup"
+        case .dislikes: return "hand.thumbsdown"
         case .watchLater: return "bookmark"
         }
     }
@@ -27,6 +30,7 @@ enum TVLibrarySection: String, CaseIterable, Identifiable {
         switch self {
         case .history: return TVL10n.value("library.historyEmpty")
         case .favorites: return TVL10n.value("library.favoritesEmpty")
+        case .dislikes: return TVL10n.value("library.dislikesEmpty")
         case .watchLater: return TVL10n.value("library.watchLaterEmpty")
         }
     }
@@ -95,5 +99,15 @@ struct TVWatchLaterDTO: Decodable {
         row.viewCount = viewCount
         row.publishedAt = publishedAt
         return row
+    }
+}
+
+/// Dislikes carry only a URL and timestamp. Use existing lazy metadata loading.
+struct TVDislikedDTO: Decodable {
+    let videoUrl: String
+    let dislikedAt: Int64?
+    var video: VideoItem {
+        VideoItem(id: videoUrl, title: videoUrl, url: videoUrl, thumbnailUrl: nil,
+                  uploaderName: nil, duration: nil, isLive: nil)
     }
 }

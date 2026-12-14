@@ -20,6 +20,7 @@ final class TVVideoMutationCenter: ObservableObject {
     enum Kind: Equatable {
         case watchLater(added: Bool)
         case favorite(added: Bool)
+        case dislike(added: Bool)
         case playlist(id: String, added: Bool)
         case videoBlocked
         case channelBlocked
@@ -55,6 +56,13 @@ final class TVVideoMutationCenter: ObservableObject {
 
         func removesFromFavorites(_ video: VideoItem) -> Bool {
             if case .favorite(added: false) = kind {
+                return TVVideoIdentity.equivalent(video.url, videoURL)
+            }
+            return false
+        }
+
+        func removesFromDislikes(_ video: VideoItem) -> Bool {
+            if case .dislike(added: false) = kind {
                 return TVVideoIdentity.equivalent(video.url, videoURL)
             }
             return false

@@ -354,6 +354,14 @@ final class TVHomeMenuCoordinator: ObservableObject {
         }
     }
 
+    func react(api: TypeTypeAPI, video: VideoItem, focusID: String, dislike: Bool, enabled: Bool) {
+        run(focusID: focusID) {
+            try await TVFavoriteMembership.shared.setReaction(video: video, dislike: dislike,
+                                                              enabled: enabled, api: api)
+            return TVL10n.value(enabled ? (dislike ? "action.dislike" : "action.like") : "action.reactionRemoved")
+        }
+    }
+
     func presentPlaylist(api: TypeTypeAPI, video: VideoItem,
                          focusID: String) {
         lastFocusID = focusID
@@ -450,6 +458,7 @@ private struct TVHomeCardMenuContents: View {
 
     @ObservedObject private var localProgress = TVLocalProgress.shared
     @ObservedObject private var watchLaterMembership = TVWatchLaterMembership.shared
+    @ObservedObject private var reactions = TVFavoriteMembership.shared
     // Observed only while an action menu is open, not by each list tile.
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
 
@@ -494,6 +503,24 @@ private struct TVHomeCardMenuContents: View {
                             systemImage: watched
                                 ? "arrow.uturn.backward.circle" : "checkmark.circle"
                         )
+                    }
+                }
+                if reactions.hasSnapshot(api: api), !api.isGuestSession {
+                    let liked = reactions.contains(video.url)
+                    Button {
+                        model.react(api: api, video: video, focusID: focusID, dislike: false, enabled: !liked)
+                    } label: {
+                        Label(liked ? "action.removeLike" : "action.like",
+                              systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    }
+                    if reactions.supportsDislikes {
+                        let disliked = reactions.dislikes(video.url)
+                        Button {
+                            model.react(api: api, video: video, focusID: focusID, dislike: true, enabled: !disliked)
+                        } label: {
+                            Label(disliked ? "action.removeDislike" : "action.dislike",
+                                  systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                        }
                     }
                 }
                 if watchLaterStatus == .saved {

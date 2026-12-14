@@ -225,7 +225,7 @@ enum TVLibraryRoutes {
     static func mediaURL(base: URL, collection: String,
                          videoURL: String) throws -> URL {
         guard (collection == "favorites" || collection == "watch-later" ||
-               collection == "progress" || collection == "videos"),
+               collection == "progress" || collection == "videos" || collection == "dislikes"),
               !videoURL.isEmpty else { throw TypeTypeError.invalidServerAddress }
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/?#%")
@@ -822,6 +822,8 @@ struct TypeTypeAPI {
         case .favorites:
             let rows: [TVFavoriteDTO] = try await get("favorites")
             return rows.map(\.video)
+        case .dislikes:
+            return try await dislikes().map(\.video)
         case .watchLater:
             let rows: [TVWatchLaterDTO] = try await get("watch-later")
             return rows.map(\.video)
@@ -832,6 +834,17 @@ struct TypeTypeAPI {
     /// tvOS-local shadow favorites and no optimistic write without rollback.
     /// Favorites and Watch Later are keyed by exact URL on TypeType.
     /// Resolve equivalent YouTube URLs before inserting or deleting.
+    func dislikes() async throws -> [TVDislikedDTO] {
+        guard !isGuestSession else { return [] }
+        return try await get("dislikes")
+    }
+
+    func setDislike(videoURL: String, enabled: Bool) async throws {
+        guard !isGuestSession else { throw TypeTypeError.http(401, "dislikes") }
+        let url = try TVLibraryRoutes.mediaURL(base: base, collection: "dislikes", videoURL: videoURL)
+        try await writeLibrary(url, method: enabled ? "POST" : "DELETE", body: nil)
+    }
+
     func setFavorite(videoURL: String, enabled: Bool) async throws {
         let saved = try await library(.favorites)
         let match = saved.first { TVVideoIdentity.equivalent($0.url, videoURL) }

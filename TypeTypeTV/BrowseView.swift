@@ -749,7 +749,9 @@ struct VideoCard: View {
             // the artwork viewport. It was previously a fixed gradient.
             .modifier(TVFocusedArtworkGlint())
             VStack(alignment: .leading, spacing: 7) {
-                Text(replacement?.title ?? video.title)
+                Text(replacement?.title ??
+                     (video.title == video.url && metadataVideoURL == video.url ? streamMetadata?.title : nil)
+                     ?? video.title)
                     .font(.system(size: 21, weight: .semibold))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
@@ -787,6 +789,10 @@ struct VideoCard: View {
                                 .foregroundStyle(Color(red: 0.96, green: 0.25, blue: 0.38))
                                 .accessibilityIdentifier("favorite-membership-badge")
                                 .accessibilityLabel("library.favorites")
+                        } else if favoriteMembership.dislikes(video.url) {
+                            Image(systemName: "hand.thumbsdown.fill")
+                                .foregroundStyle(TTTheme.muted)
+                                .accessibilityLabel("action.dislike")
                         }
                     }
                     .font(.system(size: 19, weight: .semibold))
