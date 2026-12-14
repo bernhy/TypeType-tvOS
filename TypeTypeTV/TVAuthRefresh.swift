@@ -1,6 +1,10 @@
 import Foundation
 import Security
 
+extension Notification.Name {
+    static let typeTypeSessionRevoked = Notification.Name("TypeTypeSessionRevoked")
+}
+
 /// Refresh credentials are separate from the one-hour access JWT and never
 /// written to UserDefaults or diagnostics. The server returns them as an
 /// HttpOnly Set-Cookie on password/device login and every refresh.
@@ -135,6 +139,25 @@ actor TVAuthRefreshCoordinator {
             }
             guard response.statusCode == 200 else {
                 NSLog("TypeType AUTH refresh returned HTTP %d", response.statusCode)
+                // A failed network request or an upstream/proxy error is not
+                // evidence of revocation. Only the server's explicit denial
+                // of this exact refresh credential ends the active session.
+                let problem = TVServerErrorMapping.decoded(data)
+                let message = problem?.error?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if (response.statusCode == 401 && message == "invalid token") ||
+                    (response.statusCode == 403 && message == "account suspended") {
+                    await MainActor.run {
+                        guard credentials.token(for: origin) == failedAccessToken,
+                              credentials.refreshToken(for: origin) == refreshToken else { return }
+                        if let id = TVJWTClaims.userID(from: failedAccessToken),
+                           credentials.profileRefreshToken(id, for: origin) == refreshToken {
+                            _ = credentials.forget(id, for: origin)
+                        }
+                        credentials.clear(for: origin)
+                        credentials.clearRefreshToken(for: origin)
+                        NotificationCenter.default.post(name: .typeTypeSessionRevoked, object: origin)
+                    }
+                }
                 return nil
             }
             let reply = try JSONDecoder().decode(TVRefreshReply.self, from: data)

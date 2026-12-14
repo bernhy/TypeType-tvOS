@@ -68,6 +68,7 @@ struct BrowseView: View {
     @State private var focusRegion: NavigationFocusRegion = .content
     @State private var searchFocusRequest = 0
     @State private var sidebarIdentity: TVAccountIdentity?
+    @State private var sessionRevoked = false
     private var playbackVisibility = TVPlaybackVisibility.shared
     @ObservedObject private var playlistPopup = TVPlaylistPopupPresenter.shared
     @State private var settingsEntryGroup: TVSettingsGroup
@@ -280,6 +281,16 @@ struct BrowseView: View {
                 }
                 topShelfSelection = item
             }
+            .onReceive(NotificationCenter.default.publisher(for: .typeTypeSessionRevoked)) { notice in
+                guard notice.object as? URL == api.origin,
+                      TypeTypeCredentials.shared.token(for: api.origin) == nil else { return }
+                sessionRevoked = true
+                accountDidChange(api: api)
+                section = .account
+            }
+            .alert(TVL10n.value("login.sessionRevoked"), isPresented: $sessionRevoked) {
+                Button("common.ok", role: .cancel) {}
+            }
             .onDisappear { playlistPopup.finish() }
             .onChange(of: section) { old, _ in
                 if old == .account || old == .settings {
@@ -465,6 +476,7 @@ struct BrowseView: View {
             // Keep the sidebar label on transient network errors, but never
             // continue displaying personal Top Shelf content while offline.
             let status = TVServerErrorMapping.httpStatus(error)
+            if status == 401 || status == 403 { sidebarIdentity = nil }
             TVTopShelfPublisher.shared.serverUnavailable(
                 api: api, unauthorized: status == 401 || status == 403
             )
@@ -478,6 +490,8 @@ struct BrowseView: View {
         TVLocalProgress.shared.clear()
         TVTopShelfPublisher.shared.clear()
         topShelfSelection = nil
+        directPlaybackSelection = nil
+        playlistPopup.finish()
         TVWatchLaterMembership.shared.invalidate()
         TVFavoriteMembership.shared.invalidate()
         TVContentPreferences.shared.invalidate()
@@ -697,8 +711,9 @@ struct VideoCard: View {
                         .padding(.bottom, 14)
                         .allowsHitTesting(false)
                 }
-                if let position = watchedTime, !TVLiveStreamDisplayPolicy.isOngoing(video) {
-                    Label(position, systemImage: completed ? "checkmark.circle.fill" : "play.circle")
+                if (watchedTime != nil || completed), !TVLiveStreamDisplayPolicy.isOngoing(video) {
+                    Label(watchedTime ?? TVL10n.value("video.watchedBadge"),
+                          systemImage: completed ? "checkmark.circle.fill" : "play.circle")
                         .font(.caption.monospacedDigit())
                         .padding(7)
                         .background(.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 6))

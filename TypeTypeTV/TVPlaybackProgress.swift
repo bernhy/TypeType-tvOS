@@ -174,7 +174,9 @@ enum TVContinueWatchingLocalUpdate {
            previous?.watchPositionMs == positionMs {
             return history
         }
-        source.hiddenFromContinue = false
+        if source.hiddenFromContinue == true || previous?.hiddenFromContinue == true {
+            source.hiddenFromContinue = false
+        }
         var result = history.filter { TVHistoryDeduplicator.key(for: $0) != key }
         if TVContinueWatchingPolicy.isEligible(
             source, positionMs: positionMs, thresholdPercent: thresholdPercent
