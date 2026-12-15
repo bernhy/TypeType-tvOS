@@ -29,7 +29,6 @@ struct PreferencesView: View {
     @State private var group: TVSettingsGroup
     @FocusState private var focusedGroup: TVSettingsGroup?
     @FocusState private var focusedControl: String?
-    @State private var lastRemovalID: String?
     @State private var remote: TVServerSettings?
     @State private var remoteLoading = false
     @State private var remoteSaving = false
@@ -755,7 +754,6 @@ struct PreferencesView: View {
                             )
                             .frame(width: 255)
                             Button(role: .destructive) {
-                                lastRemovalID = profile.id
                                 pendingProfileRemoval = profile
                                 confirmProfileRemoval = true
                             } label: {

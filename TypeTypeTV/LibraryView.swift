@@ -379,11 +379,6 @@ struct LibraryView: View {
         }
     }
 
-    private var isPlaylistSelected: Bool {
-        if case .playlist = selected { return true }
-        return false
-    }
-
     private var playbackQueue: [VideoItem]? {
         switch selected {
         case .playlist, .standard(.watchLater):

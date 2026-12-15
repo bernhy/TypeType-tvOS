@@ -12,6 +12,22 @@ final class TVSponsorBlockPolicyTests: XCTestCase {
         try JSONDecoder().decode(TVServerSettings.self, from: Data(json.utf8))
     }
 
+    func testKnownCategoryLocalizationKeysPreserveOrderAndFallback() {
+        let expected = [
+            ("sponsor", "sponsor.sponsor"), ("selfpromo", "sponsor.selfpromo"),
+            ("exclusive_access", "sponsor.exclusiveAccess"), ("interaction", "sponsor.interaction"),
+            ("poi_highlight", "sponsor.poiHighlight"), ("intro", "sponsor.intro"),
+            ("outro", "sponsor.outro"), ("preview", "sponsor.preview"),
+            ("filler", "sponsor.filler"), ("chapter", "sponsor.chapter"),
+            ("music_offtopic", "sponsor.musicOfftopic")
+        ]
+        XCTAssertEqual(TVSponsorBlock.categories, expected.map { $0.0 })
+        for (category, key) in expected {
+            XCTAssertEqual(TVSponsorBlock.titleKey(category), key)
+        }
+        XCTAssertEqual(TVSponsorBlock.titleKey("future_category"), "sponsor.futureCategory")
+    }
+
     func testDefaultSponsorAutoSkipAndChapterMarkOnly() throws {
         let config = try settings()
         XCTAssertEqual(TVSponsorBlock.target(segments: [segment(10, 25)],

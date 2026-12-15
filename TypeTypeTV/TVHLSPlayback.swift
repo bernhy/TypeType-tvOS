@@ -150,7 +150,6 @@ final class TVHLSPlaybackController: ObservableObject {
 
     private var api: TypeTypeAPI?
     private var video: VideoItem?
-    private var streamURL: URL?
     private let progressWriter = TVPlaybackProgressWriter()
     private var lastProgressSubmission: Task<Void, Never>?
     private let presenceOwner = UUID()
@@ -185,7 +184,6 @@ final class TVHLSPlaybackController: ObservableObject {
         tearDown(save: true)
         self.api = api
         self.video = video
-        self.streamURL = url
         sponsorSegments = streamMetadata?.sponsorBlockSegments ?? []
         sponsorCurrent = nil
         sponsorStreamCategory = streamMetadata?.category
@@ -611,7 +609,6 @@ final class TVHLSPlaybackController: ObservableObject {
                 sponsorStreamCategory = stream.category
                 tearDown(save: false)
                 isStopped = false
-                streamURL = nextURL
                 errorMessage = nil
                 startItem(url: nextURL, positionSeconds: seconds)
                 return

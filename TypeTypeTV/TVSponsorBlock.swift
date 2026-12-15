@@ -37,11 +37,24 @@ struct TVSponsorBlockActive: Equatable {
 
 /// Matches TypeType Server's category rules, for both SABR and HLS.
 enum TVSponsorBlock {
-    static let categories = [
-        "sponsor", "selfpromo", "exclusive_access", "interaction",
-        "poi_highlight", "intro", "outro", "preview", "filler",
-        "chapter", "music_offtopic"
+    // Keep the server identifiers, display order and localization keys
+    // together so a removed or renamed catalog key is caught by CI.
+    private static let categoryTitles: [(id: String, key: String)] = [
+        ("sponsor", "sponsor.sponsor"),
+        ("selfpromo", "sponsor.selfpromo"),
+        ("exclusive_access", "sponsor.exclusiveAccess"),
+        ("interaction", "sponsor.interaction"),
+        ("poi_highlight", "sponsor.poiHighlight"),
+        ("intro", "sponsor.intro"),
+        ("outro", "sponsor.outro"),
+        ("preview", "sponsor.preview"),
+        ("filler", "sponsor.filler"),
+        ("chapter", "sponsor.chapter"),
+        ("music_offtopic", "sponsor.musicOfftopic")
     ]
+    static let categories = categoryTitles.map { $0.id }
+    private static let titleKeys = Dictionary(uniqueKeysWithValues:
+        categoryTitles.map { ($0.id, $0.key) })
     static let defaults: [String: String] = [
         "sponsor": "auto_skip", "selfpromo": "auto_skip",
         "exclusive_access": "mark_only", "interaction": "auto_skip",
@@ -52,6 +65,8 @@ enum TVSponsorBlock {
     ]
 
     static func titleKey(_ category: String) -> String {
+        if let key = titleKeys[category] { return key }
+        // Preserve the fallback for new categories from future servers.
         let components = category.split(separator: "_").map(String.init)
         return "sponsor." + (components.first ?? category) +
             components.dropFirst().map { $0.capitalized }.joined()
