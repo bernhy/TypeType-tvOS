@@ -281,34 +281,6 @@
         }
       }
     },
-    "subscriptions.groupRename": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Umbenennen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rename"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renommer"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renombrar"
-          }
-        }
-      }
-    },
     "subscriptions.groupDelete": {
       "localizations": {
         "de": {
@@ -697,62 +669,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No me gusta"
-          }
-        }
-      }
-    },
-    "action.removeLike": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gefällt mir entfernen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove like"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retirer J’aime"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quitar Me gusta"
-          }
-        }
-      }
-    },
-    "action.removeDislike": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gefällt mir nicht entfernen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Remove dislike"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Retirer Je n’aime pas"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quitar No me gusta"
           }
         }
       }
@@ -3557,34 +3473,6 @@
         }
       }
     },
-    "settings.languageNote": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deutsch ist voreingestellt. „Systemsprache“ folgt der Sprache deines Apple TV."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "German is the default. “System language” follows your Apple TV settings."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L'allemand est la langue par défaut. « Langue du système » suit votre Apple TV."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El alemán es el idioma predeterminado. « Idioma del sistema » sigue tu Apple TV."
-          }
-        }
-      }
-    },
     "language.system": {
       "localizations": {
         "de": {
@@ -4117,34 +4005,6 @@
         }
       }
     },
-    "settings.tokenSaved": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ein Zugriffstoken ist im Apple-Schlüsselbund gespeichert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "An access token is stored in Apple Keychain."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un jeton d'accès est enregistré dans le trousseau Apple."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Un token de acceso está guardado en el llavero de Apple."
-          }
-        }
-      }
-    },
     "settings.logout": {
       "localizations": {
         "de": {
@@ -4197,34 +4057,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vincular cuenta mediante código"
-          }
-        }
-      }
-    },
-    "settings.deviceHelp": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Öffne den Link auf deinem Telefon oder Computer und bestätige den Code."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open the link on your phone or computer and confirm the code."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvrez le lien sur votre téléphone ou ordinateur et confirmez le code."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abre el enlace en tu teléfono u ordenador y confirma el código."
           }
         }
       }
@@ -4477,34 +4309,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dirección del servidor TypeType sin protocolo"
-          }
-        }
-      }
-    },
-    "setup.shortcuts": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schnell ergänzen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quick additions"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajouts rapides"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accesos rápidos"
           }
         }
       }
@@ -4873,34 +4677,6 @@
         }
       }
     },
-    "home.loading": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Empfehlungen werden geladen …"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading recommendations…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chargement des recommandations…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cargando recomendaciones…"
-          }
-        }
-      }
-    },
     "common.refresh": {
       "localizations": {
         "de": {
@@ -5097,62 +4873,6 @@
         }
       }
     },
-    "nav.expand": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menü ausklappen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expand menu"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Développer le menu"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expandir menú"
-          }
-        }
-      }
-    },
-    "nav.collapse": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Menü einklappen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Collapse menu"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réduire le menu"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Contraer menú"
-          }
-        }
-      }
-    },
     "common.changeServer": {
       "localizations": {
         "de": {
@@ -5233,90 +4953,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "TU BIBLIOTECA"
-          }
-        }
-      }
-    },
-    "library.loading": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lade %@ …"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading %@…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chargement de %@…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cargando %@…"
-          }
-        }
-      }
-    },
-    "library.loginRequired": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anmeldung erforderlich"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign-in required"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connexion requise"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inicio de sesión necesario"
-          }
-        }
-      }
-    },
-    "library.loadFailure": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bibliothek konnte nicht geladen werden"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not load library"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de charger la bibliothèque"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo cargar la biblioteca"
           }
         }
       }
@@ -6217,34 +5853,6 @@
         }
       }
     },
-    "common.serverValue": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server: %@"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Server: %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Serveur : %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Servidor: %@"
-          }
-        }
-      }
-    },
     "settings.hardwareYes": {
       "localizations": {
         "de": {
@@ -6409,34 +6017,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Esperando confirmación…"
-          }
-        }
-      }
-    },
-    "login.success": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anmeldung erfolgreich"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Signed in successfully"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connexion réussie"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sesión iniciada correctamente"
           }
         }
       }
@@ -6857,62 +6437,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Error de reproducción"
-          }
-        }
-      }
-    },
-    "player.loadingAudio": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lade Audio …"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading audio…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chargement audio…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cargando audio…"
-          }
-        }
-      }
-    },
-    "player.loadingVideo": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lade Video …"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading video…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chargement vidéo…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cargando vídeo…"
           }
         }
       }
@@ -7561,34 +7085,6 @@
         }
       }
     },
-    "settings.groupPerformance": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leistung"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Performance"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Performances"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rendimiento"
-          }
-        }
-      }
-    },
     "settings.groupInstance": {
       "localizations": {
         "de": {
@@ -7673,34 +7169,6 @@
         }
       }
     },
-    "settings.groupPerformanceHelp": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gerätespezifische Darstellung und Ressourcennutzung."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appearance and resource usage on this Apple TV."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Affichage et ressources de cet Apple TV."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apariencia y recursos de este Apple TV."
-          }
-        }
-      }
-    },
     "settings.groupInstanceHelp": {
       "localizations": {
         "de": {
@@ -7753,34 +7221,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Información sobre la aplicación y su desarrollo."
-          }
-        }
-      }
-    },
-    "settings.deviceOnly": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gerät & TypeType-Konto"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Device & TypeType account"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appareil et compte TypeType"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dispositivo y cuenta TypeType"
           }
         }
       }
@@ -8065,90 +7505,6 @@
         }
       }
     },
-    "settings.remoteCompatibility": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Synchronisation"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Synchronization"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Synchronisation"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sincronización"
-          }
-        }
-      }
-    },
-    "settings.remoteCompatibilityHelp": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Schalter verwenden die unveränderte TypeType-Server-API. Die Darstellung einzelner Inhalte in tvOS wird weiter ausgebaut."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These switches use the unmodified TypeType Server API. Some tvOS content views are still being developed."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ces commutateurs utilisent l'API TypeType sans modification. Certaines vues tvOS restent à développer."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estos interruptores usan la API TypeType sin modificar. Algunas vistas de tvOS siguen en desarrollo."
-          }
-        }
-      }
-    },
-    "settings.remoteImplemented": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einstellungen werden auf dem TypeType-Server gespeichert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Settings are saved to TypeType Server."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les paramètres sont enregistrés sur le serveur TypeType."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Los ajustes se guardan en TypeType Server."
-          }
-        }
-      }
-    },
     "settings.navigationAnimations": {
       "localizations": {
         "de": {
@@ -8257,34 +7613,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Memoria máxima utilizada para miniaturas descargadas."
-          }
-        }
-      }
-    },
-    "settings.decoderNotes": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hardwaredecoding bleibt standardmäßig vorgeschrieben. Die genaue Codec- und HDR-Unterstützung hängt vom Apple-TV-Modell ab."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hardware decoding remains required by default. Codec and HDR support depend on your Apple TV model."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le décodage matériel reste obligatoire par défaut. Les codecs et le HDR dépendent du modèle d’Apple TV."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La decodificación por hardware sigue siendo obligatoria por defecto. Los códecs y HDR dependen del modelo de Apple TV."
           }
         }
       }
@@ -8653,34 +7981,6 @@
         }
       }
     },
-    "settings.playerExperimental": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die native SABR-Wiedergabe muss noch auf Apple-TV-Hardware getestet werden."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Native SABR playback still needs testing on physical Apple TV hardware."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La lecture SABR native nécessite encore des tests sur un véritable Apple TV."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La reproducción SABR nativa todavía requiere pruebas en un Apple TV físico."
-          }
-        }
-      }
-    },
     "settings.videoQuality": {
       "localizations": {
         "de": {
@@ -8873,34 +8173,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Idioma de la aplicación"
-          }
-        }
-      }
-    },
-    "settings.accountControls": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anmeldung"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign-in"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connexion"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inicio de sesión"
           }
         }
       }
@@ -10361,34 +9633,6 @@
         }
       }
     },
-    "settings.hardwareSessionCreated": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erfolgreich erstellt"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Created successfully"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Créée avec succès"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Creada correctamente"
-          }
-        }
-      }
-    },
     "settings.hardwareActiveHardware": {
       "localizations": {
         "de": {
@@ -10469,62 +9713,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fotograma decodificado"
-          }
-        }
-      }
-    },
-    "settings.hardwareFrameYes": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Erfolgreich ausgegeben"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Presented successfully"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Affichée avec succès"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrado correctamente"
-          }
-        }
-      }
-    },
-    "settings.hardwareFrameNo": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch nicht ausgegeben"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not presented yet"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pas encore affichée"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aún no se ha mostrado"
           }
         }
       }
@@ -10921,34 +10109,6 @@
         }
       }
     },
-    "home.loadingHistory": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wiedergabeverlauf wird geladen …"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading watch history…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chargement de l’historique…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cargando historial…"
-          }
-        }
-      }
-    },
     "home.signInForHistory": {
       "localizations": {
         "de": {
@@ -11057,34 +10217,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No se pudo cerrar sesión. Inténtalo de nuevo."
-          }
-        }
-      }
-    },
-    "settings.loginSaveFailed": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Anmeldung konnte nicht im Apple-Schlüsselbund gespeichert werden."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not save the sign-in to the Apple Keychain."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible d’enregistrer la connexion dans le trousseau Apple."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudo guardar el inicio de sesión en el llavero de Apple."
           }
         }
       }
@@ -11453,62 +10585,6 @@
         }
       }
     },
-    "login.accountUnnamed": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "TypeType-Konto"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "TypeType account"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compte TypeType"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cuenta TypeType"
-          }
-        }
-      }
-    },
-    "login.switchAccount": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anderes Konto verwenden"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Switch account"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Changer de compte"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cambiar de cuenta"
-          }
-        }
-      }
-    },
     "login.notSignedIn": {
       "localizations": {
         "de": {
@@ -11677,34 +10753,6 @@
         }
       }
     },
-    "profiles.guest": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Als Gast fortfahren"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continue as guest"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continuer en invité"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continuar como invitado"
-          }
-        }
-      }
-    },
     "profiles.switchFailed": {
       "localizations": {
         "de": {
@@ -11729,34 +10777,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No se pudo activar la cuenta guardada."
-          }
-        }
-      }
-    },
-    "profiles.saveFailed": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anmeldung erfolgreich, aber dieses Konto konnte nicht für später gespeichert werden."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Signed in, but this account could not be saved for future switching."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connexion réussie, mais impossible de mémoriser ce compte."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sesión iniciada, pero no se pudo guardar la cuenta para cambiar después."
           }
         }
       }
@@ -11953,62 +10973,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cargar más recomendaciones"
-          }
-        }
-      }
-    },
-    "home.loadingMore": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Weitere Empfehlungen werden geladen …"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading more recommendations…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chargement d’autres recommandations…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cargando más recomendaciones…"
-          }
-        }
-      }
-    },
-    "home.loadMoreFailed": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Weitere Empfehlungen konnten nicht geladen werden."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not load more recommendations."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de charger d’autres recommandations."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudieron cargar más recomendaciones."
           }
         }
       }
@@ -15630,25 +14594,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt persönliche Videoempfehlungen auf der Startseite. Ausblenden entfernt nur diesen Bereich; deine Abonnements, Favoriten und gespeicherten Videos bleiben erhalten."
+            "value": "Zeigt persönliche Videoempfehlungen auf der Startseite. Ausblenden entfernt nur diesen Bereich; deine Abonnements, mit „Gefällt mir“ bewertete Videos und gespeicherte Videos bleiben erhalten."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows personalized video recommendations on Home. Turning this off only hides that section; subscriptions, favorites, and saved videos remain available."
+            "value": "Shows personalized video recommendations on Home. Turning this off only hides that section; subscriptions, liked videos, and saved videos remain available."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche des vidéos recommandées sur l’accueil. La désactivation masque uniquement cette rubrique ; les abonnements, favoris et vidéos enregistrées restent disponibles."
+            "value": "Affiche des vidéos recommandées sur l’accueil. La désactivation masque uniquement cette rubrique ; vos abonnements, les vidéos que vous aimez et les vidéos enregistrées restent disponibles."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra recomendaciones personalizadas en Inicio. Al desactivarlo solo se oculta esa sección; las suscripciones, los favoritos y los vídeos guardados permanecen disponibles."
+            "value": "Muestra recomendaciones personalizadas en Inicio. Al desactivarlo solo se oculta esa sección; las suscripciones, los vídeos que te gustan y los vídeos guardados permanecen disponibles."
           }
         }
       }
@@ -15929,34 +14893,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cargando comentarios…"
-          }
-        }
-      }
-    },
-    "video.commentsLoadingMore": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Weitere Kommentare werden geladen …"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading more comments…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chargement des autres commentaires…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cargando más comentarios…"
           }
         }
       }

@@ -39,7 +39,7 @@ struct ServerSetupView: View {
                         .font(.title.bold())
 
                     Picker("setup.protocol", selection: $mode) {
-                        Text("HTTPS · TLS").tag(TVConnectionMode.https)
+                        Text(verbatim: "HTTPS · TLS").tag(TVConnectionMode.https)
                         Text("setup.httpLocal").tag(TVConnectionMode.http)
                     }
                     .accessibilityLabel("setup.protocol")
