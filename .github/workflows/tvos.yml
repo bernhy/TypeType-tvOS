@@ -105,27 +105,56 @@ jobs:
       - name: Verify focus regressions in independent tvOS XCTest sessions
         run: |
           set -euo pipefail
-          # On the shared runner, these sometimes inherit a stale UIKit focus
-          # owner from unrelated UI tests. Separate xcodebuild invocations
-          # keep the exact first-press navigation assertions, without retries
-          # or artificial delays. The About test passed 8/8 in isolation.
+          # Separate XCTest processes on the same simulator still exhibited
+          # intermittent focus failures. Use a fresh device for each test,
+          # preserving the exact first-press assertions and reporting every
+          # failure instead of retrying or skipping the remaining cases.
+          device_type="$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if d["name"] == "Apple TV 4K (3rd generation)"))')"
+          runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["name"] == "tvOS 26.2" and r["isAvailable"]))')"
+          udid=""
+          cleanup() {
+            if [ -n "$udid" ]; then
+              xcrun simctl shutdown "$udid" || true
+              xcrun simctl delete "$udid" || true
+              udid=""
+            fi
+          }
+          trap cleanup EXIT
+          failed=0
           for test_name in \
             testChannelVideoFocusReturnsToSavedTileFromBothRails \
             testContentSettingsLeftFromSubnavigationRevealsMainSettings \
             testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash
           do
-            xcodebuild \
-              -project TypeTypeTV.xcodeproj \
-              -scheme TypeTypeTV \
-              -configuration Debug \
-              -sdk appletvsimulator \
-              -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation),OS=26.2' \
-              -derivedDataPath "$RUNNER_TEMP/typetype-build" \
-              CODE_SIGNING_ALLOWED=NO \
-              -resultBundlePath "$RUNNER_TEMP/typetype-focus-$test_name.xcresult" \
-              "-only-testing:TypeTypeTVUITests/TypeTypeTVUITests/$test_name" \
-              test
+            echo "::group::Fresh simulator: $test_name"
+            udid="$(xcrun simctl create "TypeType-$test_name" "$device_type" "$runtime")"
+            if xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b; then
+              if xcodebuild \
+                -project TypeTypeTV.xcodeproj \
+                -scheme TypeTypeTV \
+                -configuration Debug \
+                -sdk appletvsimulator \
+                -destination "platform=tvOS Simulator,id=$udid" \
+                -parallel-testing-enabled NO \
+                -derivedDataPath "$RUNNER_TEMP/typetype-build" \
+                CODE_SIGNING_ALLOWED=NO \
+                -resultBundlePath "$RUNNER_TEMP/typetype-focus-$test_name.xcresult" \
+                "-only-testing:TypeTypeTVUITests/TypeTypeTVUITests/$test_name" \
+                test
+              then
+                echo "PASS: $test_name"
+              else
+                echo "::error::Focus regression failed: $test_name"
+                failed=1
+              fi
+            else
+              echo "::error::Fresh simulator boot failed: $test_name"
+              failed=1
+            fi
+            cleanup
+            echo "::endgroup::"
           done
+          exit "$failed"
       - name: Export first-run UI screenshots
         if: always()
         run: |

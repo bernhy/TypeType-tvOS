@@ -861,6 +861,10 @@ final class TypeTypeTVUITests: XCTestCase {
             let actual = app.buttons.allElementsBoundByIndex
                 .filter { $0.hasFocus }
                 .map { $0.identifier.isEmpty ? $0.label : $0.identifier }
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "Channel re-entry accessibility hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
             XCTFail("Global rail must return to the saved tile; actual focused buttons: \(actual)")
         }
     }
@@ -1300,11 +1304,17 @@ final class TypeTypeTVUITests: XCTestCase {
             let focused = app.buttons.allElementsBoundByIndex
                 .filter { $0.hasFocus }
                 .map { $0.identifier.isEmpty ? $0.label : $0.identifier }
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "Settings re-entry accessibility hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
             XCTFail("Wrong Settings re-entry. Focused buttons=\(focused) " +
                     "accountPreview=\(app.staticTexts["Profile wechseln"].exists) " +
                     "aboutPreview=\(app.staticTexts["App-Informationen"].exists) " +
                     "globalSettings=\(settings.hasFocus) accountIcon=\(account.hasFocus) " +
-                    "aboutGroup=\(about.hasFocus) infoRow=\(first.hasFocus)")
+                    "aboutGroup=\(about.exists && about.hasFocus) " +
+                    "infoRowExists=\(first.exists) infoRow=\(first.exists && first.hasFocus)")
+            return
         }
         XCTAssertFalse(settings.hasFocus,
                        "Global Settings icon must relinquish focus on Right")

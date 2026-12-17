@@ -82,6 +82,8 @@ boundaries. Record elapsed time until the **first correctly moving frame**
 
 ## tvOS focus regression: block lists, channel tiles and Home
 
+CI runs the three independent focus regressions on fresh tvOS 26.2 simulator devices, one per test, with parallel testing disabled. Earlier runs using separate XCTest invocations on the same simulator intermittently failed in Settings or Subscribed Channels even though repeated Settings navigation on physical Apple TV was correct. All first-press assertions remain mandatory; failures are not retried or ignored, and remaining independent tests still run. The two re-entry tests attach the accessibility hierarchy on failure to distinguish an actual wrong focus target from a missing snapshot element. This is a test-environment isolation change, not a confirmed application fix.
+
 - **Hardware-confirmed:** Settings → Blocked: navigate Refresh → video Unblock → channel Unblock → first keyword Unblock with Down, including rows initially below the viewport. Press Up to reach the keyword entry field. The entire active row brightens while the button retains actual tvOS focus; globally blocked entries stay disabled.
 - **Hardware-confirmed:** Channel Playlists and public-playlist videos: the entire tile zooms and its lower information panel brightens, without any white focus outline. Video thumbnails retain the Home card effect.
 - **Hardware-confirmed:** Home: move Right repeatedly, wait, scroll, paginate, open a video and return. Delayed focus tasks must not restore recommendation 0 or select the collapsed global rail unexpectedly.
