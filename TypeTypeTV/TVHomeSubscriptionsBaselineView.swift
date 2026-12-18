@@ -226,6 +226,7 @@ struct TVHomeSubscriptionsBaselineView: View {
     // This stays stable while the sidebar's own width animates.
     var fixedLayoutWidth: CGFloat?
     var focusRequest = 0
+    var refreshRequest = 0
     var onRevealMenu: () -> Void = {}
     var onOpenAccount: () -> Void = {}
     var onInitialFocusReady: () -> Void = {}
@@ -260,6 +261,9 @@ struct TVHomeSubscriptionsBaselineView: View {
     @State private var error: String?
     @State private var pageError: String?
     @State private var loadedOnce = false
+    @State private var handledRefreshRequest = 0
+    @State private var pendingResumeFocus: String?
+    @State private var resumeOrderBeforeRemoval: [String] = []
     @State private var recommendationsLoaded = false
     @State private var handledFocusRequest: Int?
     @State private var initialFocusPending = false
@@ -336,13 +340,15 @@ struct TVHomeSubscriptionsBaselineView: View {
 
     init(api: TypeTypeAPI, previewVideos: [VideoItem]? = nil,
          fixedLayoutWidth: CGFloat? = nil,
-         focusRequest: Int = 0, onRevealMenu: @escaping () -> Void = {},
+         focusRequest: Int = 0, refreshRequest: Int = 0,
+         onRevealMenu: @escaping () -> Void = {},
          onOpenAccount: @escaping () -> Void = {},
          onInitialFocusReady: @escaping () -> Void = {}) {
         self.api = api
         self.previewVideos = previewVideos
         self.fixedLayoutWidth = fixedLayoutWidth
         self.focusRequest = focusRequest
+        self.refreshRequest = refreshRequest
         self.onRevealMenu = onRevealMenu
         self.onOpenAccount = onOpenAccount
         self.onInitialFocusReady = onInitialFocusReady
@@ -417,7 +423,7 @@ struct TVHomeSubscriptionsBaselineView: View {
                                     symbol: "wifi.exclamationmark",
                                     title: TVL10n.value("home.serverUnavailable"),
                                     detail: error,
-                                    action: { Task { await reload() } }
+                                    action: { Task { await refresh() } }
                                 )
                             } else if !loading && visibleVideos.isEmpty {
                                 TVContentMessage(
@@ -495,6 +501,11 @@ struct TVHomeSubscriptionsBaselineView: View {
                     focusedVideo = id
                 }
             }
+            .onChange(of: homeMenu.hiddenRequest?.id) { previous, current in
+                // The native alert temporarily owns focus. Restore after it
+                // dismisses, not while the deleted tile is still its anchor.
+                if previous != nil, current == nil { restorePendingResumeFocus() }
+            }
             .task {
                 await TVWatchLaterMembership.shared.ensureLoaded(api: api)
             }
@@ -503,12 +514,15 @@ struct TVHomeSubscriptionsBaselineView: View {
                 async let favorites: Void = TVFavoriteMembership.shared.ensureLoaded(api: api)
                 _ = await (playlists, favorites)
             }
-            .task {
-                // Do not fetch /history before the settings have arrived.
+            .task(id: refreshRequest) {
+                guard previewVideos == nil else { return }
                 await contentPreferences.ensureLoaded(api: api)
-                guard !loadedOnce else { return }
-                loadedOnce = true
+                guard !Task.isCancelled else { return }
+                guard !loadedOnce || handledRefreshRequest != refreshRequest else { return }
                 await refresh()
+                guard !Task.isCancelled else { return }
+                loadedOnce = true
+                handledRefreshRequest = refreshRequest
             }
             .onChange(of: topShelfSignature) { _, _ in publishTopShelf() }
             .onChange(of: loadingRecent) { _, loading in
@@ -564,12 +578,18 @@ struct TVHomeSubscriptionsBaselineView: View {
                     claimInitialFocus()
                 }
             }
-            .onChange(of: visibleCardIDs) { _, ids in
-                if initialFocusPending {
+            .onChange(of: visibleCardIDs) { previous, ids in
+                if pendingResumeFocus != nil && homeMenu.hiddenRequest == nil {
+                    restorePendingResumeFocus()
+                } else if initialFocusPending {
                     claimInitialFocus()
-                } else if let current = focusedVideo, !ids.contains(current),
-                          let firstCardID {
-                    focusedVideo = firstCardID
+                } else if let current = focusedVideo, !ids.contains(current) {
+                    if current.hasPrefix("recent-") {
+                        rememberResumeRemoval(current, previous: previous.filter { $0.hasPrefix("recent-") })
+                        restorePendingResumeFocus()
+                    } else {
+                        focusedVideo = firstCardID
+                    }
                 }
             }
             .onChange(of: loading) { _, _ in claimInitialFocus() }
@@ -607,14 +627,29 @@ struct TVHomeSubscriptionsBaselineView: View {
                 // SwiftUI restores the native saved focus on detail pop.
                 // The mounted recommendation grid keeps its scroll offset;
                 // only a horizontal resume card needs its two rails revealed.
-                let target = visibleCardIDs.contains(id) ? id : firstCardID
+                let target: String?
+                if visibleCardIDs.contains(id) {
+                    target = id
+                } else if resume {
+                    // The detail closure captures the original shelf order.
+                    // Mark-as-watched may have already removed the tile.
+                    target = TVHomeReturnFocusPolicy.afterRemoving(id,
+                        previous: items.map { cardID($0, resume: true) },
+                        remaining: visibleRecent.map { cardID($0, resume: true) })
+                        ?? visibleRecent.first.map { cardID($0, resume: true) }
+                        ?? firstCardID
+                } else {
+                    target = firstCardID
+                }
+                pendingResumeFocus = nil
                 detailReturnCardID = target
+                railReturnCardID = target
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) {
-                    if resume, target == id {
+                    if resume, let target, target.hasPrefix("recent-") {
                         scroll.scrollTo("home-continue-watching-row", anchor: .center)
-                        railScroll?.scrollTo(id, anchor: .center)
+                        railScroll?.scrollTo(target, anchor: .center)
                     }
                     focusedVideo = target
                 }
@@ -719,22 +754,43 @@ struct TVHomeSubscriptionsBaselineView: View {
             }
         if updated != recentVideos {
             let previous = visibleRecent.map { cardID($0, resume: true) }
-            let removedTarget = focusedVideo ?? homeMenu.focusRestoreTarget
+            // A context menu can clear FocusState before its async mutation
+            // returns. Use the actual action origin, not a stale restore ID.
+            let removedTarget = homeMenu.lastFocusID ?? focusedVideo
             recentVideos = updated
             let remaining = visibleRecent.map { cardID($0, resume: true) }
             if let removedTarget, previous.contains(removedTarget),
                !remaining.contains(removedTarget) {
-                // Choose the next surviving tile, or the previous tile at
-                // the end. Leave the resume rail only when it is empty.
-                let target = TVHomeReturnFocusPolicy.afterRemoving(
-                    removedTarget, previous: previous, remaining: remaining
-                ) ?? firstCardID
-                detailReturnCardID = target
-                focusedVideo = target
+                rememberResumeRemoval(removedTarget, previous: previous)
             }
             resumeMetadata.reconcile(with: recentVideos)
             publishTopShelf()
         }
+    }
+
+    private func rememberResumeRemoval(_ id: String, previous: [String]) {
+        pendingResumeFocus = id
+        resumeOrderBeforeRemoval = previous
+        let remaining = visibleRecent.map { cardID($0, resume: true) }
+        let target = TVHomeReturnFocusPolicy.afterRemoving(id,
+            previous: previous, remaining: remaining) ?? firstCardID
+        // Native default focus must already point at the replacement when
+        // the alert or pushed detail releases the focus engine.
+        detailReturnCardID = target
+        railReturnCardID = target
+    }
+
+    private func restorePendingResumeFocus() {
+        guard let id = pendingResumeFocus, homeMenu.hiddenRequest == nil else { return }
+        let remaining = visibleRecent.map { cardID($0, resume: true) }
+        let target = remaining.contains(id) ? id :
+            TVHomeReturnFocusPolicy.afterRemoving(id, previous: resumeOrderBeforeRemoval,
+                                                  remaining: remaining)
+            ?? firstCardID
+        pendingResumeFocus = nil
+        detailReturnCardID = target
+        railReturnCardID = target
+        focusedVideo = target
     }
 
     @MainActor
@@ -779,7 +835,7 @@ struct TVHomeSubscriptionsBaselineView: View {
         // transient refresh failure must not disable paging existing cards.
         defer {
             loading = false
-            recommendationsLoaded = true
+            if !Task.isCancelled { recommendationsLoaded = true }
         }
         #if DEBUG
         if api.origin.host == "preview.invalid" {
@@ -808,6 +864,7 @@ struct TVHomeSubscriptionsBaselineView: View {
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
         }
     }
@@ -859,11 +916,13 @@ struct TVHomeSubscriptionsBaselineView: View {
         guard previewVideos == nil && showRecent && !loadingRecent else { return }
         let request = UUID()
         historyRequestID = request
-        historyLoadedOnce = true
         loadingRecent = true
         historyHasMore = false
         defer {
-            if historyRequestID == request { loadingRecent = false }
+            if historyRequestID == request {
+                loadingRecent = false
+                if !Task.isCancelled { historyLoadedOnce = true }
+            }
         }
         do {
             let raw = try await api.historyPage(offset: 0, limit: historyPageSize)
@@ -890,10 +949,13 @@ struct TVHomeSubscriptionsBaselineView: View {
         } catch is CancellationError {
             return
         } catch {
-            guard historyRequestID == request else { return }
-            recentVideos = []
-            historyOffset = 0
-            historyHasMore = false
+            guard !Task.isCancelled, historyRequestID == request else { return }
+            // Preserve a previously loaded shelf through a transient error.
+            // A retry refreshes both Home sources.
+            if recentVideos.isEmpty {
+                historyOffset = 0
+                historyHasMore = false
+            }
             let status = TVServerErrorMapping.httpStatus(error)
             recentNeedsLogin = status == 401 || status == 403
             recentError = recentNeedsLogin ? nil : error.localizedDescription

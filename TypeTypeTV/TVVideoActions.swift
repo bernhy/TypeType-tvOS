@@ -237,7 +237,7 @@ final class TVHomeMenuCoordinator: ObservableObject {
     @Published var feedback: TVHomeCardToast?
     @Published private(set) var focusRestoreRequest = 0
     private(set) var focusRestoreTarget: String?
-    private var lastFocusID: String?
+    private(set) var lastFocusID: String?
     // On-demand shorts metadata belongs to the single shared menu host.
     // It must survive closing/reopening the context menu, but must NOT be
     // @Published or stored on each VideoCard (which would rerender the grid).

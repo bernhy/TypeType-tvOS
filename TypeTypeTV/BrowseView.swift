@@ -76,6 +76,7 @@ struct BrowseView: View {
     @State private var settingsEntryGroup: TVSettingsGroup
     @State private var settingsFocusRequest = 0
     @State private var homeFocusRequest = 0
+    @State private var homeRefreshRequest = 0
     // On a fresh Home launch, prevent UIKit from selecting the icon rail
     // before the recommendations grid is mounted and can accept focus.
     @State private var homeStartupFocusPending = false
@@ -145,6 +146,7 @@ struct BrowseView: View {
                                     outerWidth: outerViewport.size.width
                                 ),
                                 focusRequest: menuPreviewVisible ? -1 : homeFocusRequest,
+                                refreshRequest: homeRefreshRequest,
                                 onRevealMenu: revealMenu,
                                 onOpenAccount: { open(.account) },
                                 onInitialFocusReady: { homeStartupFocusPending = false }
@@ -296,7 +298,7 @@ struct BrowseView: View {
                           directPlaybackSelection == nil else { return }
                     directPlaybackSelection = TVDirectPlaybackRequest(
                         video: topShelfVideo(item), playbackQueue: nil,
-                        onReturnedVideo: nil
+                        onReturnedVideo: { _ in homeRefreshRequest &+= 1 }
                     )
                 } else {
                     topShelfSelection = item

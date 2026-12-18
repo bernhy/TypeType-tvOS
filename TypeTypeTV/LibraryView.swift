@@ -116,6 +116,7 @@ struct LibraryView: View {
                         .focused($focusedRefresh)
                         .onMoveCommand { direction in
                             if direction == .left { focusedDestination = selected }
+                            else if direction == .down { focusFirstContent() }
                         }
                         if case .playlist(let id) = selected {
                             Button {
@@ -195,6 +196,13 @@ struct LibraryView: View {
                             },
                             // Mutations remove only affected cached entries.
                             onApproachEnd: { Task { await loadMoreHistory() } },
+                            onTopEdge: { id in
+                                guard !loading else { return }
+                                railReturnVideoID = id
+                                detailReturnVideoID = nil
+                                focusedVideoURL = nil
+                                focusedRefresh = true
+                            },
                             onRemoveFromPlaylist: { removalAction(for: $0) }
                         )
                         .equatable()

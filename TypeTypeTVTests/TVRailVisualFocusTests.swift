@@ -132,6 +132,14 @@ final class TVRailVisualFocusTests: XCTestCase {
             previous: ["recent-a"], remaining: []))
     }
 
+    func testResumeRemovalWithMultipleMissingNeighborsUsesSurvivingRightTile() {
+        let before = ["recent-a", "recent-b", "recent-c", "recent-d"]
+        XCTAssertEqual(TVHomeReturnFocusPolicy.afterRemoving("recent-b",
+            previous: before, remaining: ["recent-a", "recent-d"]), "recent-d")
+        XCTAssertEqual(TVHomeReturnFocusPolicy.afterRemoving("recent-d",
+            previous: before, remaining: ["recent-a", "recent-b"]), "recent-b")
+    }
+
     func testNoWhitePillWhileFocusIsInContent() {
         XCTAssertFalse(TVRailVisualFocus.highlights(
             TVSection.settings, focused: nil, selected: .settings))
