@@ -4,6 +4,13 @@ import Darwin
 /// Native subscriptions-style Home with an optional horizontal resume shelf.
 /// Recommendations use TVSharedVideoGrid. The horizontal resume rail keeps
 /// its lazy layout while sharing the same video card and lightweight menu.
+/// An explicit, single-use native focus transfer, separate from ordinary
+/// remote navigation. The lazy shelf must mount/scroll the destination first.
+private struct TVHomeFocusTransfer: Equatable {
+    let id = UUID()
+    let target: String
+}
+
 private struct TVHomeResumeGridEntry: Identifiable {
     let index: Int
     let video: VideoItem
@@ -23,6 +30,8 @@ private struct TVHomeResumeTile: View {
     let onRevealMenu: (String) -> Void
     let onReturnToList: () -> Void
     let onReturnedVideo: (VideoItem) -> Void
+    let onDetailOpened: () -> Void
+    let onTopEdge: (String) -> Void
     let onNavigation: () -> Void
     @Environment(\.tvDirectPlayback) private var directPlayback
 
@@ -39,6 +48,7 @@ private struct TVHomeResumeTile: View {
                 onReturnToList: onReturnToList,
                 onReturnedVideo: onReturnedVideo
             )
+            .onAppear(perform: onDetailOpened)
         } label: {
             VideoCard(api: api, video: video)
         }
@@ -55,6 +65,7 @@ private struct TVHomeResumeTile: View {
             // while remote navigation is active.
             onNavigation()
             if direction == .left && entry.index == 0 { onRevealMenu(id) }
+            else if direction == .up { onTopEdge(id) }
         }
         .onPlayPauseCommand {
             guard focus.wrappedValue == id else { return }
@@ -91,10 +102,16 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
     let onApproachEnd: () -> Void
     let onResumeAppear: (Int, [VideoItem]) -> Void
     let onResumeDisappear: (VideoItem) -> Void
+    let onDetailOpened: (String) -> Void
+    let onTopEdge: (String) -> Void
     let onNavigation: () -> Void
+    let transfer: TVHomeFocusTransfer?
+    @Namespace private var resumeScope
+    @Environment(\.resetFocus) private var resetFocus
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.snapshot == rhs.snapshot && lhs.homeMenu === rhs.homeMenu
+        lhs.snapshot == rhs.snapshot && lhs.homeMenu === rhs.homeMenu &&
+            lhs.transfer == rhs.transfer
     }
 
     @ViewBuilder
@@ -114,6 +131,27 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 .frame(height: 445)
                 .id("home-continue-watching-row")
                 .focusSection()
+                .focusScope(resumeScope)
+                .defaultFocus(focus, transfer?.target,
+                              priority: transfer == nil ? .automatic : .userInitiated)
+                .task(id: transfer?.id) {
+                    guard let transfer,
+                          snapshot.items.contains(where: {
+                              "recent-" + $0.url == transfer.target
+                          }) else { return }
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        railScroll.scrollTo(transfer.target, anchor: .center)
+                    }
+                    // A render-cycle handoff, not a time-based focus retry.
+                    // Let the lazy row mount the target before asking tvOS
+                    // to reevaluate the explicit native focus preference.
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    resetFocus(in: resumeScope)
+                    focus.wrappedValue = transfer.target
+                }
             }
         } else {
             // Exactly the same video grid, focus-isolated tiles and lazy
@@ -134,7 +172,8 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 onReturnedVideo: onReturnedVideo,
                 onLeftEdge: onRevealMenu,
                 onApproachEnd: onApproachEnd,
-                onNavigation: onNavigation
+                onNavigation: onNavigation,
+                onTopEdge: onTopEdge
             )
             .equatable()
         }
@@ -151,8 +190,11 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 onRevealMenu: onRevealMenu,
                 onReturnToList: { onReturnToList(id, railScroll) },
                 onReturnedVideo: onReturnedVideo,
+                onDetailOpened: { onDetailOpened(id) },
+                onTopEdge: onTopEdge,
                 onNavigation: onNavigation
             )
+            .prefersDefaultFocus(transfer?.target == id, in: resumeScope)
             .onAppear {
                 onResumeAppear(entry.index, snapshot.items)
                 if snapshot.canLoadMore &&
@@ -264,6 +306,12 @@ struct TVHomeSubscriptionsBaselineView: View {
     @State private var handledRefreshRequest = 0
     @State private var pendingResumeFocus: String?
     @State private var resumeOrderBeforeRemoval: [String] = []
+    @State private var focusTransfer: TVHomeFocusTransfer?
+    @State private var resumeDetailID: String?
+    @State private var headerReturnCardID: String?
+    @Namespace private var homeFocusScope
+    @Environment(\.resetFocus) private var resetFocus
+    @FocusState private var focusedRefresh: Bool
     @State private var recommendationsLoaded = false
     @State private var handledFocusRequest: Int?
     @State private var initialFocusPending = false
@@ -378,6 +426,16 @@ struct TVHomeSubscriptionsBaselineView: View {
                             .buttonStyle(.bordered)
                             .disabled(loading || loadingMore || loadingRecent ||
                                       historyLoadingMore)
+                            .focused($focusedRefresh)
+                            .onMoveCommand { direction in
+                                guard direction == .down else { return }
+                                let target = headerReturnCardID.flatMap {
+                                    visibleCardIDs.contains($0) ? $0 : nil
+                                } ?? (showRecent ? visibleRecent.first.map {
+                                    cardID($0, resume: true)
+                                } : nil) ?? firstCardID
+                                requestHomeFocus(target)
+                            }
                     }
 
                     if showRecent {
@@ -485,12 +543,27 @@ struct TVHomeSubscriptionsBaselineView: View {
             // geometrically closer Continue Watching row; a later task then
             // caused a visible bounce to Recommendations. Keep the preferred
             // saved tile (or first recommendation) ready BEFORE the move.
+            .focusScope(homeFocusScope)
             .defaultFocus(
                 $focusedVideo,
                 detailReturnCardID ?? railReturnCardID ?? firstCardID,
                 priority: (detailReturnCardID ?? railReturnCardID ?? firstCardID) != nil
                     ? .userInitiated : .automatic
             )
+            .task(id: focusTransfer?.id) {
+                guard let transfer = focusTransfer, focusRequest >= 0 else { return }
+                if transfer.target.hasPrefix("recent-") {
+                    scroll.scrollTo("home-continue-watching-row", anchor: .center)
+                    // The horizontal reader owns the exact tile transfer.
+                } else {
+                    scroll.scrollTo(transfer.target, anchor: .center)
+                    await Task.yield()
+                    guard !Task.isCancelled, focusTransfer == transfer,
+                          visibleCardIDs.contains(transfer.target) else { return }
+                    resetFocus(in: homeFocusScope)
+                    focusedVideo = transfer.target
+                }
+            }
             // Shared by BOTH sources. No per-card dialog or toast state.
             .modifier(TVHomeMenuPresentation(model: homeMenu))
             .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
@@ -498,7 +571,8 @@ struct TVHomeSubscriptionsBaselineView: View {
             .onChange(of: homeMenu.focusRestoreRequest) { _, _ in
                 if let id = homeMenu.focusRestoreTarget,
                    visibleCardIDs.contains(id) {
-                    focusedVideo = id
+                    if id.hasPrefix("recent-") { requestHomeFocus(id) }
+                    else { focusedVideo = id }
                 }
             }
             .onChange(of: homeMenu.hiddenRequest?.id) { previous, current in
@@ -579,16 +653,26 @@ struct TVHomeSubscriptionsBaselineView: View {
                 }
             }
             .onChange(of: visibleCardIDs) { previous, ids in
-                if pendingResumeFocus != nil && homeMenu.hiddenRequest == nil {
+                // Detail pop owns its own original source/order. Do not let
+                // an offscreen progress mutation steal focus from the detail.
+                guard resumeDetailID == nil else { return }
+                if pendingResumeFocus != nil {
                     restorePendingResumeFocus()
                 } else if initialFocusPending {
                     claimInitialFocus()
-                } else if let current = focusedVideo, !ids.contains(current) {
-                    if current.hasPrefix("recent-") {
-                        rememberResumeRemoval(current, previous: previous.filter { $0.hasPrefix("recent-") })
+                } else {
+                    let oldResume = previous.filter { $0.hasPrefix("recent-") }
+                    // FocusState may be cleared or already moved by UIKit
+                    // after the context menu. Prefer the actual action ID.
+                    let removed = [homeMenu.hiddenRequest?.focusID,
+                                   homeMenu.lastFocusID, focusedVideo]
+                        .compactMap { $0 }
+                        .first { oldResume.contains($0) && !ids.contains($0) }
+                    if let removed {
+                        rememberResumeRemoval(removed, previous: oldResume)
                         restorePendingResumeFocus()
-                    } else {
-                        focusedVideo = firstCardID
+                    } else if let current = focusedVideo, !ids.contains(current) {
+                        requestHomeFocus(firstCardID)
                     }
                 }
             }
@@ -619,6 +703,7 @@ struct TVHomeSubscriptionsBaselineView: View {
             snapshot: snapshot, api: api, focus: $focusedVideo,
             homeMenu: homeMenu,
             onRevealMenu: { id in
+                focusTransfer = nil
                 detailReturnCardID = nil
                 railReturnCardID = id
                 onRevealMenu()
@@ -641,16 +726,13 @@ struct TVHomeSubscriptionsBaselineView: View {
                 } else {
                     target = firstCardID
                 }
+                resumeDetailID = nil
                 pendingResumeFocus = nil
-                detailReturnCardID = target
-                railReturnCardID = target
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    if resume, let target, target.hasPrefix("recent-") {
-                        scroll.scrollTo("home-continue-watching-row", anchor: .center)
-                        railScroll?.scrollTo(target, anchor: .center)
-                    }
+                if resume {
+                    requestHomeFocus(target)
+                } else {
+                    detailReturnCardID = target
+                    railReturnCardID = target
                     focusedVideo = target
                 }
             },
@@ -671,11 +753,27 @@ struct TVHomeSubscriptionsBaselineView: View {
             onResumeDisappear: { video in
                 resumeMetadata.disappear(video)
             },
+            onDetailOpened: { id in
+                resumeDetailID = id
+                focusTransfer = nil
+            },
+            onTopEdge: { id in
+                guard !loading, !loadingMore, !loadingRecent, !historyLoadingMore else { return }
+                // On Home the resume shelf is physically above the grid.
+                // Keep native Up navigation to that shelf; its Up goes to reload.
+                guard resume || !showRecent || visibleRecent.isEmpty else { return }
+                focusTransfer = nil
+                headerReturnCardID = id
+                detailReturnCardID = nil
+                focusedVideo = nil
+                focusedRefresh = true
+            },
             onNavigation: {
-                // Only the horizontal resume shelf has deferred metadata
-                // batches; recommendation navigation needs no extra work.
+                // Clear a completed explicit transfer on the next real move.
+                if focusTransfer != nil { focusTransfer = nil }
                 if resume { resumeMetadata.noteNavigation() }
-            }
+            },
+            transfer: focusTransfer
         )
         .equatable()
     }
@@ -756,10 +854,10 @@ struct TVHomeSubscriptionsBaselineView: View {
             let previous = visibleRecent.map { cardID($0, resume: true) }
             // A context menu can clear FocusState before its async mutation
             // returns. Use the actual action origin, not a stale restore ID.
-            let removedTarget = homeMenu.lastFocusID ?? focusedVideo
+            let removedTarget = homeMenu.hiddenRequest?.focusID ?? homeMenu.lastFocusID ?? focusedVideo
             recentVideos = updated
             let remaining = visibleRecent.map { cardID($0, resume: true) }
-            if let removedTarget, previous.contains(removedTarget),
+            if resumeDetailID == nil, let removedTarget, previous.contains(removedTarget),
                !remaining.contains(removedTarget) {
                 rememberResumeRemoval(removedTarget, previous: previous)
             }
@@ -781,16 +879,28 @@ struct TVHomeSubscriptionsBaselineView: View {
     }
 
     private func restorePendingResumeFocus() {
-        guard let id = pendingResumeFocus, homeMenu.hiddenRequest == nil else { return }
+        guard resumeDetailID == nil, let id = pendingResumeFocus,
+              homeMenu.hiddenRequest == nil else { return }
         let remaining = visibleRecent.map { cardID($0, resume: true) }
         let target = remaining.contains(id) ? id :
             TVHomeReturnFocusPolicy.afterRemoving(id, previous: resumeOrderBeforeRemoval,
                                                   remaining: remaining)
             ?? firstCardID
         pendingResumeFocus = nil
+        requestHomeFocus(target)
+    }
+
+    private func requestHomeFocus(_ target: String?) {
         detailReturnCardID = target
         railReturnCardID = target
-        focusedVideo = target
+        if let target {
+            focusedRefresh = false
+            focusTransfer = TVHomeFocusTransfer(target: target)
+        } else {
+            focusTransfer = nil
+            focusedVideo = nil
+            focusedRefresh = true
+        }
     }
 
     @MainActor

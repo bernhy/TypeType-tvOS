@@ -371,8 +371,10 @@ final class TVHomeMenuCoordinator: ObservableObject {
         run(focusID: focusID) {
             try await api.setHidden(videoURL: video.url, place: place, hidden: true)
             guard request.scope == api.metadataCacheScope else { throw CancellationError() }
-            TVVideoMutationCenter.shared.record(api: api, video: video, kind: .hidden(place: place, hidden: true))
+            // Publish the action origin before changing the collection.
+            // Home can compute its successor while the dialog owns focus.
             self.hiddenRequest = request
+            TVVideoMutationCenter.shared.record(api: api, video: video, kind: .hidden(place: place, hidden: true))
             return TVL10n.value("action.hiddenVideo")
         }
     }

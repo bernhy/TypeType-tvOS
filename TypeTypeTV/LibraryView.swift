@@ -55,6 +55,9 @@ struct LibraryView: View {
     @State private var railError: String?
     @State private var loading = false
     @State private var focusContentAfterLoad = false
+    @State private var contentFocusRevision = 0
+    @Namespace private var contentFocusScope
+    @Environment(\.resetFocus) private var resetFocus
     @State private var libraryRequestID = UUID()
     @State private var historyOffset = 0
     @State private var historyHasMore = false
@@ -238,6 +241,18 @@ struct LibraryView: View {
                 .frame(width: viewport.size.width, alignment: .topLeading)
                 }
                 .frame(width: viewport.size.width, height: viewport.size.height)
+                .focusScope(contentFocusScope)
+                .task(id: contentFocusRevision) {
+                    guard contentFocusRevision > 0, !loading,
+                          let target = preferredVideoID,
+                          focusedDestination == nil else { return }
+                    scroll.scrollTo(target, anchor: .top)
+                    await Task.yield()
+                    guard !Task.isCancelled, focusedDestination == nil,
+                          preferredVideoID == target else { return }
+                    resetFocus(in: contentFocusScope)
+                    focusedVideoURL = target
+                }
                 // The user explicitly returned from this detail tile. Give
                 // its current position first priority during the pop.
                 .defaultFocus(
@@ -317,9 +332,10 @@ struct LibraryView: View {
             handledFocusRequest = focusRequest
             // The last tile is already registered with native defaultFocus.
             // Do not focus the subrail first and then visibly jump to it.
-            if preferredVideoID != nil { return }
+            if preferredVideoID != nil || focusContentAfterLoad { return }
             await Task.yield()
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !focusContentAfterLoad,
+                  focusedVideoURL == nil, !focusedRefresh else { return }
             focusedDestination = selected
         }
         .task(id: selected) {
@@ -327,8 +343,10 @@ struct LibraryView: View {
             // change may fetch and replace this grid.
             guard initialLoadFinished,
                   lastLoadedDestination != selected else { return }
-            lastLoadedDestination = selected
+            let requested = selected
             await loadSelected()
+            guard !Task.isCancelled, requested == selected else { return }
+            lastLoadedDestination = requested
         }
         .onExitCommand {
             if focusedDestination != nil {
@@ -562,6 +580,7 @@ struct LibraryView: View {
 
     @MainActor
     private func enterDestination(_ destination: TVLibraryDestination) {
+        railBrowsingVertically = false
         if destination != selected {
             railReturnVideoID = nil
             detailReturnVideoID = nil
@@ -578,11 +597,17 @@ struct LibraryView: View {
             focusContentAfterLoad = true
             return
         }
-        if let preferredVideoID {
-            focusedVideoURL = preferredVideoID
-        } else if let first = visibleVideos.first {
-            focusedVideoURL = first.url
+        if let target = preferredVideoID ?? visibleVideos.first?.url {
+            // OK and Right use the same mounted native content scope.
+            // Set the preferred tile before releasing the secondary rail.
+            detailReturnVideoID = target
+            focusedDestination = nil
+            focusedRefresh = false
+            focusedVideoURL = target
+            contentFocusRevision &+= 1
         } else {
+            focusedDestination = nil
+            focusedVideoURL = nil
             focusedRefresh = true
         }
     }
