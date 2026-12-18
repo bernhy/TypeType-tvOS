@@ -2,6 +2,23 @@ import XCTest
 @testable import TypeTypeTV
 
 final class SabrSeekTargetPolicyTests: XCTestCase {
+    func testStoryboardSelectsSpriteCellAndUsesOnlyServerProxy() throws {
+        let board = TVSeekStoryboard(urls: [
+            "https://i.ytimg.com/sb/example/storyboard/0.jpg?sigh=one",
+            "https://i.ytimg.com/sb/example/storyboard/1.jpg?sigh=two"
+        ], frameWidth: 160, frameHeight: 90, totalCount: 7,
+           durationPerFrame: 5_000, framesPerPageX: 2, framesPerPageY: 2)
+        let origin = try XCTUnwrap(URL(string: "https://example.invalid"))
+        let frame = try XCTUnwrap(TVSeekStoryboard.frame(in: [board], at: 30_000, origin: origin))
+        XCTAssertEqual(frame.x, 0)
+        XCTAssertEqual(frame.y, 90)
+        XCTAssertEqual(frame.url.host, origin.host)
+        XCTAssertEqual(frame.url.path, "/api/proxy/image")
+        XCTAssertEqual(URLComponents(url: frame.url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first?.value, board.urls[1])
+        XCTAssertEqual(TVSeekStoryboard.frame(in: [board], at: 999_000, origin: origin), frame)
+    }
+
     func testConfiguredTenSecondStepsAccumulate() {
         let first = SabrSeekTargetPolicy.target(
             anchorMs: 4_395, offsetMs: 10_000, durationMs: 200_000

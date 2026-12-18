@@ -148,6 +148,62 @@ enum TVYouTubeStreamRouting {
     }
 }
 
+/// Go /streams storyboard contract. A page contains a grid of preview
+/// frames in row-major order; durationPerFrame is in milliseconds.
+struct TVSeekStoryboard: Decodable, Equatable {
+    let urls: [String]
+    let frameWidth: Int
+    let frameHeight: Int
+    let totalCount: Int
+    let durationPerFrame: Int
+    let framesPerPageX: Int
+    let framesPerPageY: Int
+
+    struct Frame: Equatable {
+        let url: URL
+        let x: Int
+        let y: Int
+        let width: Int
+        let height: Int
+    }
+
+    private var valid: Bool {
+        (1...1024).contains(frameWidth) && (1...1024).contains(frameHeight) &&
+        (1...64).contains(framesPerPageX) && (1...64).contains(framesPerPageY) &&
+        frameWidth * framesPerPageX <= 4096 && frameHeight * framesPerPageY <= 4096 &&
+        totalCount > 0 && durationPerFrame > 0 && !urls.isEmpty
+    }
+
+    static func frame(in storyboards: [Self], at milliseconds: Int64,
+                      origin: URL) -> Frame? {
+        // Prefer useful preview resolution; never fetch a gigantic sprite.
+        for board in storyboards.filter({ $0.valid }).sorted(by: {
+            $0.frameWidth * $0.frameHeight > $1.frameWidth * $1.frameHeight
+        }) {
+            let index = Int(min(Int64(board.totalCount - 1),
+                                max(0, milliseconds) / Int64(board.durationPerFrame)))
+            let perPage = board.framesPerPageX * board.framesPerPageY
+            let page = index / perPage
+            guard board.urls.indices.contains(page),
+                  let remote = URLComponents(string: board.urls[page]),
+                  remote.scheme == "https", remote.host?.lowercased() == "i.ytimg.com",
+                  remote.path.hasPrefix("/sb/"), remote.user == nil,
+                  remote.password == nil, remote.port == nil,
+                  let remoteURL = remote.url else { continue }
+            // Use the same dedicated Go storyboard proxy as the web client.
+            var proxy = URLComponents(url: origin.appendingPathComponent("api")
+                .appendingPathComponent("proxy/image"), resolvingAgainstBaseURL: false)
+            proxy?.queryItems = [URLQueryItem(name: "url", value: remoteURL.absoluteString)]
+            guard let url = proxy?.url else { continue }
+            let cell = index % perPage
+            return Frame(url: url, x: (cell % board.framesPerPageX) * board.frameWidth,
+                         y: (cell / board.framesPerPageX) * board.frameHeight,
+                         width: board.frameWidth, height: board.frameHeight)
+        }
+        return nil
+    }
+}
+
 struct StreamInfo: Decodable {
     let id: String?
     let title: String?
@@ -169,6 +225,7 @@ struct StreamInfo: Decodable {
     var duration: Int? = nil
     var isShortFormContent: Bool? = nil
     var subtitles: [SabrBootstrap.Subtitle]? = nil
+    var previewFrames: [TVSeekStoryboard]? = nil
 }
 
 enum TypeTypeError: LocalizedError {

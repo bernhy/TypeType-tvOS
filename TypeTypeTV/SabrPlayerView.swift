@@ -1,5 +1,7 @@
 import Foundation
 import SwiftUI
+import UIKit
+import ImageIO
 
 struct SabrPlayerView: View {
     @Environment(\.dismiss) private var dismiss
@@ -16,6 +18,8 @@ struct SabrPlayerView: View {
     @State private var revealIndex = 0
     @State private var optionsVisible = false
     @State private var timelineTargetMs: Int64?
+    @State private var storyboardPages: [URL: UIImage] = [:]
+    @State private var storyboardPageOrder: [URL] = []
     @State private var channelArtwork: TVChannelArtwork?
     @State private var showingStartupPoster = true
     @State private var retainsStartupPosterImage = true
@@ -290,6 +294,63 @@ struct SabrPlayerView: View {
     /// The HUD is not a focusable control: the native remote capture owns
     /// all seek commands. Keep category stripes visible on either side of
     /// the current position, including while selecting an absolute target.
+    private var selectedStoryboardFrame: TVSeekStoryboard.Frame? {
+        guard let target = timelineTargetMs, !engine.isLivePlayback else { return nil }
+        return TVSeekStoryboard.frame(in: engine.seekStoryboards, at: target, origin: api.origin)
+    }
+
+    private func loadStoryboardPage(_ url: URL?) async {
+        guard let url, storyboardPages[url] == nil else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.httpShouldHandleCookies = false
+        request.setValue("image/jpeg,image/png,image/webp", forHTTPHeaderField: "Accept")
+        do {
+            let (data, response) = try await TVNetwork.session(for: api.origin).data(for: request)
+            guard !Task.isCancelled, let http = response as? HTTPURLResponse,
+                  http.statusCode == 200, http.url?.scheme == api.origin.scheme,
+                  http.url?.host == api.origin.host, http.url?.port == api.origin.port,
+                  data.count <= 8 * 1_048_576,
+                  let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let w = props[kCGImagePropertyPixelWidth] as? Int,
+                  let h = props[kCGImagePropertyPixelHeight] as? Int,
+                  (1...4096).contains(w), (1...4096).contains(h),
+                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+                  selectedStoryboardFrame?.url == url else { return }
+            storyboardPages[url] = UIImage(cgImage: image)
+            storyboardPageOrder.removeAll { $0 == url }
+            storyboardPageOrder.append(url)
+            while storyboardPageOrder.count > 3 {
+                storyboardPages.removeValue(forKey: storyboardPageOrder.removeFirst())
+            }
+        } catch {
+            // Missing/expired storyboards must never prevent seeking.
+        }
+    }
+
+    @ViewBuilder
+    private func storyboardPreview(_ frame: TVSeekStoryboard.Frame,
+                                   width: CGFloat, fraction: Double) -> some View {
+        if let page = storyboardPages[frame.url]?.cgImage,
+           frame.x + frame.width <= page.width, frame.y + frame.height <= page.height,
+           let crop = page.cropping(to: CGRect(x: frame.x, y: frame.y,
+                                             width: frame.width, height: frame.height)) {
+            let previewWidth = min(224, width)
+            let previewHeight = previewWidth * CGFloat(frame.height) / CGFloat(frame.width)
+            let x = max(0, min(width - previewWidth, width * CGFloat(fraction) - previewWidth / 2))
+            Image(uiImage: UIImage(cgImage: crop))
+                .resizable()
+                .frame(width: previewWidth, height: previewHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.7), lineWidth: 2))
+                .shadow(radius: 8)
+                .offset(x: x, y: -previewHeight - 62)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
     private var sponsorTimeline: some View {
         let duration = Double(engine.durationMs) / 1_000
         let position = timelineTargetMs.map { Double($0) / 1_000 }
@@ -324,6 +385,14 @@ struct SabrPlayerView: View {
                     .offset(x: max(0, min(width - 5, width * CGFloat(fraction) - 2.5)))
             }
             .clipShape(Capsule())
+            .overlay(alignment: .topLeading) {
+                if let frame = selectedStoryboardFrame {
+                    storyboardPreview(frame, width: width, fraction: fraction)
+                }
+            }
+        }
+        .task(id: selectedStoryboardFrame?.url) {
+            await loadStoryboardPage(selectedStoryboardFrame?.url)
         }
         .frame(height: timelineTargetMs != nil ? 12 : 8)
         .allowsHitTesting(false)

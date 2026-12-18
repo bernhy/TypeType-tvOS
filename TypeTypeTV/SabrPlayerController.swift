@@ -249,6 +249,7 @@ final class SabrPlayerController: ObservableObject {
     @Published private(set) var qualityFallbackNotice: String?
     @Published private(set) var playerNotices = TVPlayerNoticeStack()
     @Published private(set) var availableSubtitles: [SabrBootstrap.Subtitle] = []
+    @Published private(set) var seekStoryboards: [TVSeekStoryboard] = []
     @Published private(set) var selectedSubtitleURL: String?
     @Published private(set) var subtitleCues: [SabrCaptionCue] = []
     @Published private(set) var subtitleError: String?
@@ -479,6 +480,7 @@ final class SabrPlayerController: ObservableObject {
         subtitleInventoryTask?.cancel()
         subtitleInventoryTask = nil
         availableSubtitles = []
+        seekStoryboards = []
         sponsorLookupTask?.cancel()
         sponsorLookupTask = nil
         subtitleCues = []
@@ -1466,9 +1468,9 @@ final class SabrPlayerController: ObservableObject {
             availableAudios = HardwareCodec.audioCandidates(from: bootstrap)
             applySubtitleInventory(bootstrap.subtitles ?? [], videoID: id,
                                    origin: api.origin, settings: settings)
-            if availableSubtitles.isEmpty {
-                // Full Go stream metadata includes watch-page captions, unlike
-                // the token-only bootstrap. Never delay first picture for it.
+            if !isLivePlayback {
+                // Reuse the background Go metadata request for captions AND
+                // storyboards. No preview request on the SABR startup path.
                 subtitleInventoryTask = Task { [weak self] in
                     do {
                         let stream = try await scoped.stream(for: video)
@@ -1476,8 +1478,11 @@ final class SabrPlayerController: ObservableObject {
                               let self, self.currentVideo?.url == video.url,
                               self.currentAPI?.accountIdentityScope == scoped.accountIdentityScope
                         else { return }
-                        self.applySubtitleInventory(stream.subtitles ?? [],
-                            videoID: id, origin: api.origin, settings: settings)
+                        self.seekStoryboards = stream.previewFrames ?? []
+                        if self.availableSubtitles.isEmpty {
+                            self.applySubtitleInventory(stream.subtitles ?? [],
+                                videoID: id, origin: api.origin, settings: settings)
+                        }
                     } catch {
                         guard !Task.isCancelled, self?.playbackEpoch == epoch else { return }
                         NSLog("TypeType SABR CAPTIONS inventory-failed kind=%@",
