@@ -24,18 +24,21 @@ final class TVFavoriteMembership: ObservableObject {
     /// reaction atomically, even when cards use different YouTube aliases.
     func setReaction(video: VideoItem, dislike: Bool, enabled: Bool, api: TypeTypeAPI) async throws {
         let requestScope = api.metadataCacheScope
+        let expected = generation
+        let scoped = api.boundToCurrentAccount()
         let key = Self.videoKey(video.url)
         guard !api.isGuestSession, hasSnapshot(api: api) else { throw TypeTypeError.unexpectedResponse }
         guard changing.insert(key).inserted else { throw CancellationError() }
-        defer { if scope == requestScope { changing.remove(key) } }
+        defer { if generation == expected { changing.remove(key) } }
         let storedURL = (dislike ? (dislikedURLs[key] ?? favoriteURLs[key]) :
                             (favoriteURLs[key] ?? dislikedURLs[key])) ?? video.url
         if dislike {
-            try await api.setDislike(videoURL: storedURL, enabled: enabled)
+            try await scoped.setDislike(videoURL: storedURL, enabled: enabled)
         } else {
-            try await api.setFavorite(videoURL: storedURL, enabled: enabled)
+            try await scoped.setFavorite(videoURL: storedURL, enabled: enabled)
         }
-        guard scope == requestScope, api.metadataCacheScope == requestScope else {
+        guard generation == expected, scope == requestScope,
+              api.metadataCacheScope == requestScope else {
             throw CancellationError()
         }
         if dislike {
@@ -95,9 +98,10 @@ final class TVFavoriteMembership: ObservableObject {
         let expected = generation
         let needsFavorites = !favoritesLoaded
         let needsDislikes = !dislikesLoaded
+        let scoped = api.boundToCurrentAccount()
         let task = Task { @MainActor in
-            async let likes = Self.loadFavorites(api: api, needed: needsFavorites)
-            async let dislikes = Self.loadDislikes(api: api, needed: needsDislikes)
+            async let likes = Self.loadFavorites(api: scoped, needed: needsFavorites)
+            async let dislikes = Self.loadDislikes(api: scoped, needed: needsDislikes)
             let (items, negative) = await (likes, dislikes)
             guard !Task.isCancelled, scope == key, generation == expected,
                   api.metadataCacheScope == key else { return }

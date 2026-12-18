@@ -87,20 +87,22 @@ final class TVPlaybackPresenceReporter {
 
     func start(owner: UUID, api: TypeTypeAPI, video: VideoItem,
                positionMs: Int64, paused: Bool) {
-        guard let duration = video.duration, duration > 0 else { return }
-        if currentOwner == owner && currentVideoURL == video.url {
+        let scoped = api.boundToCurrentAccount()
+        guard scoped.isCurrentAccount, let duration = video.duration, duration > 0 else { return }
+        if currentOwner == owner && currentVideoURL == video.url,
+           currentAPI?.accountIdentityScope == scoped.accountIdentityScope {
             progress(owner: owner, video: video, positionMs: positionMs,
                      paused: paused)
             return
         }
         currentOwner = owner
         currentVideoURL = video.url
-        currentAPI = api
+        currentAPI = scoped
         let payload = TVPlaybackPresenceVideo(
             identity: identity, video: video, positionMs: positionMs,
             paused: paused
         )
-        enqueue { try await api.sessionPlaybackStart(payload) }
+        enqueue { try await scoped.sessionPlaybackStart(payload) }
     }
 
     func progress(owner: UUID, video: VideoItem, positionMs: Int64,

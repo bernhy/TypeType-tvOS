@@ -418,7 +418,7 @@ final class SabrPlayerController: ObservableObject {
             (positionMs == nil ? "start-or-resume" :
              positionMs == 0 ? "restart-at-zero" : "seek-new-session")
         #endif
-        currentAPI = api
+        currentAPI = api.boundToCurrentAccount()
         currentVideo = video
         historyEnabled = false
         prefersPause = false
@@ -651,7 +651,7 @@ final class SabrPlayerController: ObservableObject {
         resetBufferClock()
         isPlaying = false
         state = TVL10n.value("player.connecting")
-        currentAPI = api
+        currentAPI = api.boundToCurrentAccount()
         currentVideo = video
         playbackService = reusing.service
         sessionId = reusing.sessionId
@@ -927,8 +927,12 @@ final class SabrPlayerController: ObservableObject {
 
     func recordProgress(started: Bool = false, force: Bool = false) {
         guard isInitialized,
-              let api = currentAPI, let video = currentVideo else { return }
-        let position = max(0, Int64(playbackSeconds() * 1_000))
+              let api = currentAPI, api.isCurrentAccount,
+              let video = currentVideo else { return }
+        let seconds = playbackSeconds()
+        guard seconds.isFinite, seconds >= 0,
+              seconds < Double(Int64.max) / 1_000 else { return }
+        let position = Int64(seconds * 1_000)
         TVPlaybackPresenceReporter.shared.progress(
             owner: presenceOwner, video: video, positionMs: position,
             paused: !isPlaying

@@ -21,6 +21,7 @@ final class TVPlaylistMembership: ObservableObject {
     private var loaded = false
     private var scope: String?
     private var loadTask: Task<Void, Never>?
+    private var generation = 0
 
     static func videoKey(_ url: String) -> String {
         if let id = VideoAddress.youtubeID(url) { return "yt:" + id }
@@ -45,6 +46,7 @@ final class TVPlaylistMembership: ObservableObject {
     func ensureLoaded(api: TypeTypeAPI) async {
         let account = api.metadataCacheScope
         if scope != account {
+            generation &+= 1
             loadTask?.cancel()
             loadTask = nil
             scope = account
@@ -63,14 +65,21 @@ final class TVPlaylistMembership: ObservableObject {
             return
         }
         loading = true
+        let expected = generation
+        let scoped = api.boundToCurrentAccount()
         let task = Task { @MainActor in
+            defer {
+                if self.scope == account, self.generation == expected {
+                    self.loading = false
+                }
+            }
             do {
-                let summaries = try await api.playlists()
+                let summaries = try await scoped.playlists()
                 var result: [String: Set<String>] = [:]
                 var storedURLs: [String: [String: String]] = [:]
                 for playlist in summaries where playlist.count > 0 {
                     try Task.checkCancellation()
-                    let detail = try await api.playlist(playlist.id)
+                    let detail = try await scoped.playlist(playlist.id)
                     for video in detail.items {
                         let key = Self.videoKey(video.url)
                         result[key, default: []].insert(playlist.id)
@@ -78,7 +87,8 @@ final class TVPlaylistMembership: ObservableObject {
                     }
                 }
                 try Task.checkCancellation()
-                guard self.scope == account else { return }
+                guard self.scope == account, self.generation == expected,
+                      scoped.isCurrentAccount, api.metadataCacheScope == account else { return }
                 self.playlists = summaries
                 self.playlistIDsByVideo = result
                 self.storedURLByVideoAndPlaylist = storedURLs
@@ -88,24 +98,24 @@ final class TVPlaylistMembership: ObservableObject {
             } catch is CancellationError {
                 return
             } catch {
-                guard self.scope == account else { return }
+                guard !Task.isCancelled, self.scope == account,
+                      self.generation == expected, scoped.isCurrentAccount else { return }
                 self.error = error.localizedDescription
                 self.loaded = false
-            }
-            if self.scope == account {
-                self.loading = false
             }
         }
         loadTask = task
         await task.value
-        if scope == account { loadTask = nil }
+        if scope == account, generation == expected { loadTask = nil }
     }
 
     func retry(api: TypeTypeAPI) async {
+        if scope == api.metadataCacheScope, let loadTask {
+            await loadTask.value
+            return
+        }
         loaded = false
         error = nil
-        loadTask?.cancel()
-        loadTask = nil
         await ensureLoaded(api: api)
     }
 
@@ -137,6 +147,7 @@ final class TVPlaylistMembership: ObservableObject {
 
     func invalidate(api: TypeTypeAPI) {
         guard scope == api.metadataCacheScope else { return }
+        generation &+= 1
         TVVideoCardStatusCenter.changedAll(scope: api.metadataCacheScope)
         loaded = false
         error = nil

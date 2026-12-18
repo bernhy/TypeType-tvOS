@@ -74,21 +74,26 @@ actor TVPlaybackProgressWriter {
     private var lastRequestedMs: Int64?
     private var policyAllowsHistory = false
 
-    func enable(_ enabled: Bool) { policyAllowsHistory = enabled }
+    func enable(_ enabled: Bool) {
+        policyAllowsHistory = enabled
+        lastRequestedMs = nil
+    }
 
     func checkpoint(api: TypeTypeAPI, video: VideoItem, positionMs: Int64,
                     started: Bool = false, force: Bool = false) {
         guard policyAllowsHistory, !TVLiveStreamDisplayPolicy.isOngoing(video), positionMs >= 0 else { return }
-        if !force, let last = lastRequestedMs,
+        if !force, !started, let last = lastRequestedMs,
            abs(last - positionMs) < 5_000 { return }
         lastRequestedMs = positionMs
+        let scoped = api.boundToCurrentAccount()
         let predecessor = lastWrite
         lastWrite = Task {
             await predecessor?.value
+            guard scoped.isCurrentAccount else { return }
             if started {
-                try? await api.addHistory(video: video, milliseconds: positionMs)
+                try? await scoped.addHistory(video: video, milliseconds: positionMs)
             }
-            try? await api.savePosition(videoURL: video.url, milliseconds: positionMs)
+            try? await scoped.savePosition(videoURL: video.url, milliseconds: positionMs)
         }
     }
 

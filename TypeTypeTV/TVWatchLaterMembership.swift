@@ -18,8 +18,10 @@ enum TVWatchLaterMenuStatus: Equatable {
 final class TVWatchLaterMembership: ObservableObject {
     static let shared = TVWatchLaterMembership()
     @Published private(set) var urls = Set<String>()
-    // Badges must not linearly scan a large saved-video collection per card.
-    private var indexedVideoKeys = Set<String>()
+    // Index exact stored aliases once; badges and individual mutations
+    // must not scan the entire library.
+    private var storedURLsByKey: [String: Set<String>] = [:]
+    private var changing = Set<String>()
     private var scope = ""
     @Published private(set) var loaded = false
     private var fetch: Task<Void, Never>?
@@ -39,16 +41,14 @@ final class TVWatchLaterMembership: ObservableObject {
     }
 
     func contains(_ videoURL: String) -> Bool {
-        indexedVideoKeys.contains(TVPlaylistMembership.videoKey(videoURL))
+        storedURLsByKey[TVPlaylistMembership.videoKey(videoURL)]?.isEmpty == false
     }
 
     func menuStatus(for videoURL: String, api: TypeTypeAPI) -> TVWatchLaterMenuStatus {
         // No request for this scope can resolve the status; allow a retry
         // rather than displaying a permanent loading placeholder after login.
         guard scopeKey(for: api) == scope else { return .failed }
-        if let pending = pendingMutations.values.first(where: {
-            TVVideoIdentity.equivalent($0.url, videoURL)
-        }) {
+        if let pending = pendingMutations[TVPlaylistMembership.videoKey(videoURL)] {
             return pending.present ? .saved : .notSaved
         }
         return .resolved(loaded: loaded, failed: lastFailure != nil,
@@ -62,22 +62,32 @@ final class TVWatchLaterMembership: ObservableObject {
                   knownStored: Bool = false) async throws {
         let key = scopeKey(for: api)
         if key != scope { resetScope(key) }
+        let expected = generation
+        let identity = TVPlaylistMembership.videoKey(video.url)
+        let scoped = api.boundToCurrentAccount()
+        guard changing.insert(identity).inserted else { throw CancellationError() }
+        defer {
+            if generation == expected { changing.remove(identity) }
+        }
         // The Watch Later library row itself proves its exact stored URL.
         if knownStored && !enabled {
-            try await api.setWatchLater(video: video, enabled: false, storedURL: video.url)
-            guard scope == key, scopeKey(for: api) == key else { throw CancellationError() }
+            try await scoped.setWatchLater(video: video, enabled: false, storedURL: video.url)
+            guard generation == expected, scope == key,
+                  scopeKey(for: api) == key else { throw CancellationError() }
             mark(video.url, present: false, api: api)
             return
         }
         await ensureLoaded(api: api)
-        guard scope == key, scopeKey(for: api) == key, loaded else {
-            throw TypeTypeError.unexpectedResponse
-        }
-        let match = urls.first { TVVideoIdentity.equivalent($0, video.url) }
+        guard generation == expected, scope == key, scopeKey(for: api) == key,
+              scoped.isCurrentAccount else { throw CancellationError() }
+        guard loaded else { throw TypeTypeError.unexpectedResponse }
+        let aliases = storedURLsByKey[identity]
+        let match = aliases?.contains(video.url) == true ? video.url : aliases?.min()
         if enabled && match != nil { return }
         guard enabled || match != nil else { return }
-        try await api.setWatchLater(video: video, enabled: enabled, storedURL: match)
-        guard scope == key, scopeKey(for: api) == key else { throw CancellationError() }
+        try await scoped.setWatchLater(video: video, enabled: enabled, storedURL: match)
+        guard generation == expected, scope == key,
+              scopeKey(for: api) == key else { throw CancellationError() }
         mark(match ?? video.url, present: enabled, api: api)
     }
 
@@ -97,26 +107,27 @@ final class TVWatchLaterMembership: ObservableObject {
         }
         if lastFailure != nil { lastFailure = nil }
         let expected = generation
+        let scoped = api.boundToCurrentAccount()
         let task = Task { @MainActor in
             do {
                 // The Go server reads membership from its database. Use a
                 // shorter request timeout for this optional startup snapshot,
                 // without changing library browsing or playback timeouts.
-                let rows = try await api.watchLaterMembershipURLs(timeout: 12)
+                let rows = try await scoped.watchLaterMembershipURLs(timeout: 12)
                 guard !Task.isCancelled, key == scope, generation == expected else { return }
                 guard key == scopeKey(for: api) else {
                     lastFailure = Date()
                     return
                 }
-                var snapshot = Set(rows)
-                for mutation in pendingMutations.values {
-                    snapshot = Set(snapshot.filter {
-                        !TVVideoIdentity.equivalent($0, mutation.url)
-                    })
-                    if mutation.present { snapshot.insert(mutation.url) }
+                var index: [String: Set<String>] = [:]
+                for url in rows {
+                    index[TVPlaylistMembership.videoKey(url), default: []].insert(url)
                 }
-                urls = snapshot
-                indexedVideoKeys = Set(snapshot.map { TVPlaylistMembership.videoKey($0) })
+                for (identity, mutation) in pendingMutations {
+                    index[identity] = mutation.present ? Set([mutation.url]) : nil
+                }
+                storedURLsByKey = index
+                urls = Set(index.values.flatMap { $0 })
                 loaded = true
                 TVVideoCardStatusCenter.changedAll(scope: key)
                 lastFailure = nil
@@ -137,13 +148,19 @@ final class TVWatchLaterMembership: ObservableObject {
 
     func mark(_ url: String, present: Bool, api: TypeTypeAPI) {
         guard scopeKey(for: api) == scope else { return }
-        let identity = VideoAddress.youtubeID(url).map { "yt:" + $0 } ?? "url:" + url
+        let identity = TVPlaylistMembership.videoKey(url)
         if !loaded || fetch != nil {
             pendingMutations[identity] = (url: url, present: present)
         }
-        urls = Set(urls.filter { !TVVideoIdentity.equivalent($0, url) })
-        if present { urls.insert(url) }
-        indexedVideoKeys = Set(urls.map { TVPlaylistMembership.videoKey($0) })
+        var updated = urls
+        if let previous = storedURLsByKey.removeValue(forKey: identity) {
+            updated.subtract(previous)
+        }
+        if present {
+            storedURLsByKey[identity] = [url]
+            updated.insert(url)
+        }
+        urls = updated
         TVVideoCardStatusCenter.changed(videoURL: url, scope: scope)
         // Do not claim an incomplete membership snapshot is fully loaded:
         // other saved videos must remain discoverable by the next GET.
@@ -156,7 +173,8 @@ final class TVWatchLaterMembership: ObservableObject {
         fetch = nil
         scope = key
         urls = []
-        indexedVideoKeys = []
+        storedURLsByKey = [:]
+        changing.removeAll()
         loaded = false
         lastFailure = nil
         pendingMutations.removeAll()

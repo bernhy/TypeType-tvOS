@@ -1231,6 +1231,77 @@ final class TVAPIWireTests: XCTestCase {
     }
 
     @MainActor
+    func testBoundAccountRejectsQueuedWritesAfterProfileSwitchButAllowsRenewal() async throws {
+        let host = "bound-account-\(UUID().uuidString.lowercased()).invalid"
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TVAPIWireProtocol.self]
+        let api = try TypeTypeAPI(address: "https://" + host,
+                                  session: URLSession(configuration: config))
+        let store = TypeTypeCredentials.shared
+        defer { store.clear(for: api.origin) }
+        func jwt(_ subject: String, _ signature: String) -> String {
+            let payload = Data("{\"sub\":\"\(subject)\"}".utf8)
+                .base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-")
+                .replacingOccurrences(of: "/", with: "_")
+                .replacingOccurrences(of: "=", with: "")
+            return "e30.\(payload).\(signature)"
+        }
+        let original = jwt("alice", "old")
+        let renewed = jwt("alice", "new")
+        let other = jwt("bob", "new")
+        guard store.save(original, for: api.origin) else {
+            throw XCTSkip("Simulator Keychain unavailable")
+        }
+        let lock = NSLock()
+        var tokens: [String] = []
+        TVAPIWireProtocol.install(host: host) { request in
+            lock.withLock {
+                tokens.append(request.value(forHTTPHeaderField: "Authorization") ?? "")
+            }
+            return (204, Data())
+        }
+        let bound = api.boundToCurrentAccount()
+        XCTAssertTrue(store.save(renewed, for: api.origin))
+        XCTAssertTrue(bound.isCurrentAccount)
+        try await bound.savePosition(videoURL: "https://youtu.be/abc123def45", milliseconds: 1000)
+        XCTAssertTrue(store.save(other, for: api.origin))
+        XCTAssertFalse(bound.isCurrentAccount)
+        XCTAssertFalse(bound.boundToCurrentAccount().isCurrentAccount,
+                       "Rebinding a queued operation must not adopt a new profile")
+        do {
+            try await bound.savePosition(videoURL: "https://youtu.be/abc123def45", milliseconds: 2000)
+            XCTFail("Old progress must not reach the new account")
+        } catch {}
+        XCTAssertEqual(lock.withLock { tokens }, ["Bearer " + renewed])
+    }
+
+    @MainActor
+    func testNewPlaybackStartIsNotDeduplicatedAgainstPreviousVideo() async throws {
+        let host = "progress-new-playback.invalid"
+        let lock = NSLock()
+        var paths: [String] = []
+        TVAPIWireProtocol.install(host: host) { request in
+            lock.withLock { paths.append(request.url?.path ?? "") }
+            return (204, Data())
+        }
+        let api = try fixtureAPI(host: host)
+        let writer = TVPlaybackProgressWriter()
+        let first = VideoItem(id: "first", title: "First", url: "https://youtu.be/abc123def45",
+                              thumbnailUrl: nil, uploaderName: nil, duration: 300, isLive: false)
+        let second = VideoItem(id: "second", title: "Second", url: "https://youtu.be/def456ghi78",
+                               thumbnailUrl: nil, uploaderName: nil, duration: 300, isLive: false)
+        await writer.enable(true)
+        await writer.checkpoint(api: api, video: first, positionMs: 1000, started: true)
+        await writer.flush()
+        await writer.enable(true)
+        await writer.checkpoint(api: api, video: second, positionMs: 1000, started: true)
+        await writer.flush()
+        XCTAssertEqual(lock.withLock { paths },
+                       ["/api/history", "/api/progress", "/api/history", "/api/progress"])
+    }
+
+    @MainActor
     func testPlaybackPresenceStartProgressStopContract() async throws {
         let lock = NSLock()
         var calls: [(method: String, path: String, body: Data?,

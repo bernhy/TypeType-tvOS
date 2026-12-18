@@ -182,7 +182,7 @@ final class TVHLSPlaybackController: ObservableObject {
     func prepare(api: TypeTypeAPI, video: VideoItem, url: URL,
                  streamMetadata: StreamInfo? = nil) async {
         tearDown(save: true)
-        self.api = api
+        self.api = api.boundToCurrentAccount()
         self.video = video
         sponsorSegments = streamMetadata?.sponsorBlockSegments ?? []
         sponsorCurrent = nil
@@ -473,7 +473,8 @@ final class TVHLSPlaybackController: ObservableObject {
 
     func checkpoint(started: Bool = false, force: Bool = false) {
         guard !isStopped, initialSeekFinished,
-              let api, let video, !TVLiveStreamDisplayPolicy.isOngoing(video) else { return }
+              let api, api.isCurrentAccount, let video,
+              !TVLiveStreamDisplayPolicy.isOngoing(video) else { return }
         let seconds = player.currentTime().seconds
         guard seconds.isFinite, seconds >= 0,
               seconds < Double(Int64.max) / 1_000 else { return }

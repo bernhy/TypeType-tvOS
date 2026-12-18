@@ -43,6 +43,7 @@ final class TVContentPreferences: ObservableObject {
     private var scope = ""
     private var loaded = false
     private var fetch: Task<Void, Never>?
+    private var generation = 0
 
     private init() {}
 
@@ -58,9 +59,12 @@ final class TVContentPreferences: ObservableObject {
         }
         if loaded { return }
         if let fetch { await fetch.value; return }
+        let expected = generation
+        let scoped = api.boundToCurrentAccount()
         let task = Task { @MainActor in
-            let result = try? await api.accountSettings()
-            guard !Task.isCancelled, self.scope == key else { return }
+            let result = try? await scoped.accountSettings()
+            guard !Task.isCancelled, self.scope == key, self.generation == expected,
+                  scoped.isCurrentAccount, api.metadataCacheScope == key else { return }
             let oldThreshold = self.watchedThresholdPercent
             let oldDeArrow = TVDeArrowPolicy.signature(self.settings)
             settings = result
@@ -72,11 +76,15 @@ final class TVContentPreferences: ObservableObject {
         }
         fetch = task
         await task.value
-        if scope == key { fetch = nil }
+        if scope == key, generation == expected { fetch = nil }
     }
 
     func apply(_ value: TVServerSettings, api: TypeTypeAPI) {
         guard scope.isEmpty || scope == api.metadataCacheScope else { return }
+        // A successful PUT response is newer than an earlier in-flight GET.
+        generation &+= 1
+        fetch?.cancel()
+        fetch = nil
         let oldThreshold = watchedThresholdPercent
         let oldDeArrow = TVDeArrowPolicy.signature(settings)
         scope = api.metadataCacheScope
@@ -89,6 +97,7 @@ final class TVContentPreferences: ObservableObject {
     }
 
     func invalidate() {
+        generation &+= 1
         let oldThreshold = watchedThresholdPercent
         let oldDeArrow = TVDeArrowPolicy.signature(settings)
         let oldScope = scope

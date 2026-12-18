@@ -293,8 +293,38 @@ struct TypeTypeAPI {
     private let base: URL
     private let session: URLSession
     private let injectedToken: String?
-    private var accountToken: String? {
+    // A deferred operation must not pick up a different profile's token.
+    // Keep renewal available for the original JWT subject.
+    private let accountBinding: String?
+    private var rawAccountToken: String? {
         injectedToken ?? TypeTypeCredentials.shared.token(for: origin)
+    }
+    private var accountToken: String? {
+        let current = rawAccountToken
+        guard let binding = accountBinding else { return current }
+        guard !binding.isEmpty, let current,
+              TVJWTClaims.sameAccount(binding, current) else { return nil }
+        return current
+    }
+
+    var isCurrentAccount: Bool {
+        guard let binding = accountBinding else { return true }
+        if binding.isEmpty { return rawAccountToken?.isEmpty != false }
+        return accountToken != nil
+    }
+
+    /// Capture before queuing work, not after waiting for a predecessor.
+    func boundToCurrentAccount() -> TypeTypeAPI {
+        guard accountBinding == nil else { return self }
+        return TypeTypeAPI(bound: self, accountBinding: accountToken ?? "")
+    }
+
+    private init(bound api: TypeTypeAPI, accountBinding: String) {
+        origin = api.origin
+        base = api.base
+        session = api.session
+        injectedToken = api.injectedToken
+        self.accountBinding = accountBinding
     }
 
     // Read the existing token subject only to suppress guest history locally.
@@ -325,6 +355,7 @@ struct TypeTypeAPI {
         base = origin.appendingPathComponent("api", isDirectory: true)
         session = injectedSession ?? TVNetwork.session(for: origin)
         self.injectedToken = injectedToken
+        accountBinding = nil
     }
 
     func relativeMediaURL(_ value: String?) -> URL? {
@@ -738,13 +769,14 @@ struct TypeTypeAPI {
     /// Progress is a separate account endpoint. Fetching it in batches avoids
     /// 30-60 independent network requests while browsing a thumbnail grid.
     func withProgress(_ videos: [VideoItem]) async -> [VideoItem] {
+        let scoped = boundToCurrentAccount()
         let uniqueURLs = Array(Set(videos.map(\.url).filter { !$0.isEmpty }))
-        guard !uniqueURLs.isEmpty, !isGuestSession else { return videos }
+        guard !uniqueURLs.isEmpty, !scoped.isGuestSession else { return videos }
         var values: [String: Int64] = [:]
         for start in stride(from: 0, to: uniqueURLs.count, by: 200) {
             let group = Array(uniqueURLs[start..<min(start + 200, uniqueURLs.count)])
             do {
-                let result: [TVProgressDTO] = try await postJSON(
+                let result: [TVProgressDTO] = try await scoped.postJSON(
                     "progress/batch", payload: TVProgressBatchWrite(videoUrls: group)
                 )
                 for item in result {
@@ -758,6 +790,7 @@ struct TypeTypeAPI {
         }
         // One existing settings snapshot per batch; no per-row GET/observer.
         let threshold = await TVContentPreferences.shared.watchedThresholdPercent
+        guard scoped.isCurrentAccount, !Task.isCancelled else { return videos }
         return videos.map { row in
             values[row.url].map {
                 row.withProgress($0, thresholdPercent: threshold)
@@ -1067,7 +1100,9 @@ struct TypeTypeAPI {
     /// Concurrent calls share the same refresh task; injected test tokens are
     /// never persisted to the real Apple TV Keychain.
     private func authenticatedData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        guard isCurrentAccount else { throw CancellationError() }
         let first = try await session.data(for: request)
+        guard isCurrentAccount else { throw CancellationError() }
         guard injectedToken == nil,
               let http = first.1 as? HTTPURLResponse, http.statusCode == 401,
               let header = request.value(forHTTPHeaderField: "Authorization"),
@@ -1079,7 +1114,10 @@ struct TypeTypeAPI {
               ), updated != stale else { return first }
         var retry = request
         retry.setValue("Bearer \(updated)", forHTTPHeaderField: "Authorization")
-        return try await session.data(for: retry)
+        guard isCurrentAccount else { throw CancellationError() }
+        let result = try await session.data(for: retry)
+        guard isCurrentAccount else { throw CancellationError() }
+        return result
     }
 
     private func authorizedRequest(_ url: URL, method: String) -> URLRequest {
