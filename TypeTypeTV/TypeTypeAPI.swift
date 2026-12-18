@@ -1135,6 +1135,11 @@ struct TypeTypeAPI {
     /// This endpoint is authenticated and syncs the same grayscale status to
     /// other TypeType clients. A guest without a token must not report success.
     func setWatched(_ watched: Bool, video: VideoItem) async throws {
+        #if DEBUG
+        // The isolated simulator fixture has no server or account. The
+        // detail still records real local progress and mutates the shelf.
+        if origin.host == "preview.invalid" { return }
+        #endif
         guard !isGuestSession else {
             throw TypeTypeError.http(401, "progress")
         }

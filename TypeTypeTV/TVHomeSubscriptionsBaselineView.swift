@@ -1,5 +1,6 @@
 import SwiftUI
 import Darwin
+import UIKit
 
 /// Native subscriptions-style Home with an optional horizontal resume shelf.
 /// Recommendations use TVSharedVideoGrid. The horizontal resume rail keeps
@@ -22,6 +23,47 @@ private struct TVHomeResumeRoute: Identifiable, Hashable {
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// Observe the real UIKit navigation lifecycle, not SwiftUI's earlier
+/// binding/onDisappear update. The original focusable tile must survive
+/// until the transition no longer owns the focus engine.
+private struct TVHomeResumeAppearanceObserver: UIViewControllerRepresentable {
+    var onAppear: () -> Void = {}
+    var onDisappear: () -> Void = {}
+
+    final class Observer: UIViewController {
+        var appeared: () -> Void = {}
+        var disappeared: () -> Void = {}
+
+        override func loadView() {
+            view = UIView()
+            view.backgroundColor = .clear
+            view.isUserInteractionEnabled = false
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            appeared()
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            disappeared()
+        }
+    }
+
+    func makeUIViewController(context: Context) -> Observer {
+        let controller = Observer()
+        controller.appeared = onAppear
+        controller.disappeared = onDisappear
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Observer, context: Context) {
+        controller.appeared = onAppear
+        controller.disappeared = onDisappear
+    }
 }
 
 private struct TVHomeResumeGridEntry: Identifiable {
@@ -306,6 +348,11 @@ struct TVHomeSubscriptionsBaselineView: View {
     @State private var focusTransfer: TVHomeFocusTransfer?
     @State private var resumeDetailID: String?
     @State private var resumeRoute: TVHomeResumeRoute?
+    // Freeze only the visible detail-origin shelf. Progress and Top Shelf
+    // are still updated immediately. Direct playback keeps its live order.
+    @State private var resumeDetailShelfSnapshot: [VideoItem]?
+    @State private var pendingDetailReturn: TVHomeResumeRoute?
+    @State private var completedDetailTransition: UUID?
     @Namespace private var homeFocusScope
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focusedRefresh: Bool
@@ -326,13 +373,13 @@ struct TVHomeSubscriptionsBaselineView: View {
         contentPreferences.displayed(videos)
     }
     private var visibleRecent: [VideoItem] {
-        filteredRecent()
+        resumeDetailShelfSnapshot ?? filteredRecent()
     }
     // Recompute on Top Shelf membership or metadata changes.
     // The playback checkpoints update the shelf directly, without
     // progress-driven image work during Home focus or scrolling.
     private var topShelfSignature: String {
-        let items = showRecent ? Array(visibleRecent.prefix(5)) : []
+        let items = showRecent ? Array(filteredRecent().prefix(5)) : []
         return api.origin.absoluteString + "|" +
             TVDeArrowPolicy.signature(contentPreferences.settings) + "|" +
             items.map {
@@ -346,7 +393,7 @@ struct TVHomeSubscriptionsBaselineView: View {
         guard previewVideos == nil,
               !showRecent || (historyLoadedOnce && !loadingRecent) else { return }
         TVTopShelfPublisher.shared.publish(
-            showRecent ? Array(visibleRecent.prefix(24)) : [], api: api
+            showRecent ? Array(filteredRecent().prefix(24)) : [], api: api
         )
     }
     private func filteredRecent() -> [VideoItem] {
@@ -693,6 +740,21 @@ struct TVHomeSubscriptionsBaselineView: View {
             .onDisappear { resumeMetadata.stop() }
         }
         } // GeometryReader: original ScrollView height; zoom its content only.
+        .background {
+            TVHomeResumeAppearanceObserver(onAppear: {
+                // A native Home appearance also confirms a completed pop.
+                // This covers navigation containers which do not forward
+                // the outgoing child's disappearance notification.
+                if let pendingDetailReturn {
+                    completeDetailReturn(pendingDetailReturn)
+                } else if let route = resumeRoute, !route.play {
+                    completedDetailTransition = route.id
+                }
+            })
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         // Register on the stable screen outside both lazy collections.
         .navigationDestination(item: $resumeRoute) { route in
             if route.play {
@@ -701,6 +763,25 @@ struct TVHomeSubscriptionsBaselineView: View {
                 VideoDetailView(api: api, video: route.video,
                     onReturnToList: { prepareResumeReturn(route) },
                     onReturnedVideo: { updateResumeAfterDetail($0) })
+                .background {
+                    TVHomeResumeAppearanceObserver(onAppear: {
+                        // Pushing a nested player is not a return to Home.
+                        if resumeRoute?.id == route.id {
+                            completedDetailTransition = nil
+                        }
+                    }, onDisappear: {
+                        guard resumeRoute?.id == route.id ||
+                              pendingDetailReturn?.id == route.id else { return }
+                        completedDetailTransition = route.id
+                        if let pendingDetailReturn,
+                           pendingDetailReturn.id == route.id {
+                            completeDetailReturn(pendingDetailReturn)
+                        }
+                    })
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
             }
         }
     }
@@ -714,11 +795,14 @@ struct TVHomeSubscriptionsBaselineView: View {
         pendingResumeFocus = nil
         resumeDetailID = route.focusID
         detailReturnCardID = route.focusID
+        completedDetailTransition = nil
+        pendingDetailReturn = nil
+        resumeDetailShelfSnapshot = play ? nil : visibleRecent
         resumeRoute = route
     }
 
     private func resumeReturnTarget(_ route: TVHomeResumeRoute) -> String? {
-        let remaining = showRecent ? visibleRecent.map { cardID($0, resume: true) } : []
+        let remaining = showRecent ? filteredRecent().map { cardID($0, resume: true) } : []
         if remaining.contains(route.focusID) { return route.focusID }
         return TVHomeReturnFocusPolicy.afterRemoving(route.focusID,
             previous: route.originalOrder, remaining: remaining)
@@ -727,21 +811,53 @@ struct TVHomeSubscriptionsBaselineView: View {
 
     private func prepareResumeReturn(_ route: TVHomeResumeRoute) {
         guard resumeRoute?.id == route.id else { return }
-        // Only a native default preference while the destination is open.
-        // Never set the FocusState or reset the offscreen shelf here.
-        let target = resumeReturnTarget(route)
-        detailReturnCardID = target
-        railReturnCardID = target
+        // The native navigation pop first restores the original button.
+        // A watched video may already be absent from filteredRecent(), but
+        // its shelf snapshot stays mounted through the transition.
+        detailReturnCardID = route.focusID
+        railReturnCardID = route.focusID
     }
 
     private func finishResumeRoute(_ route: TVHomeResumeRoute) {
         // The navigation binding is nil only after its destination is popped,
         // not when the detail temporarily opens a player or another screen.
-        if route.play { updateResumeAfterDetail(route.video) }
-        let target = resumeReturnTarget(route)
+        if route.play {
+            updateResumeAfterDetail(route.video)
+            let target = resumeReturnTarget(route)
+            resumeDetailID = nil
+            pendingResumeFocus = nil
+            requestHomeFocus(target)
+            return
+        }
+        let removed = !filteredRecent().contains(where: { $0.url == route.video.url })
+        if removed {
+            // Do not remove the native origin on the binding's early nil
+            // notification. Wait for UIKit's real completed navigation.
+            pendingDetailReturn = route
+            if completedDetailTransition == route.id {
+                completeDetailReturn(route)
+            }
+        } else {
+            // The original target survives: the existing return works.
+            resumeDetailShelfSnapshot = nil
+            completedDetailTransition = nil
+            resumeDetailID = nil
+            pendingResumeFocus = nil
+            requestHomeFocus(resumeReturnTarget(route))
+        }
+    }
+
+    private func completeDetailReturn(_ route: TVHomeResumeRoute) {
+        guard resumeRoute == nil, pendingDetailReturn?.id == route.id else { return }
+        pendingDetailReturn = nil
+        completedDetailTransition = nil
+        // Native Home is now visible. Remove the origin by the same
+        // successor/restore path as an in-place context-menu removal.
+        resumeDetailShelfSnapshot = nil
         resumeDetailID = nil
-        pendingResumeFocus = nil
-        requestHomeFocus(target)
+        rememberResumeRemoval(route.focusID, previous: route.originalOrder)
+        restorePendingResumeFocus()
+        NSLog("TypeType HOME FOCUS detail removal after native navigation completion")
     }
 
     /// The two Home video sources use different native layouts, but both

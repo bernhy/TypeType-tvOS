@@ -187,6 +187,43 @@ final class TypeTypeTVUITests: XCTestCase {
                       "Down must enter the shelf without forcing the old column")
     }
 
+    func testMarkResumeWatchedThenSelectSuccessorWithoutAnotherMove() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "home", "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        XCTAssertTrue(waitForFocus(app.buttons["home-baseline-video-0"], timeout: 10))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(app.buttons["home-baseline-recent-0"]))
+        XCUIRemote.shared.press(.right)
+        let origin = app.buttons["home-baseline-recent-1"]
+        XCTAssertTrue(waitForFocus(origin))
+        let successor = app.buttons["home-baseline-recent-2"]
+        XCTAssertTrue(successor.exists)
+        let successorLabel = successor.label
+        XCUIRemote.shared.press(.select)
+        let play = app.buttons["video-play"]
+        XCTAssertTrue(waitForFocus(play, timeout: 10))
+        let mark = app.buttons["video-mark-watched"]
+        XCTAssertTrue(mark.exists)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(mark))
+        let before = mark.label
+        XCUIRemote.shared.press(.select)
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            mark.exists && mark.label != before
+        }, object: mark)
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+        XCUIRemote.shared.press(.menu)
+        let replacement = app.buttons["home-baseline-recent-1"]
+        XCTAssertTrue(waitForLabel(replacement, expected: successorLabel, timeout: 10))
+        XCTAssertTrue(waitForFocus(replacement, timeout: 10))
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(play.waitForExistence(timeout: 10),
+                      "The actual successor button must open without another directional event")
+    }
+
     func testBackFromDistantResumeVideoRestoresHorizontalShelfPosition() throws {
         let app = XCUIApplication()
         app.launchArguments = [
