@@ -23,6 +23,26 @@ enum TVPlaylistAdvancePolicy {
     }
 }
 
+/// Selection within the passive HUD is owned by the remote capture,
+/// not a second focus environment. Direction clicks keep their semantics.
+enum TVPlaylistHUDSelection: Equatable {
+    case previous, next
+
+    static func moved(from selection: Self?, swipe: TVRemoteSwipeDirection,
+                      hasPrevious: Bool, hasNext: Bool) -> Self? {
+        switch swipe {
+        case .down: return nil
+        case .up:
+            if let selection { return selection }
+            return hasPrevious ? .previous : (hasNext ? .next : nil)
+        case .left:
+            return hasPrevious ? .previous : (hasNext ? .next : nil)
+        case .right:
+            return hasNext ? .next : (hasPrevious ? .previous : nil)
+        }
+    }
+}
+
 /// The player owns transport UI; the queue owns only the selection and
 /// advancement. No competing focusable overlay above the player.
 struct TVPlaylistPlayerContext {
@@ -87,7 +107,6 @@ struct TVPlaylistPlaybackView: View {
                     handle(event, from: playingIndex)
                 }
                 .id("\(playingIndex)|\(active.url)")
-                .ignoresSafeArea()
 
                 // Only an actual unavailable-item notification can appear
                 // outside the normal playback HUD, never transport buttons.

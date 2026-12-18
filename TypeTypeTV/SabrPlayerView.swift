@@ -18,6 +18,7 @@ struct SabrPlayerView: View {
     @State private var controlsVisible = true
     @State private var revealIndex = 0
     @State private var optionsVisible = false
+    @State private var playlistSelection: TVPlaylistHUDSelection?
     @State private var timelineTargetMs: Int64?
     @State private var storyboardPages: [URL: UIImage] = [:]
     @State private var storyboardPageOrder: [URL] = []
@@ -86,7 +87,10 @@ struct SabrPlayerView: View {
         let next = enabled ? Array(candidates.prefix(8)) : []
         if next != visibleEndScreens {
             visibleEndScreens = next
-            if !next.isEmpty { controlsVisible = false }
+            if !next.isEmpty {
+                playlistSelection = nil
+                controlsVisible = false
+            }
         }
     }
 
@@ -131,13 +135,33 @@ struct SabrPlayerView: View {
         revealIndex &+= 1
     }
 
+    private func selectPlaylistAction(_ direction: TVRemoteSwipeDirection) {
+        guard controlsVisible, !optionsVisible, timelineTargetMs == nil,
+              engine.failure == nil, visibleEndScreens.isEmpty, let playlist else { return }
+        playlistSelection = TVPlaylistHUDSelection.moved(from: playlistSelection,
+            swipe: direction, hasPrevious: playlist.onPrevious != nil,
+            hasNext: playlist.onNext != nil)
+        reveal()
+    }
+
+    private func confirmPlaylistAction() -> Bool {
+        guard controlsVisible, let selection = playlistSelection else { return false }
+        let action = selection == .previous ? playlist?.onPrevious : playlist?.onNext
+        playlistSelection = nil
+        guard let action else { return false }
+        action()
+        return true
+    }
+
     private func skip(_ direction: Int) {
+        playlistSelection = nil
         let duration = max(5, min(20, skipSeconds))
         engine.seek(api: api, video: video, offsetMs: Int64(direction * duration * 1_000))
         reveal()
     }
 
     private func toggleTimeline() {
+        playlistSelection = nil
         guard !engine.isLivePlayback, engine.durationMs > 0 else {
             optionsVisible = true
             return
@@ -234,6 +258,7 @@ struct SabrPlayerView: View {
                 onTogglePlayback: {
                     if timelineTargetMs != nil { confirmTimeline() }
                     else {
+                        playlistSelection = nil
                         TVSabrNowPlayingCenter.shared.localToggle(for: engine)
                         reveal()
                     }
@@ -242,6 +267,8 @@ struct SabrPlayerView: View {
                     // Fallback when the native remote capture retains focus.
                     if timelineTargetMs != nil {
                         confirmTimeline()
+                    } else if confirmPlaylistAction() {
+                        return
                     } else if let segment = currentSponsorSegment(),
                        sponsorNoticeVisible(segment) {
                         skipSponsorNotice()
@@ -251,15 +278,20 @@ struct SabrPlayerView: View {
                     }
                 },
                 onOptions: {
+                    playlistSelection = nil
                     timelineTargetMs = nil
                     controlsVisible = true
                     optionsVisible = true
                 },
                 onTimeline: toggleTimeline,
                 onTimelinePan: panTimeline,
+                onSwipe: selectPlaylistAction,
                 onExit: {
                     if timelineTargetMs != nil {
                         timelineTargetMs = nil
+                        reveal()
+                    } else if playlistSelection != nil {
+                        playlistSelection = nil
                         reveal()
                     } else if let segment = currentSponsorSegment(),
                        sponsorNoticeVisible(segment) {
@@ -400,6 +432,18 @@ struct SabrPlayerView: View {
         .accessibilityHidden(true)
     }
 
+    private func playlistHUDAction(_ action: TVPlaylistHUDSelection) -> some View {
+        let selected = playlistSelection == action
+        return Label(action == .previous ? "playlist.previous" : "playlist.next",
+                     systemImage: action == .previous ? "backward.end.fill" : "forward.end.fill")
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .foregroundStyle(selected ? Color.black : Color.white)
+            .background(selected ? Color.white : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .scaleEffect(selected ? 1.06 : 1)
+    }
+
     private var playbackHUDContent: some View {
         VStack {
             HStack(alignment: .top) {
@@ -434,16 +478,16 @@ struct SabrPlayerView: View {
                         Text(playlist.progressLabel)
                             .font(.callout.weight(.medium))
                         if playlist.onPrevious != nil {
-                            Label("playlist.previous", systemImage: "backward.end.fill")
+                            playlistHUDAction(.previous)
                         }
                         if playlist.onNext != nil {
-                            Label("playlist.next", systemImage: "forward.end.fill")
+                            playlistHUDAction(.next)
                         }
                     }
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.9))
-                    // Passive transport status: native actions live in the
-                    // options sheet, with the full-screen capture removed.
+                    // The single native remote capture owns click and swipe
+                    // input. Highlight only the selected logical HUD action.
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
@@ -483,15 +527,19 @@ struct SabrPlayerView: View {
 
             }
         }
+        // Physical-screen insets, independent of navigation container.
+        // Match the narrow horizontal margins of queue playback and the
+        // safer vertical margins of single-video playback.
         .padding(.horizontal, 80)
-        .padding(.top, 8)
-        .padding(.bottom, 24)
+        .padding(.top, 68)
+        .padding(.bottom, 84)
         .background(
             LinearGradient(
                 colors: [.black.opacity(0.8), .clear, .clear, .black.opacity(0.9)],
                 startPoint: .top, endPoint: .bottom
             )
         )
+        .ignoresSafeArea()
         .transition(.opacity)
     }
 
@@ -666,7 +714,6 @@ struct SabrPlayerView: View {
             if optionsVisible {
                 SabrPlayerOptions(
                     engine: engine,
-                    playlist: playlist,
                     onQuality: { itag in
                         engine.selectQuality(api: api, video: video, itag: itag)
                         optionsVisible = false
@@ -753,7 +800,10 @@ struct SabrPlayerView: View {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if !Task.isCancelled && !optionsVisible && timelineTargetMs == nil &&
                engine.failure == nil && engine.isPlaying {
-                withAnimation(.easeOut(duration: 0.25)) { controlsVisible = false }
+                withAnimation(.easeOut(duration: 0.25)) {
+                    playlistSelection = nil
+                    controlsVisible = false
+                }
             }
         }
     }
@@ -773,6 +823,7 @@ struct SabrPlayerView: View {
             // overlay, so its Retry and Back buttons become the only active
             // controls and receive the Siri Remote focus.
             if failure != nil {
+                playlistSelection = nil
                 optionsVisible = false
                 timelineTargetMs = nil
             }
@@ -803,6 +854,9 @@ struct SabrPlayerView: View {
         .onExitCommand {
             if timelineTargetMs != nil {
                 timelineTargetMs = nil
+                reveal()
+            } else if playlistSelection != nil {
+                playlistSelection = nil
                 reveal()
             } else if let segment = currentSponsorSegment(),
                sponsorNoticeVisible(segment) {

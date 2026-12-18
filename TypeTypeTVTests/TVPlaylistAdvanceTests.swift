@@ -17,6 +17,21 @@ final class TVPlaylistAdvanceTests: XCTestCase {
         XCTAssertNil(TVPlaylistAdvancePolicy.previousIndex(before: 1, count: 0))
     }
 
+    func testHUDSelectionUsesOnlyAvailableQueueActions() {
+        XCTAssertEqual(TVPlaylistHUDSelection.moved(from: nil, swipe: .up,
+            hasPrevious: true, hasNext: true), .previous)
+        XCTAssertEqual(TVPlaylistHUDSelection.moved(from: .previous, swipe: .right,
+            hasPrevious: true, hasNext: true), .next)
+        XCTAssertEqual(TVPlaylistHUDSelection.moved(from: nil, swipe: .left,
+            hasPrevious: false, hasNext: true), .next)
+        XCTAssertEqual(TVPlaylistHUDSelection.moved(from: nil, swipe: .right,
+            hasPrevious: true, hasNext: false), .previous)
+        XCTAssertNil(TVPlaylistHUDSelection.moved(from: .next, swipe: .down,
+            hasPrevious: true, hasNext: true))
+        XCTAssertNil(TVPlaylistHUDSelection.moved(from: nil, swipe: .up,
+            hasPrevious: false, hasNext: false))
+    }
+
     func testInvalidIndicesAndEmptyList() {
         XCTAssertNil(TVPlaylistAdvancePolicy.validIndex(0, count: 0))
         XCTAssertNil(TVPlaylistAdvancePolicy.validIndex(-1, count: 4))
