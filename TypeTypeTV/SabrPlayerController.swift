@@ -201,6 +201,12 @@ private struct SabrSeekReuse {
     let selection: SabrSelection
 }
 
+private struct SabrAudioHandover {
+    let previousSession: String
+    let generation: Int64
+    let videoReuse: SabrVideoReuseSource?
+}
+
 /// Prepared while samples from the old session remain queued. When enough
 /// verified A/V media is cached, a new producer can append windows to the
 /// existing mailbox. Otherwise the original full recovery still uses it.
@@ -317,6 +323,8 @@ final class SabrPlayerController: ObservableObject {
     private var sponsorLookupTask: Task<Void, Never>?
     private var subtitleTask: Task<Void, Never>?
     private var subtitleInventoryTask: Task<Void, Never>?
+    private var audioSwitchTask: Task<Void, Never>?
+    private var pendingAudioSwitch: UUID?
     private var subtitlePreferenceChanged = false
 
     init() {
@@ -448,6 +456,7 @@ final class SabrPlayerController: ObservableObject {
 
     func stop(preservingSessionId: String? = nil) {
         playbackEpoch &+= 1
+        cancelAudioSwitch()
         abandonEarlyRecovery()
         pendingSeekTask?.cancel()
         pendingSeekTask = nil
@@ -583,15 +592,154 @@ final class SabrPlayerController: ObservableObject {
         fixedVideoItag = itag
     }
 
+    private func cancelAudioSwitch() {
+        audioSwitchTask?.cancel()
+        audioSwitchTask = nil
+        pendingAudioSwitch = nil
+    }
+
     func selectAudio(api: TypeTypeAPI, video: VideoItem,
                      itag: Int, trackId: String?) {
-        requestedAudioItag = itag
-        requestedAudioTrackId = trackId
-        let wasPaused = prefersPause
-        let position = max(0, Int64(playbackSeconds() * 1_000))
-        start(api: api, video: video, positionMs: position,
-              initialBootstrap: reusableBootstrap(api: api, video: video))
-        prefersPause = wasPaused
+        cancelAudioSwitch()
+        guard currentAudioItag != itag || currentAudioTrackId != trackId else { return }
+        guard !isLivePlayback, isInitialized,
+              let old = selection, let service = playbackService, let cache = segmentCache,
+              let account = currentAPI, account.isCurrentAccount,
+              account.accountIdentityScope == api.accountIdentityScope,
+              currentVideo?.url == video.url, !sessionId.isEmpty,
+              let id = VideoAddress.youtubeID(video.url),
+              let audio = availableAudios.first(where: {
+                  $0.itag == itag && $0.audioTrackId == trackId
+              }) else {
+            requestedAudioItag = itag
+            requestedAudioTrackId = trackId
+            let wasPaused = prefersPause
+            let position = max(0, Int64(playbackSeconds() * 1_000))
+            start(api: api, video: video, positionMs: position,
+                  initialBootstrap: reusableBootstrap(api: api, video: video))
+            prefersPause = wasPaused
+            return
+        }
+        let epoch = playbackEpoch
+        let requestID = UUID()
+        pendingAudioSwitch = requestID
+        let oldSession = sessionId, oldGeneration = generation
+        let choice = SabrSelection(video: old.video, audio: audio)
+        let buffer = SabrBufferSettings.preferences()
+        let start = SabrSeekPreroll.requestStart(
+            targetMs: max(0, Int64(playbackSeconds() * 1_000)), explicit: true)
+        NSLog("TypeType SABR AUDIO-SWITCH preparing oldItag=%d newItag=%d",
+              old.audio.itag, audio.itag)
+        audioSwitchTask = Task { [weak self] in
+            var staged: SabrSessionReply?
+            var committed = false
+            defer {
+                if !committed, let staged, staged.sessionId != oldSession {
+                    Task.detached(priority: .utility) {
+                        await cache.discardStaging(sessionId: staged.sessionId)
+                        try? await service.release(sessionId: staged.sessionId)
+                    }
+                }
+                if let self, self.pendingAudioSwitch == requestID {
+                    self.pendingAudioSwitch = nil
+                    self.audioSwitchTask = nil
+                }
+            }
+            guard let self else { return }
+            do {
+                // Starting a separate Go session leaves the old one alive.
+                let reply = try await service.start(
+                    videoId: id, selection: choice, positionMs: start)
+                staged = reply
+                guard !reply.sessionId.isEmpty, reply.sessionId != oldSession,
+                      !Task.isCancelled, self.playbackEpoch == epoch,
+                      self.pendingAudioSwitch == requestID, account.isCurrentAccount
+                else { return }
+                await cache.beginStaging(sessionId: reply.sessionId)
+                var coverage = SabrPlaybackCoverage(audioItag: audio.itag,
+                    videoItag: old.video.itag, positionMs: start, stage: "audio-switch")
+                let began = ProcessInfo.processInfo.systemUptime
+                var source: SabrVideoReuseSource?
+                var preparedInit: (audio: String, video: String)?
+                // Leave the current playback untouched while the new
+                // language buffers. Bound preparation and keep old on error.
+                for _ in 0..<8 {
+                    try Task.checkCancellation()
+                    guard self.playbackEpoch == epoch, self.pendingAudioSwitch == requestID,
+                          account.isCurrentAccount, self.sessionId == oldSession,
+                          self.generation == oldGeneration else { return }
+                    guard ProcessInfo.processInfo.systemUptime - began < 30 else {
+                        throw SabrFailure.stalled("audio switch preparation timed out")
+                    }
+                    let requested = try await service.window(
+                        sessionId: reply.sessionId, selection: choice,
+                        generation: reply.generation, positionMs: coverage.safeEndMs,
+                        buffer: buffer, requestedBufferGoalMs: 20_000)
+                    guard let a = requested.audio, let v = requested.video else {
+                        throw SabrFailure.invalidResponse("audio switch window missing tracks")
+                    }
+                    if preparedInit?.audio != a.initUrl || preparedInit?.video != v.initUrl {
+                        _ = try await service.initializationData(audioURL: a.initUrl, videoURL: v.initUrl,
+                            sessionId: reply.sessionId, selection: choice,
+                            generation: reply.generation, cache: cache)
+                        preparedInit = (a.initUrl, v.initUrl)
+                        let candidate = SabrVideoReuseSource(sourceSession: oldSession,
+                            sourceGeneration: oldGeneration, targetSession: reply.sessionId,
+                            targetGeneration: reply.generation, itag: old.video.itag)
+                        source = await cache.verifiedVideoReuse(candidate)
+                    }
+                    let refs = a.segments.map {
+                        SabrMediaReference(url: $0.url, itag: audio.itag,
+                            startMs: $0.startMs, durationMs: $0.durationMs)
+                    } + v.segments.map {
+                        SabrMediaReference(url: $0.url, itag: old.video.itag,
+                            startMs: $0.startMs, durationMs: $0.durationMs)
+                    }
+                    try await cache.preloadFully(refs, service: service, sessionId: reply.sessionId,
+                        generation: reply.generation, stagingVideoReuse: source)
+                    let window = SabrWindow(sessionId: reply.sessionId, generation: reply.generation,
+                        ready: requested.ready, retryAfterMs: requested.retryAfterMs,
+                        status: requested.status, durationMs: requested.durationMs,
+                        endOfStream: requested.endOfStream, startTimeMs: requested.startTimeMs,
+                        audio: a, video: v, terminalError: requested.terminalError,
+                        recoveryAction: requested.recoveryAction, retryVideoItags: requested.retryVideoItags,
+                        live: requested.live)
+                    await cache.recordReplayWindow(window)
+                    for part in SabrSequenceOrder.ordered(a.segments) { try coverage.acceptAudio(part) }
+                    for part in SabrSequenceOrder.ordered(v.segments) { try coverage.acceptVideo(part) }
+                    let target = max(0, Int64(self.playbackSeconds() * 1_000))
+                    guard let replay = await cache.replay(sessionId: reply.sessionId,
+                        generation: reply.generation, audioItag: audio.itag,
+                        videoItag: old.video.itag, targetMs: target),
+                        replay.throughMs >= target + 2_000 else { continue }
+                    guard !Task.isCancelled, self.playbackEpoch == epoch,
+                          self.pendingAudioSwitch == requestID,
+                          account.isCurrentAccount, self.sessionId == oldSession,
+                          self.generation == oldGeneration else { return }
+                    self.audioSwitchTask = nil
+                    self.pendingAudioSwitch = nil
+                    self.requestedAudioItag = itag
+                    self.requestedAudioTrackId = trackId
+                    committed = true
+                    NSLog("TypeType SABR AUDIO-SWITCH ready targetMs=%lld cachedThroughMs=%lld videoReuse=%d",
+                          target, replay.throughMs, source == nil ? 0 : 1)
+                    self.prepareFastSeek(api: api, video: video, targetMs: target,
+                        reusing: SabrSeekReuse(service: service, sessionId: reply.sessionId,
+                            selection: choice),
+                        audioHandover: SabrAudioHandover(previousSession: oldSession,
+                            generation: reply.generation, videoReuse: source))
+                    return
+                }
+                throw SabrFailure.stalled("audio switch preparation did not cover current playhead")
+            } catch {
+                guard !Task.isCancelled, self.playbackEpoch == epoch,
+                      self.pendingAudioSwitch == requestID else { return }
+                NSLog("TypeType SABR AUDIO-SWITCH kept-old-track kind=%@",
+                      SabrRecoverySplicePolicy.errorKind(error))
+                self.postPlayerNotice(TVL10n.value("player.optionsAudio") + ": " +
+                    error.localizedDescription)
+            }
+        }
     }
 
     /// Reuse confirmed VOD formats for a track switch or cold user seek.
@@ -670,7 +818,9 @@ final class SabrPlayerController: ObservableObject {
     /// audio renderer, synchronizer, channel metadata and codec selection.
     /// Reset old samples/generation, but do not re-bootstrap or reselect.
     private func prepareFastSeek(api: TypeTypeAPI, video: VideoItem,
-                                 targetMs: Int64, reusing: SabrSeekReuse) {
+                                 targetMs: Int64, reusing: SabrSeekReuse,
+                                 audioHandover: SabrAudioHandover? = nil) {
+        cancelAudioSwitch()
         playbackEpoch &+= 1
         abandonEarlyRecovery()
         releaseRetiredSabrSessions(using: playbackService)
@@ -716,6 +866,12 @@ final class SabrPlayerController: ObservableObject {
         playbackService = reusing.service
         sessionId = reusing.sessionId
         selection = reusing.selection
+        if let audioHandover {
+            generation = audioHandover.generation
+            currentAudioItag = reusing.selection.audio.itag
+            currentAudioTrackId = reusing.selection.audio.audioTrackId
+            selectionDescription = reusing.selection.description
+        }
         #if DEBUG
         rendererProbeTask?.cancel()
         rendererProbeTask = nil
@@ -723,10 +879,20 @@ final class SabrPlayerController: ObservableObject {
         startupDisplayProbeTask = nil
         startupMetrics = SabrStartupMetrics()
         startupStartedUptime = ProcessInfo.processInfo.systemUptime
-        startupMode = "fast-seek"
+        startupMode = audioHandover == nil ? "fast-seek" : "audio-handover"
         #endif
         let epoch = playbackEpoch
+        let cache = segmentCache
         running = Task { [weak self] in
+            if let audioHandover {
+                await cache?.activateStaging(sessionId: reusing.sessionId,
+                                             reuse: audioHandover.videoReuse)
+                let old = audioHandover.previousSession
+                Task.detached(priority: .utility) {
+                    try? await reusing.service.release(sessionId: old)
+                }
+            }
+            guard !Task.isCancelled, self?.playbackEpoch == epoch else { return }
             await self?.runFastSeek(api: api, video: video, targetMs: targetMs,
                                     buffer: buffer, epoch: epoch,
                                     reusing: reusing)
@@ -1262,7 +1428,9 @@ final class SabrPlayerController: ObservableObject {
                     do {
                         let stream = try await scoped.stream(for: video)
                         guard !Task.isCancelled, scoped.isCurrentAccount,
-                              let self, self.playbackEpoch == epoch else { return }
+                              let self, self.currentVideo?.url == video.url,
+                              self.currentAPI?.accountIdentityScope == scoped.accountIdentityScope
+                        else { return }
                         self.applySubtitleInventory(stream.subtitles ?? [],
                             videoID: id, origin: api.origin, settings: settings)
                     } catch {

@@ -75,6 +75,28 @@ final class SabrCacheCoverageTests: XCTestCase {
         await cache.clear()
     }
 
+    func testAudioSwitchReuseRequiresIdenticalInitializationAndExactVideoRoute() async throws {
+        let cache = SabrFragmentCache(maxMiB: 64)
+        let source = SabrVideoReuseSource(sourceSession: "old", sourceGeneration: 3,
+            targetSession: "new", targetGeneration: 1, itag: 137)
+        _ = try await cache.data(for: source.sourceInit) { Data([1, 2, 3]) }
+        _ = try await cache.data(for: source.targetInit) { Data([1, 2, 4]) }
+        let mismatch = await cache.verifiedVideoReuse(source)
+        XCTAssertNil(mismatch)
+        await cache.discard(source.targetInit)
+        _ = try await cache.data(for: source.targetInit) { Data([1, 2, 3]) }
+        let compatible = await cache.verifiedVideoReuse(source)
+        XCTAssertNotNil(compatible)
+        XCTAssertEqual(source.sourceReference(
+            "/api/sabr/playback/new/137/segment/2?generation=1"),
+            "/api/sabr/playback/old/137/segment/2?generation=3")
+        XCTAssertNil(source.sourceReference(
+            "/api/sabr/playback/new/140/segment/2?generation=1"))
+        XCTAssertNil(source.sourceReference(
+            "/api/sabr/playback/other/137/segment/2?generation=1"))
+        await cache.clear()
+    }
+
     func testMappedDiskCacheHitReturnsIdenticalVerifiedMedia() async throws {
         let cache = SabrFragmentCache(maxMiB: 64)
         let key = "https://example.invalid/media/test"

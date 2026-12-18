@@ -113,6 +113,37 @@ enum SabrRetainedGeneration {
     }
 }
 
+/// Reuse candidates are limited to the unchanged video representation of the
+/// same VOD/account during a confirmed audio switch. The fresh session must
+/// provide identical initialization and exact segment sequence/timing.
+struct SabrVideoReuseSource: Sendable {
+    let sourceSession: String
+    let sourceGeneration: Int64
+    let targetSession: String
+    var targetGeneration: Int64
+    let itag: Int
+
+    var sourceInit: String {
+        "/api/sabr/playback/\(sourceSession)/\(itag)/init?generation=\(sourceGeneration)"
+    }
+    var targetInit: String {
+        "/api/sabr/playback/\(targetSession)/\(itag)/init?generation=\(targetGeneration)"
+    }
+    func sourceReference(_ target: String) -> String? {
+        let prefix = "/api/sabr/playback/\(targetSession)/\(itag)/"
+        guard target.hasPrefix(prefix),
+              SabrRetainedGeneration.reference(target, sessionId: targetSession,
+                  from: targetGeneration, to: targetGeneration) != nil,
+              var components = URLComponents(string: target) else { return nil }
+        components.path = "/api/sabr/playback/\(sourceSession)/\(itag)/" +
+            String(components.path.dropFirst(prefix.count))
+        components.queryItems = [URLQueryItem(name: "generation", value: String(sourceGeneration))]
+        guard let raw = components.string else { return nil }
+        return SabrRetainedGeneration.reference(raw, sessionId: sourceSession,
+            from: sourceGeneration, to: sourceGeneration)
+    }
+}
+
 /// Bounded, session-local disk cache for *compressed* media only.
 /// Compressed-media files are cached, not decoded video renderer frames.
 /// Keys are kept in memory; disk filenames contain UUIDs, not bearer tokens or session IDs.
@@ -133,6 +164,8 @@ actor SabrFragmentCache {
     private var clock: UInt64 = 0
     private var invalidated = false
     private var replayWindows: [SabrWindow] = []
+    private var stagingSessions = Set<String>()
+    private var videoReuse: SabrVideoReuseSource?
     private var evictionPlayheadMs: Int64 = 0
     #if DEBUG
     private var verifiedDiskReads = 0
@@ -155,7 +188,7 @@ actor SabrFragmentCache {
     // server. Both the reported headroom and server ranges reflect evictions.
     func cachedRanges(retainFromMs: Int64) -> [SabrBufferedRange] {
         SabrCachedRangePlanner.ranges(
-            from: entries.values.compactMap { $0.media },
+            from: entries.values.filter { isPlayable($0) }.compactMap { $0.media },
             retainFromMs: retainFromMs
         )
     }
@@ -167,7 +200,7 @@ actor SabrFragmentCache {
         // fragments carry consecutive SABR sequence numbers.
         SabrCachedRangePlanner.cachedThrough(
             SabrCachedRangePlanner.playableRanges(
-                from: entries.values.compactMap { $0.media }, retainFromMs: 0),
+                from: entries.values.filter { isPlayable($0) }.compactMap { $0.media }, retainFromMs: 0),
             audioItag: audioItag, videoItag: videoItag,
             positionMs: positionMs
         )
@@ -179,10 +212,103 @@ actor SabrFragmentCache {
         -> (throughMs: Int64, bytesInUse: Int, forwardBytes: Int) {
         evictionPlayheadMs = max(0, positionMs)
         let aheadBytes = entries.values.reduce(0) { total, entry in
-            total + (isPast(entry) ? 0 : entry.count)
+            total + (isPast(entry) || !isPlayable(entry) ? 0 : entry.count)
         }
         return (cachedThroughMs(audioItag: audioItag, videoItag: videoItag,
                                 positionMs: positionMs), used, aheadBytes)
+    }
+
+    private func belongs(_ key: String, to session: String) -> Bool {
+        key.hasPrefix("/api/sabr/playback/\(session)/")
+    }
+
+    private func isPlayable(_ entry: Entry) -> Bool {
+        guard let media = entry.media else { return false }
+        if stagingSessions.contains(where: { belongs(media.url, to: $0) }) { return false }
+        if let source = videoReuse, belongs(media.url, to: source.sourceSession) {
+            // Unmatched old video must not count as new A/V coverage.
+            return false
+        }
+        return true
+    }
+
+    func beginStaging(sessionId: String) {
+        guard !invalidated else { return }
+        stagingSessions.insert(sessionId)
+    }
+
+    func discardStaging(sessionId: String) {
+        guard stagingSessions.remove(sessionId) != nil else { return }
+        for (key, task) in pending where belongs(key, to: sessionId) { task.cancel() }
+        for key in Array(entries.keys) where belongs(key, to: sessionId) { discard(key) }
+        replayWindows.removeAll { $0.sessionId == sessionId }
+    }
+
+    private func matchingInitialization(_ source: SabrVideoReuseSource) -> Bool {
+        guard let old = entries[source.sourceInit], let new = entries[source.targetInit] else { return false }
+        return old.count == new.count && old.sha256 == new.sha256
+    }
+
+    func verifiedVideoReuse(_ source: SabrVideoReuseSource) -> SabrVideoReuseSource? {
+        guard !invalidated, source.sourceSession != source.targetSession,
+              matchingInitialization(source) else { return nil }
+        return source
+    }
+
+    private func matchingVideoEntry(_ item: SabrMediaReference,
+                                    source: SabrVideoReuseSource) -> (String, Entry)? {
+        guard item.itag == source.itag, item.durationMs > 1,
+              matchingInitialization(source),
+              let key = source.sourceReference(item.url),
+              let old = entries[key], let media = old.media,
+              media.itag == item.itag, media.startMs == item.startMs,
+              media.durationMs == item.durationMs else { return nil }
+        return (key, old)
+    }
+
+    /// During preparation the old decoder may still need the same file.
+    /// Copy only verified startup bytes, within the same disk budget.
+    private func stagedVideoData(_ item: SabrMediaReference,
+                                 source: SabrVideoReuseSource) -> Data? {
+        guard let (_, entry) = matchingVideoEntry(item, source: source),
+              let bytes = try? Data(contentsOf: entry.file, options: .mappedIfSafe),
+              SabrCachedPayloadIntegrity.matches(bytes, count: entry.count,
+                                                 sha256: entry.sha256) else { return nil }
+        return bytes
+    }
+
+    /// After handover move matching files instead of downloading or
+    /// duplicating them. Normal cache integrity checks still run on read.
+    private func promoteVideo(_ item: SabrMediaReference) {
+        guard entries[item.url] == nil, let source = videoReuse,
+              let (oldKey, old) = matchingVideoEntry(item, source: source) else { return }
+        var promoted = old
+        promoted.media = item
+        entries.removeValue(forKey: oldKey)
+        entries[item.url] = promoted
+        #if DEBUG
+        NSLog("TypeType SABR AUDIO-SWITCH reused-video seq=%d",
+              SabrSequenceOrder.sequence(item.url) ?? -1)
+        #endif
+    }
+
+    /// The new track is completely staged. Old audio (possibly with the
+    /// same itag as the new language) is not interchangeable.
+    func activateStaging(sessionId: String, reuse: SabrVideoReuseSource?) {
+        guard !invalidated, stagingSessions.remove(sessionId) != nil else { return }
+        videoReuse = reuse.flatMap { matchingInitialization($0) ? $0 : nil }
+        let source = videoReuse
+        func keep(_ key: String) -> Bool {
+            if belongs(key, to: sessionId) { return true }
+            guard let source else { return false }
+            let prefix = "/api/sabr/playback/\(source.sourceSession)/\(source.itag)/"
+            return key.hasPrefix(prefix) && SabrRetainedGeneration.reference(
+                key, sessionId: source.sourceSession, from: source.sourceGeneration,
+                to: source.sourceGeneration) != nil
+        }
+        for (key, task) in pending where !keep(key) { task.cancel() }
+        for key in Array(entries.keys) where !keep(key) { discard(key) }
+        replayWindows.removeAll { $0.sessionId != sessionId || !hasReplayBytes($0) }
     }
 
     private func isPast(_ entry: Entry) -> Bool {
@@ -234,6 +360,11 @@ actor SabrFragmentCache {
             }
             entries.removeValue(forKey: key)
             entries[replacement] = entry
+        }
+        if var source = videoReuse, source.targetSession == sessionId,
+           source.targetGeneration == old {
+            source.targetGeneration = new
+            videoReuse = source
         }
         replayWindows = replayWindows.compactMap { window in
             guard window.sessionId == sessionId, window.generation == old else { return window }
@@ -395,6 +526,7 @@ actor SabrFragmentCache {
     func preloadFully(
         _ references: [SabrMediaReference], service: SabrService,
         sessionId: String, generation: Int64,
+        stagingVideoReuse: SabrVideoReuseSource? = nil,
         onBatch: (@MainActor ([SabrMediaReference]) async throws -> Void)? = nil
     ) async throws {
         // Preserve each track's real segment sequence even when the SABR
@@ -405,12 +537,19 @@ actor SabrFragmentCache {
             try await withThrowingTaskGroup(of: Void.self) { group in
                 for item in batch {
                     group.addTask {
-                        _ = try await self.data(for: item.url) {
-                            try await service.fragmentData(
-                                item.url, sessionId: sessionId,
-                                itag: item.itag, generation: generation
-                            )
+                        if let source = stagingVideoReuse,
+                           let bytes = await self.stagedVideoData(item, source: source) {
+                            _ = try await self.data(for: item.url) { bytes }
+                        } else {
+                            await self.promoteVideo(item)
+                            _ = try await self.data(for: item.url) {
+                                try await service.fragmentData(
+                                    item.url, sessionId: sessionId,
+                                    itag: item.itag, generation: generation
+                                )
+                            }
                         }
+                        try Task.checkCancellation()
                         await self.recordCachedMedia(item)
                     }
                 }
@@ -427,6 +566,8 @@ actor SabrFragmentCache {
         pending.removeAll()
         entries.removeAll()
         replayWindows.removeAll()
+        stagingSessions.removeAll()
+        videoReuse = nil
         used = 0
         try? FileManager.default.removeItem(at: directory)
     }
