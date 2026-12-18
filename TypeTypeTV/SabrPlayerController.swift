@@ -1921,7 +1921,8 @@ final class SabrPlayerController: ObservableObject {
                     sessionId: current.reply.sessionId,
                     generation: current.reply.generation,
                     choice: choice, start: current.startPositionMs,
-                    buffer: buffer, cache: cache, mailbox: mailbox
+                    buffer: buffer, cache: cache, mailbox: mailbox,
+                    continuingPlayback: true
                 )
                 await mailbox.finish()
                 return
@@ -2648,7 +2649,8 @@ final class SabrPlayerController: ObservableObject {
                                  start: Int64, startupPresentationMs: Int64? = nil,
                                  buffer: SabrBufferSettings, cache: SabrFragmentCache,
                                  mailbox: SabrWindowMailbox,
-                                 replay: SabrCachedReplay? = nil) async throws {
+                                 replay: SabrCachedReplay? = nil,
+                                 continuingPlayback: Bool = false) async throws {
         var coverage = SabrPlaybackCoverage(audioItag: choice.audio.itag,
                                             videoItag: choice.video.itag,
                                             positionMs: start,
@@ -2742,7 +2744,13 @@ final class SabrPlayerController: ObservableObject {
         #endif
         while !Task.isCancelled {
             let seconds = playbackSeconds()
-            let playhead = seconds.isFinite ? max(start, Int64(max(0, seconds) * 1_000)) : start
+            // A splice starts at the OLD cache's forward boundary, not at
+            // the presentation clock. Budget both sessions against the same
+            // real playhead, including eviction and the published A/V range.
+            let playhead = SabrLookaheadPolicy.budgetPlayhead(
+                playbackSeconds: seconds, transportStartMs: start,
+                continuingPlayback: continuingPlayback
+            )
             let snapshot = await cache.prefetchSnapshot(
                 audioItag: choice.audio.itag, videoItag: choice.video.itag,
                 positionMs: playhead
@@ -2784,7 +2792,12 @@ final class SabrPlayerController: ObservableObject {
             // Go returns whole fragments only up to the requested goal.
             // Keep the first VOD window small so initial audio demux cannot
             // hold up the first video frame. Subsequent windows fill normally.
-            let windowGoal = first ? firstGoal : normalWindowGoal
+            let nominalGoal = first ? firstGoal : normalWindowGoal
+            let windowGoal = continuingPlayback
+                ? SabrLookaheadPolicy.spliceWindowMilliseconds(
+                    nominalGoalMs: nominalGoal, playheadMs: playhead,
+                    requestPositionMs: requestPosition, targetMs: target
+                ) : nominalGoal
             let original = try await service.window(
                 sessionId: sessionId, selection: choice, generation: generation,
                 positionMs: requestPosition,

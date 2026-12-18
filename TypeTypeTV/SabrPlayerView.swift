@@ -213,7 +213,7 @@ struct SabrPlayerView: View {
                     .frame(maxWidth: 1300)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
                            alignment: .bottom)
-                    .padding(.bottom, controlsVisible ? 130 : 85)
+                    .padding(.bottom, controlsVisible ? 150 : 16)
             }
         }
         .allowsHitTesting(false)
@@ -395,8 +395,8 @@ struct SabrPlayerView: View {
             }
         }
         .padding(.horizontal, 80)
-        .padding(.top, 70)
-        .padding(.bottom, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
         .background(
             LinearGradient(
                 colors: [.black.opacity(0.8), .clear, .clear, .black.opacity(0.9)],

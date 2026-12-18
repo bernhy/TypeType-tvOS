@@ -2,6 +2,24 @@ import XCTest
 @testable import TypeTypeTV
 
 final class SabrWireContractTests: XCTestCase {
+    func testSpliceLookaheadUsesActualClockNotFutureSessionAnchor() {
+        let playhead = SabrLookaheadPolicy.budgetPlayhead(
+            playbackSeconds: 100, transportStartMs: 698_000, continuingPlayback: true)
+        XCTAssertEqual(playhead, 100_000)
+        XCTAssertFalse(SabrLookaheadPolicy.shouldRequestMore(
+            cachedThroughMs: 700_000, playheadMs: playhead, targetMs: 600_000))
+        XCTAssertTrue(SabrLookaheadPolicy.shouldRequestMore(
+            cachedThroughMs: 699_000, playheadMs: playhead, targetMs: 600_000))
+        XCTAssertEqual(SabrLookaheadPolicy.spliceWindowMilliseconds(
+            nominalGoalMs: 20_000, playheadMs: playhead,
+            requestPositionMs: 698_000, targetMs: 600_000), 2_000)
+        XCTAssertEqual(SabrLookaheadPolicy.spliceWindowMilliseconds(
+            nominalGoalMs: 20_000, playheadMs: playhead,
+            requestPositionMs: 704_000, targetMs: 600_000), 1_000)
+        XCTAssertEqual(SabrLookaheadPolicy.budgetPlayhead(
+            playbackSeconds: 100, transportStartMs: 698_000, continuingPlayback: false), 698_000)
+    }
+
     func testYouTubeURLParsingAndHostSafety() {
         XCTAssertEqual(VideoAddress.youtubeID("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
                        "dQw4w9WgXcQ")

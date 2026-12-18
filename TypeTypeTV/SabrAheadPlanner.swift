@@ -78,6 +78,29 @@ enum SabrLookaheadPolicy {
         return min(max(1_000, normalGoalMs), 4_000 + preroll)
     }
 
+    /// A producer-only session replacement may begin minutes ahead of
+    /// the renderer. Its discovery cursor must never become the disk budget
+    /// clock; doing so adds a second full lookahead and evicts useful media.
+    static func budgetPlayhead(playbackSeconds: Double, transportStartMs: Int64,
+                               continuingPlayback: Bool) -> Int64 {
+        guard playbackSeconds.isFinite, playbackSeconds >= 0,
+              playbackSeconds < Double(Int64.max) / 1_000 else {
+            return max(0, transportStartMs)
+        }
+        let clockMs = Int64(playbackSeconds * 1_000)
+        return continuingPlayback ? clockMs : max(transportStartMs, clockMs)
+    }
+
+    /// Keep mandatory splice metadata delivery possible even when the cache
+    /// is full, but ask for only a minimal whole-fragment window at the
+    /// current horizon instead of another normal twenty-second batch.
+    static func spliceWindowMilliseconds(nominalGoalMs: Int64, playheadMs: Int64,
+                                         requestPositionMs: Int64, targetMs: Int64) -> Int64 {
+        let discoveryAhead = max(0, requestPositionMs - playheadMs)
+        let remaining = max(1_000, targetMs - discoveryAhead)
+        return min(max(1_000, nominalGoalMs), remaining)
+    }
+
     static func shouldRequestMore(cachedThroughMs: Int64, playheadMs: Int64,
                                   targetMs: Int64, forwardBytes: Int = 0,
                                   capacityBytes: Int = 0) -> Bool {
