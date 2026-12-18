@@ -25,20 +25,83 @@ enum TVPlaylistAdvancePolicy {
 
 /// Selection within the passive HUD is owned by the remote capture,
 /// not a second focus environment. Direction clicks keep their semantics.
-enum TVPlaylistHUDSelection: Equatable {
-    case previous, next
+enum TVPlayerHUDSelection: Equatable {
+    case like, dislike, previous, next
 
     static func moved(from selection: Self?, swipe: TVRemoteSwipeDirection,
-                      hasPrevious: Bool, hasNext: Bool) -> Self? {
+                      hasPrevious: Bool, hasNext: Bool, hasReactions: Bool = false) -> Self? {
+        var available: [Self] = hasReactions ? [.like, .dislike] : []
+        if hasPrevious { available.append(.previous) }
+        if hasNext { available.append(.next) }
+        let current = selection.flatMap { available.firstIndex(of: $0) }
         switch swipe {
         case .down: return nil
         case .up:
-            if let selection { return selection }
-            return hasPrevious ? .previous : (hasNext ? .next : nil)
+            if let current { return available[current] }
+            // Preserve the established entry into the playlist controls.
+            return hasPrevious ? .previous : (hasNext ? .next : available.first)
         case .left:
-            return hasPrevious ? .previous : (hasNext ? .next : nil)
+            if let current { return available[max(0, current - 1)] }
+            return hasReactions ? .dislike : available.first
         case .right:
-            return hasNext ? .next : (hasPrevious ? .previous : nil)
+            if let current { return available[min(available.count - 1, current + 1)] }
+            return available.last
+        }
+    }
+}
+
+/// Back must not dismiss the video while the HUD is still fading out.
+/// A second intentional press is consumed until actual animation completion;
+/// an automatically hidden HUD has a short accidental-exit protection.
+struct TVPlayerHUDVisibility: Equatable {
+    enum Phase: Equatable { case visible, fadingOut, hidden }
+    enum BackAction: Equatable { case hide, wait, exit }
+
+    private(set) var phase: Phase = .visible
+    private(set) var revision = 0
+    private var armed = false
+    private var exitPending = false
+    private var hiddenAt: TimeInterval = 0
+    static let exitGrace: TimeInterval = 1
+
+    var isVisible: Bool { phase == .visible }
+
+    mutating func show() {
+        guard phase != .visible else { return }
+        revision &+= 1
+        phase = .visible
+        armed = false
+        exitPending = false
+    }
+
+    mutating func beginHide(manual: Bool) {
+        guard phase == .visible else { return }
+        revision &+= 1
+        phase = .fadingOut
+        armed = manual
+        exitPending = false
+    }
+
+    mutating func finishHide(revision: Int, now: TimeInterval) -> Bool {
+        guard self.revision == revision, phase == .fadingOut else { return false }
+        phase = .hidden
+        hiddenAt = now
+        let exit = exitPending
+        exitPending = false
+        return exit
+    }
+
+    mutating func back(now: TimeInterval) -> BackAction {
+        switch phase {
+        case .visible: return .hide
+        case .fadingOut:
+            if armed { exitPending = true }
+            armed = true
+            return .wait
+        case .hidden:
+            if armed || now - hiddenAt >= Self.exitGrace { return .exit }
+            armed = true
+            return .wait
         }
     }
 }

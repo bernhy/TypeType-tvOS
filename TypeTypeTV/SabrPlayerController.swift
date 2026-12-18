@@ -391,7 +391,7 @@ final class SabrPlayerController: ObservableObject {
 
     /// Each message has its own expiry. New messages appear at the top and
     /// push older ones downward; deleting one never affects its neighbors.
-    private func postPlayerNotice(_ text: String) {
+    func postPlayerNotice(_ text: String) {
         let id = playerNotices.push(text)
         let selectedSeconds = UserDefaults.standard.integer(
             forKey: TVPlayerNoticePolicy.settingsKey

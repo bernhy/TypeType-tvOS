@@ -18,18 +18,70 @@ final class TVPlaylistAdvanceTests: XCTestCase {
     }
 
     func testHUDSelectionUsesOnlyAvailableQueueActions() {
-        XCTAssertEqual(TVPlaylistHUDSelection.moved(from: nil, swipe: .up,
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
             hasPrevious: true, hasNext: true), .previous)
-        XCTAssertEqual(TVPlaylistHUDSelection.moved(from: .previous, swipe: .right,
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .previous, swipe: .right,
             hasPrevious: true, hasNext: true), .next)
-        XCTAssertEqual(TVPlaylistHUDSelection.moved(from: nil, swipe: .left,
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .left,
             hasPrevious: false, hasNext: true), .next)
-        XCTAssertEqual(TVPlaylistHUDSelection.moved(from: nil, swipe: .right,
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .right,
             hasPrevious: true, hasNext: false), .previous)
-        XCTAssertNil(TVPlaylistHUDSelection.moved(from: .next, swipe: .down,
+        XCTAssertNil(TVPlayerHUDSelection.moved(from: .next, swipe: .down,
             hasPrevious: true, hasNext: true))
-        XCTAssertNil(TVPlaylistHUDSelection.moved(from: nil, swipe: .up,
+        XCTAssertNil(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
             hasPrevious: false, hasNext: false))
+    }
+
+    func testHUDReactionNavigationPreservesPlaylistEntryAndUsesAdjacentActions() {
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
+            hasPrevious: true, hasNext: true, hasReactions: true), .previous)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .previous, swipe: .left,
+            hasPrevious: true, hasNext: true, hasReactions: true), .dislike)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .dislike, swipe: .left,
+            hasPrevious: true, hasNext: true, hasReactions: true), .like)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .dislike, swipe: .right,
+            hasPrevious: true, hasNext: true, hasReactions: true), .previous)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
+            hasPrevious: false, hasNext: false, hasReactions: true), .like)
+        XCTAssertNil(TVPlayerHUDSelection.moved(from: .like, swipe: .down,
+            hasPrevious: false, hasNext: false, hasReactions: true))
+    }
+
+    func testBackExitsOnlyAfterFadeCompletionAndExplicitSecondPress() {
+        var hud = TVPlayerHUDVisibility()
+        XCTAssertEqual(hud.back(now: 0), .hide)
+        hud.beginHide(manual: true)
+        XCTAssertEqual(hud.back(now: 0.1), .wait)
+        XCTAssertEqual(hud.phase, .fadingOut)
+        XCTAssertTrue(hud.finishHide(revision: hud.revision, now: 0.28))
+        XCTAssertEqual(hud.phase, .hidden)
+    }
+
+    func testAutomaticFadeGraceAndSingleBackNeverSchedulesExit() {
+        var hud = TVPlayerHUDVisibility()
+        hud.beginHide(manual: false)
+        XCTAssertEqual(hud.back(now: 0.1), .wait)
+        XCTAssertFalse(hud.finishHide(revision: hud.revision, now: 0.28))
+        XCTAssertEqual(hud.back(now: 0.3), .exit)
+        hud.show()
+        hud.beginHide(manual: false)
+        XCTAssertFalse(hud.finishHide(revision: hud.revision, now: 2))
+        XCTAssertEqual(hud.back(now: 2.5), .wait)
+        XCTAssertEqual(hud.back(now: 2.6), .exit)
+        hud.show()
+        hud.beginHide(manual: false)
+        XCTAssertFalse(hud.finishHide(revision: hud.revision, now: 4))
+        XCTAssertEqual(hud.back(now: 5.1), .exit)
+    }
+
+    func testReopeningHUDInvalidatesPendingFadeExit() {
+        var hud = TVPlayerHUDVisibility()
+        hud.beginHide(manual: true)
+        XCTAssertEqual(hud.back(now: 0.1), .wait)
+        let oldRevision = hud.revision
+        hud.show()
+        XCTAssertFalse(hud.finishHide(revision: oldRevision, now: 0.3))
+        XCTAssertEqual(hud.phase, .visible)
     }
 
     func testInvalidIndicesAndEmptyList() {

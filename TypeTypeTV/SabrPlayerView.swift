@@ -15,10 +15,20 @@ struct SabrPlayerView: View {
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var controlsVisible = true
+    @State private var hudVisibility = TVPlayerHUDVisibility()
+    private var controlsVisible: Bool { hudVisibility.isVisible }
+    @ObservedObject private var reactionMembership = TVFavoriteMembership.shared
+    @State private var reactionLoadedScope: String?
+    @State private var reactionSaving = false
+    private var showsReactions: Bool { !api.isGuestSession }
+    private var showsHUDActionRow: Bool { showsReactions || playlist != nil }
+    private var reactionsReady: Bool {
+        reactionMembership.hasSnapshot(api: api) &&
+            (reactionLoadedScope == api.metadataCacheScope || !reactionSaving)
+    }
     @State private var revealIndex = 0
     @State private var optionsVisible = false
-    @State private var playlistSelection: TVPlaylistHUDSelection?
+    @State private var hudSelection: TVPlayerHUDSelection?
     @State private var timelineTargetMs: Int64?
     @State private var storyboardPages: [URL: UIImage] = [:]
     @State private var storyboardPageOrder: [URL] = []
@@ -87,10 +97,7 @@ struct SabrPlayerView: View {
         let next = enabled ? Array(candidates.prefix(8)) : []
         if next != visibleEndScreens {
             visibleEndScreens = next
-            if !next.isEmpty {
-                playlistSelection = nil
-                controlsVisible = false
-            }
+            if !next.isEmpty { hideHUD() }
         }
     }
 
@@ -130,38 +137,116 @@ struct SabrPlayerView: View {
     }
 
 
+    private var hudFadeAnimation: Animation {
+        .easeInOut(duration: reduceMotion ? 0.12 : 0.28)
+    }
+
     private func reveal() {
-        controlsVisible = true
+        if !controlsVisible {
+            withAnimation(hudFadeAnimation) { hudVisibility.show() }
+        }
         revealIndex &+= 1
     }
 
-    private func selectPlaylistAction(_ direction: TVRemoteSwipeDirection) {
+    private func hideHUD(manual: Bool = false) {
+        guard controlsVisible else { return }
+        hudSelection = nil
+        timelineTargetMs = nil
+        let revision = hudVisibility.revision &+ 1
+        withAnimation(hudFadeAnimation, completionCriteria: .removed) {
+            hudVisibility.beginHide(manual: manual)
+        } completion: {
+            if hudVisibility.finishHide(revision: revision,
+                                        now: ProcessInfo.processInfo.systemUptime) {
+                exitPlayback()
+            }
+        }
+    }
+
+    private func exitPlayback() {
+        engine.stop()
+        dismiss()
+    }
+
+    private func handleBack() {
+        // Dialogs and end screens retain their own Back semantics.
+        if optionsVisible {
+            optionsVisible = false
+            reveal()
+        } else if !visibleEndScreens.isEmpty {
+            dismissedEndScreens = true
+            visibleEndScreens = []
+            reveal()
+        } else if engine.failure != nil {
+            exitPlayback()
+        } else if hudVisibility.phase != .hidden {
+            if hudVisibility.back(now: ProcessInfo.processInfo.systemUptime) == .hide {
+                hideHUD(manual: true)
+            }
+        } else if let segment = currentSponsorSegment(), sponsorNoticeVisible(segment) {
+            dismissSponsorNotice()
+        } else if hudVisibility.back(now: ProcessInfo.processInfo.systemUptime) == .exit {
+            exitPlayback()
+        }
+    }
+
+    private func selectHUDAction(_ direction: TVRemoteSwipeDirection) {
         guard controlsVisible, !optionsVisible, timelineTargetMs == nil,
-              engine.failure == nil, visibleEndScreens.isEmpty, let playlist else { return }
-        playlistSelection = TVPlaylistHUDSelection.moved(from: playlistSelection,
-            swipe: direction, hasPrevious: playlist.onPrevious != nil,
-            hasNext: playlist.onNext != nil)
+              engine.failure == nil, visibleEndScreens.isEmpty else { return }
+        hudSelection = TVPlayerHUDSelection.moved(from: hudSelection,
+            swipe: direction, hasPrevious: playlist?.onPrevious != nil,
+            hasNext: playlist?.onNext != nil, hasReactions: showsReactions)
         reveal()
     }
 
-    private func confirmPlaylistAction() -> Bool {
-        guard controlsVisible, let selection = playlistSelection else { return false }
-        let action = selection == .previous ? playlist?.onPrevious : playlist?.onNext
-        playlistSelection = nil
-        guard let action else { return false }
-        action()
+    private func confirmHUDAction() -> Bool {
+        guard controlsVisible, let selection = hudSelection else { return false }
+        switch selection {
+        case .like, .dislike:
+            guard showsReactions else { return false }
+            reveal()
+            guard !reactionSaving else { return true }
+            reactionSaving = true
+            Task { await changeReaction(dislike: selection == .dislike) }
+        case .previous, .next:
+            let action = selection == .previous ? playlist?.onPrevious : playlist?.onNext
+            hudSelection = nil
+            guard let action else { return false }
+            action()
+        }
         return true
     }
 
+    @MainActor
+    private func changeReaction(dislike: Bool) async {
+        let scope = api.metadataCacheScope
+        defer { reactionSaving = false }
+        await reactionMembership.ensureLoaded(api: api)
+        guard scope == api.metadataCacheScope, !api.isGuestSession else { return }
+        reactionLoadedScope = scope
+        do {
+            let enabled = !(dislike ? reactionMembership.dislikes(video.url) :
+                                        reactionMembership.contains(video.url))
+            try await reactionMembership.setReaction(video: video, dislike: dislike,
+                                                       enabled: enabled, api: api)
+        } catch is CancellationError {
+            // Account changed or another reaction is already being written.
+        } catch {
+            if scope == api.metadataCacheScope {
+                engine.postPlayerNotice(error.localizedDescription)
+            }
+        }
+    }
+
     private func skip(_ direction: Int) {
-        playlistSelection = nil
+        hudSelection = nil
         let duration = max(5, min(20, skipSeconds))
         engine.seek(api: api, video: video, offsetMs: Int64(direction * duration * 1_000))
         reveal()
     }
 
     private func toggleTimeline() {
-        playlistSelection = nil
+        hudSelection = nil
         guard !engine.isLivePlayback, engine.durationMs > 0 else {
             optionsVisible = true
             return
@@ -242,7 +327,7 @@ struct SabrPlayerView: View {
                     .frame(maxWidth: 1300)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
                            alignment: .bottom)
-                    .padding(.bottom, controlsVisible ? (playlist == nil ? 150 : 195) : 16)
+                    .padding(.bottom, controlsVisible ? (showsHUDActionRow ? 195 : 150) : 16)
             }
         }
         .allowsHitTesting(false)
@@ -258,7 +343,7 @@ struct SabrPlayerView: View {
                 onTogglePlayback: {
                     if timelineTargetMs != nil { confirmTimeline() }
                     else {
-                        playlistSelection = nil
+                        hudSelection = nil
                         TVSabrNowPlayingCenter.shared.localToggle(for: engine)
                         reveal()
                     }
@@ -267,7 +352,7 @@ struct SabrPlayerView: View {
                     // Fallback when the native remote capture retains focus.
                     if timelineTargetMs != nil {
                         confirmTimeline()
-                    } else if confirmPlaylistAction() {
+                    } else if confirmHUDAction() {
                         return
                     } else if let segment = currentSponsorSegment(),
                        sponsorNoticeVisible(segment) {
@@ -278,29 +363,15 @@ struct SabrPlayerView: View {
                     }
                 },
                 onOptions: {
-                    playlistSelection = nil
+                    hudSelection = nil
                     timelineTargetMs = nil
-                    controlsVisible = true
+                    reveal()
                     optionsVisible = true
                 },
                 onTimeline: toggleTimeline,
                 onTimelinePan: panTimeline,
-                onSwipe: selectPlaylistAction,
-                onExit: {
-                    if timelineTargetMs != nil {
-                        timelineTargetMs = nil
-                        reveal()
-                    } else if playlistSelection != nil {
-                        playlistSelection = nil
-                        reveal()
-                    } else if let segment = currentSponsorSegment(),
-                       sponsorNoticeVisible(segment) {
-                        dismissSponsorNotice()
-                    } else {
-                        engine.stop()
-                        dismiss()
-                    }
-                }
+                onSwipe: selectHUDAction,
+                onExit: handleBack
             )
             .accessibilityLabel("player.remoteAccessibility")
             .accessibilityHint("player.remoteAccessibilityHint")
@@ -378,7 +449,7 @@ struct SabrPlayerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.7), lineWidth: 2))
                 .shadow(radius: 8)
-                .offset(x: x, y: -previewHeight - (playlist == nil ? 62 : 105))
+                .offset(x: x, y: -previewHeight - (showsHUDActionRow ? 105 : 62))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -432,16 +503,42 @@ struct SabrPlayerView: View {
         .accessibilityHidden(true)
     }
 
-    private func playlistHUDAction(_ action: TVPlaylistHUDSelection) -> some View {
-        let selected = playlistSelection == action
-        return Label(TVL10n.value(action == .previous ? "playlist.previous" : "playlist.next"),
-                     systemImage: action == .previous ? "backward.end.fill" : "forward.end.fill")
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .foregroundStyle(selected ? Color.black : Color.white)
-            .background(selected ? Color.white : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 8))
-            .scaleEffect(selected ? 1.06 : 1)
+    private func hudAction(_ action: TVPlayerHUDSelection) -> some View {
+        let selected = hudSelection == action
+        let reacted = reactionsReady && (action == .like ?
+            reactionMembership.contains(video.url) : action == .dislike &&
+            reactionMembership.dislikes(video.url))
+        let symbol: String
+        let label: String
+        switch action {
+        case .like:
+            symbol = reacted ? "hand.thumbsup.fill" : "hand.thumbsup"
+            label = TVL10n.value("action.like")
+        case .dislike:
+            symbol = reacted ? "hand.thumbsdown.fill" : "hand.thumbsdown"
+            label = TVL10n.value("action.dislike")
+        case .previous:
+            symbol = "backward.end.fill"
+            label = TVL10n.value("playlist.previous")
+        case .next:
+            symbol = "forward.end.fill"
+            label = TVL10n.value("playlist.next")
+        }
+        return Group {
+            if action == .like || action == .dislike {
+                Image(systemName: symbol)
+                    .font(.title3.weight(.medium))
+                    .accessibilityLabel(label)
+            } else {
+                Label(label, systemImage: symbol)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .foregroundStyle(selected ? Color.black : (reacted ? TTTheme.accent : Color.white))
+        .background(selected ? Color.white : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8))
+        .scaleEffect(selected ? 1.06 : 1)
     }
 
     private var playbackHUDContent: some View {
@@ -472,16 +569,22 @@ struct SabrPlayerView: View {
             }
             Spacer()
             VStack(spacing: 20) {
-                if let playlist {
+                if showsHUDActionRow {
                     HStack(spacing: 20) {
-                        Spacer()
-                        Text(playlist.progressLabel)
-                            .font(.callout.weight(.medium))
-                        if playlist.onPrevious != nil {
-                            playlistHUDAction(.previous)
+                        if showsReactions {
+                            hudAction(.like)
+                            hudAction(.dislike)
                         }
-                        if playlist.onNext != nil {
-                            playlistHUDAction(.next)
+                        Spacer(minLength: 0)
+                        if let playlist {
+                            Text(playlist.progressLabel)
+                                .font(.callout.weight(.medium))
+                            if playlist.onPrevious != nil {
+                                hudAction(.previous)
+                            }
+                            if playlist.onNext != nil {
+                                hudAction(.next)
+                            }
                         }
                     }
                     .font(.caption)
@@ -796,14 +899,21 @@ struct SabrPlayerView: View {
                             offsetMs: Int64((end - current) * 1_000))
             }
         }
+        .task(id: engine.isPlaying) {
+            // Reuse the existing account cache. A cold Top Shelf start
+            // loads reactions only after playback is running.
+            guard engine.isPlaying, showsReactions else { return }
+            let scope = api.metadataCacheScope
+            await reactionMembership.ensureLoaded(api: api)
+            if !Task.isCancelled, scope == api.metadataCacheScope {
+                reactionLoadedScope = scope
+            }
+        }
         .task(id: revealIndex) {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
             if !Task.isCancelled && !optionsVisible && timelineTargetMs == nil &&
                engine.failure == nil && engine.isPlaying {
-                withAnimation(.easeOut(duration: 0.25)) {
-                    playlistSelection = nil
-                    controlsVisible = false
-                }
+                hideHUD()
             }
         }
     }
@@ -823,7 +933,7 @@ struct SabrPlayerView: View {
             // overlay, so its Retry and Back buttons become the only active
             // controls and receive the Siri Remote focus.
             if failure != nil {
-                playlistSelection = nil
+                hudSelection = nil
                 optionsVisible = false
                 timelineTargetMs = nil
             }
@@ -851,28 +961,7 @@ struct SabrPlayerView: View {
 
     var body: some View {
         playerObservedContent
-        .onExitCommand {
-            if timelineTargetMs != nil {
-                timelineTargetMs = nil
-                reveal()
-            } else if playlistSelection != nil {
-                playlistSelection = nil
-                reveal()
-            } else if let segment = currentSponsorSegment(),
-               sponsorNoticeVisible(segment) {
-                dismissSponsorNotice()
-            } else if !visibleEndScreens.isEmpty {
-                dismissedEndScreens = true
-                visibleEndScreens = []
-                reveal()
-            } else if optionsVisible {
-                optionsVisible = false
-                reveal()
-            } else {
-                engine.stop()
-                dismiss()
-            }
-        }
+        .onExitCommand { handleBack() }
         .onDisappear {
             TVSabrNowPlayingCenter.shared.deactivate(for: engine)
             engine.stop()
