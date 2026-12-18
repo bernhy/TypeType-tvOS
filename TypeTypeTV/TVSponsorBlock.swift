@@ -101,6 +101,54 @@ enum TVSponsorBlock {
             !isFullVideo(range, duration: duration)
     }
 
+    /// Timeline markers are visual only and use the same category policy
+    /// as the notice. Point highlights have zero duration by definition.
+    struct TimelineMarker: Equatable {
+        let start: Double
+        let end: Double
+        let rgb: UInt32
+    }
+
+    static func timelineColor(_ category: String) -> UInt32 {
+        switch category {
+        case "sponsor": return 0x00D400
+        case "selfpromo": return 0xFFFF00
+        case "exclusive_access": return 0x008A5C
+        case "interaction": return 0xCC00FF
+        case "poi_highlight": return 0xFF1684
+        case "intro": return 0x00FFFF
+        case "outro": return 0x0202ED
+        case "preview": return 0x008FD6
+        case "filler": return 0x7300FF
+        case "chapter": return 0xFFFFFF
+        case "music_offtopic": return 0xFF9900
+        default: return 0xB0B0B0
+        }
+    }
+
+    static func timelineMarkers(segments: [TVSponsorBlockSegment],
+                                settings: TVServerSettings,
+                                duration: Double) -> [TimelineMarker] {
+        guard duration.isFinite, duration > 0,
+              settings.sponsorBlockMode != "disabled" else { return [] }
+        return segments.compactMap { segment in
+            if segment.action == "poi", segment.startTime.isFinite,
+               segment.endTime.isFinite, segment.startTime == segment.endTime {
+                guard segment.startTime >= 0, segment.startTime <= duration,
+                      action(segment.category, settings: settings) != "disabled"
+                else { return nil }
+                let point = segment.startTime / duration
+                return TimelineMarker(start: point, end: point,
+                                      rgb: timelineColor(segment.category))
+            }
+            guard visible(segment, settings: settings, duration: duration),
+                  let range = bounds(segment, duration: duration) else { return nil }
+            return TimelineMarker(start: range.lowerBound / duration,
+                                  end: range.upperBound / duration,
+                                  rgb: timelineColor(segment.category))
+        }
+    }
+
     static func shouldAutoSkip(_ segment: TVSponsorBlockSegment, settings: TVServerSettings,
                                duration: Double, streamCategory: String?) -> Bool {
         // SponsorBlock's 'mute', 'poi', 'chapter' and 'full' actions

@@ -213,7 +213,7 @@ struct SabrPlayerView: View {
                     .frame(maxWidth: 1300)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
                            alignment: .bottom)
-                    .padding(.bottom, controlsVisible ? 255 : 85)
+                    .padding(.bottom, controlsVisible ? 130 : 85)
             }
         }
         .allowsHitTesting(false)
@@ -287,6 +287,49 @@ struct SabrPlayerView: View {
         }
     }
 
+    /// The HUD is not a focusable control: the native remote capture owns
+    /// all seek commands. Keep category stripes visible on either side of
+    /// the current position, including while selecting an absolute target.
+    private var sponsorTimeline: some View {
+        let duration = Double(engine.durationMs) / 1_000
+        let position = timelineTargetMs.map { Double($0) / 1_000 }
+            ?? engine.playbackSeconds()
+        let fraction = duration > 0 && position.isFinite
+            ? min(1, max(0, position / duration)) : 0
+        let markers = engine.sponsorSettings.map {
+            TVSponsorBlock.timelineMarkers(segments: engine.sponsorSegments,
+                settings: $0, duration: duration)
+        } ?? []
+        return GeometryReader { geometry in
+            let width = geometry.size.width
+            let height = geometry.size.height
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.28))
+                Capsule().fill(timelineTargetMs != nil ? TTTheme.accent : .white)
+                    .frame(width: width * CGFloat(fraction))
+                ForEach(Array(markers.enumerated()), id: \.offset) { _, marker in
+                    let rgb = marker.rgb
+                    let stripeWidth = min(width, max(3, width * CGFloat(marker.end - marker.start)))
+                    let origin = min(max(0, width - stripeWidth), width * CGFloat(marker.start))
+                    Rectangle()
+                        .fill(Color(red: Double((rgb >> 16) & 255) / 255,
+                                    green: Double((rgb >> 8) & 255) / 255,
+                                    blue: Double(rgb & 255) / 255))
+                        .frame(width: stripeWidth, height: height)
+                        .offset(x: origin)
+                }
+                // A contrasting playhead remains visible over every category.
+                Capsule().fill(.white)
+                    .frame(width: min(5, width), height: height)
+                    .offset(x: max(0, min(width - 5, width * CGFloat(fraction) - 2.5)))
+            }
+            .clipShape(Capsule())
+        }
+        .frame(height: timelineTargetMs != nil ? 12 : 8)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private var playbackHUDContent: some View {
         VStack {
             HStack(alignment: .top) {
@@ -342,38 +385,18 @@ struct SabrPlayerView: View {
                         Text(timelineTargetMs.map(timelineTime) ?? engine.timeLabel())
                             .monospacedDigit()
                             .frame(width: engine.durationMs >= 3_600_000 ? 140 : 105)
-                        ProgressView(
-                            value: SabrProgressDisplay.value(
-                                timelineTargetMs.map { Double($0) / 1_000 }
-                                    ?? engine.playbackSeconds(), durationMs: engine.durationMs),
-                            total: SabrProgressDisplay.total(durationMs: engine.durationMs)
-                        )
-                        .tint(timelineTargetMs != nil ? TTTheme.accent : .white)
+                        sponsorTimeline
                         Text(engine.isLivePlayback ? TVL10n.value("video.liveBadge") : engine.totalTimeLabel())
                             .monospacedDigit()
                             .frame(width: engine.durationMs >= 3_600_000 ? 140 : 105)
                     }
                 }
-                // Only the full-screen remote capture view should receive
-                // directional presses. Focusable HUD buttons would cause the
-                // Siri Remote to navigate between buttons instead of seeking.
-                HStack(spacing: 48) {
-                    Label("−\(skipSeconds) s", systemImage: "gobackward")
-                    Label(TVL10n.value(engine.isPlaying ? "player.playPause" : "player.resume"),
-                          systemImage: engine.isPlaying ? "pause.fill" : "play.fill")
-                    Label("+\(skipSeconds) s", systemImage: "goforward")
-                }
-                .font(.callout.weight(.medium))
-                .foregroundStyle(.white.opacity(0.9))
-                Text(TVL10n.value(timelineTargetMs != nil ? "player.timelineHelp" :
-                    (engine.isLivePlayback ? "player.remoteHelp" : "player.timelineEntryHelp")))
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.65))
+
             }
         }
         .padding(.horizontal, 80)
         .padding(.top, 70)
-        .padding(.bottom, 65)
+        .padding(.bottom, 8)
         .background(
             LinearGradient(
                 colors: [.black.opacity(0.8), .clear, .clear, .black.opacity(0.9)],

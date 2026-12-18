@@ -28,6 +28,28 @@ final class TVSponsorBlockPolicyTests: XCTestCase {
         XCTAssertEqual(TVSponsorBlock.titleKey("future_category"), "sponsor.futureCategory")
     }
 
+    func testTimelineMarkersClipAndRespectSettings() throws {
+        let segments = [segment(-5, 20), segment(90, 120, category: "intro"),
+                        segment(30, 40, category: "chapter"),
+                        segment(70, 60), segment(.nan, 50)]
+        let markers = TVSponsorBlock.timelineMarkers(segments: segments,
+            settings: try settings(), duration: 100)
+        XCTAssertEqual(markers, [
+            .init(start: 0, end: 0.2, rgb: 0x00D400),
+            .init(start: 0.9, end: 1, rgb: 0x00FFFF)
+        ])
+        XCTAssertTrue(TVSponsorBlock.timelineMarkers(segments: segments,
+            settings: try settings(#"{"sponsorBlockMode":"disabled"}"#),
+            duration: 100).isEmpty)
+        XCTAssertTrue(TVSponsorBlock.timelineMarkers(segments: segments,
+            settings: try settings(), duration: 0).isEmpty)
+        let point = TVSponsorBlockSegment(startTime: 50, endTime: 50,
+            category: "poi_highlight", action: "poi")
+        XCTAssertEqual(TVSponsorBlock.timelineMarkers(segments: [point],
+            settings: try settings(), duration: 100),
+            [.init(start: 0.5, end: 0.5, rgb: 0xFF1684)])
+    }
+
     func testDefaultSponsorAutoSkipAndChapterMarkOnly() throws {
         let config = try settings()
         XCTAssertEqual(TVSponsorBlock.target(segments: [segment(10, 25)],
