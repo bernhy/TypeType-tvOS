@@ -205,6 +205,16 @@ final class TypeTypeTVUITests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(waitForFocus(distant, timeout: 10),
                       "Back must restore the same horizontal card, not shelf item 1")
+        // A visual preference alone is not sufficient: the native button
+        // must be actionable immediately, without an extra directional press.
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["video-play"].waitForExistence(timeout: 10),
+                      "Restored resume tile must respond to Select")
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForFocus(distant, timeout: 10))
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(app.buttons["home-baseline-recent-3"]),
+                      "Restored focus must support normal horizontal movement")
     }
 
     func testExpandedSidebarLayoutWithoutServer() throws {
@@ -840,31 +850,22 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForFocus(firstVideo, timeout: 10))
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(refresh.exists)
-        XCTAssertTrue(waitForFocus(actions, timeout: 5),
-                      "Up from leftmost thumbnail must choose the nearby action")
-        Thread.sleep(forTimeInterval: 0.35)
-        XCTAssertTrue(actions.hasFocus, "Do not redirect native focus to refresh")
-        XCUIRemote.shared.press(.down)
-        XCTAssertTrue(waitForFocus(firstVideo), "Down must reach the nearby video")
-        XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(actions))
-        XCUIRemote.shared.press(.up)
         XCTAssertTrue(waitForFocus(videosTab, timeout: 5),
-                      "Up from actions must reach the Videos/Shorts tabs")
+                      "Up from leftmost thumbnail must choose the nearby list tab")
+        Thread.sleep(forTimeInterval: 0.35)
+        XCTAssertTrue(videosTab.hasFocus, "Do not redirect native focus to refresh")
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(shortsTab), "Videos and Shorts share a native row")
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(videosTab))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(actions, timeout: 5),
+                      "Up from the list controls must reach the channel actions")
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(waitForFocus(subscribe, timeout: 5),
-                      "Up from Videos must reach the subscription button")
+                      "The full-width title section must reach the subscription button")
         XCUIRemote.shared.press(.down)
-        XCTAssertTrue(waitForAnyFocus({ [videosTab, shortsTab] }),
-                      "Down must reach the native tab row")
-        if shortsTab.hasFocus { XCUIRemote.shared.press(.left) }
-        XCTAssertTrue(waitForFocus(videosTab))
-        XCUIRemote.shared.press(.right)
-        XCTAssertTrue(waitForFocus(shortsTab, timeout: 5),
-                      "Right from Videos must remain able to reach Shorts")
-        XCUIRemote.shared.press(.right)
-        XCTAssertTrue(waitForFocus(subscribe, timeout: 5),
-                      "Right from Shorts must reach the subscription button")
+        XCTAssertFalse(subscribe.hasFocus, "Down must enter the action row")
     }
 
     func testChannelVideoFocusReturnsToSavedTileFromBothRails() throws {

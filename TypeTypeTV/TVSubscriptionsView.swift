@@ -38,6 +38,7 @@ struct TVSubscriptionsView: View {
     @State private var initializedOnce = false
     @State private var handledFocusRequest: Int?
     @State private var lastLoadedChannelURL: String?
+    @State private var displayedChannelURL: String?
     @State private var loadingMore = false
     @State private var enterGridAfterLoad = false
     @State private var error: String?
@@ -137,22 +138,6 @@ struct TVSubscriptionsView: View {
                                 .lineLimit(3)
                         }
                     }
-                    if supportsShorts && contentPreferences.settings?.hideShorts != true {
-                        HStack(spacing: 15) {
-                            Button("channels.videos") { showingShorts = false }
-                                .tint(showingShorts ? TTTheme.muted : TTTheme.accent)
-                                .focused($focusedChannelTab, equals: .videos)
-                            Button("channels.shorts") { showingShorts = true }
-                                .tint(showingShorts ? TTTheme.accent : TTTheme.muted)
-                                .focused($focusedChannelTab, equals: .shorts)
-                                .onMoveCommand { direction in
-                                    if direction == .right { subscriptionButtonFocused = true }
-                                }
-                        }
-                        .buttonStyle(.bordered)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .focusSection()
-                    }
                     if let selectedChannelURL {
                         HStack(spacing: 12) {
                             NavigationLink {
@@ -196,7 +181,25 @@ struct TVSubscriptionsView: View {
                                 }
                                 .focused($focusedAction, equals: "courses")
                             }
-                            Spacer()
+                            Spacer(minLength: 0)
+                        }
+                        .buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .focusSection()
+
+                        // A dedicated full-width list-control row, just like
+                        // the subscription feed. Avoid cramming navigation,
+                        // sort and reload into one overflowing hero row.
+                        HStack(spacing: 15) {
+                            if supportsShorts && contentPreferences.settings?.hideShorts != true {
+                                Button("channels.videos") { showingShorts = false }
+                                    .tint(showingShorts ? TTTheme.muted : TTTheme.accent)
+                                    .focused($focusedChannelTab, equals: .videos)
+                                Button("channels.shorts") { showingShorts = true }
+                                    .tint(showingShorts ? TTTheme.accent : TTTheme.muted)
+                                    .focused($focusedChannelTab, equals: .shorts)
+                            }
+                            Spacer(minLength: 0)
                             if !showingShorts {
                                 Picker("channels.sort", selection: $videoSort) {
                                     Text("channels.sortLatest").tag("latest")
@@ -207,6 +210,7 @@ struct TVSubscriptionsView: View {
                                 .focused($focusedAction, equals: "sort")
                             }
                             Button {
+                                guard !loadingVideos else { return }
                                 Task { await loadChannel(selectedChannelURL) }
                             } label: {
                                 Image(systemName: "arrow.clockwise")
@@ -214,7 +218,6 @@ struct TVSubscriptionsView: View {
                             .accessibilityLabel("common.refresh")
                             .accessibilityIdentifier("channel-refresh")
                             .focused($focusedAction, equals: "refresh")
-                            .disabled(loadingVideos)
                         }
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -232,7 +235,7 @@ struct TVSubscriptionsView: View {
                         )
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 20))
-                    if loadingVideos {
+                    if loadingVideos && videos.isEmpty {
                         ProgressView("settings.remoteLoading")
                             .frame(maxWidth: .infinity, minHeight: 160)
                     }
@@ -316,11 +319,6 @@ struct TVSubscriptionsView: View {
                 .frame(width: viewport.size.width, alignment: .topLeading)
             }
             .frame(width: viewport.size.width, height: viewport.size.height)
-            .defaultFocus(
-                $focusedVideo, preferredVideoID,
-                priority: preferredVideoID == nil ? .automatic : .userInitiated
-            )
-            .focusSection()
             .onChange(of: gridBackScrollRequest) { _, _ in
                 guard let first = visibleVideos.first?.url else { return }
                 var transaction = Transaction()
@@ -423,6 +421,14 @@ struct TVSubscriptionsView: View {
         }
         .onChange(of: focusedSubscription) { previous, next in
             railBrowsingVertically = previous != nil && next != nil
+        }
+        .onChange(of: focusedVideo) { _, next in
+            if next != nil {
+                // A native re-entry has completed. Don't leave a sticky
+                // user-initiated default active over the header controls.
+                detailReturnVideoID = nil
+                railReturnVideoID = nil
+            }
         }
         .onChange(of: selectedChannelURL) { _, _ in
             subscriptionErrorMessage = nil
@@ -799,6 +805,7 @@ struct TVSubscriptionsView: View {
             channelDescription = ""
             channelAvatarURL = ""
             channelBannerURL = ""
+            displayedChannelURL = channelURL
             videos = (0..<9).map { index in
                 var video = VideoItem(
                     id: "subscription-preview-\(index)",
@@ -826,14 +833,18 @@ struct TVSubscriptionsView: View {
         pageRequestID = UUID()
         loadingMore = false
         loadingVideos = true
-        videos = []
         nextPage = nil
-        channelTitle = subscriptions.first(where: { $0.channelUrl == channelURL })?.name
-            ?? (directChannelURL == channelURL ? directChannelName ?? "" : "")
-        channelDescription = ""
-        channelAvatarURL = subscriptions.first(where: { $0.channelUrl == channelURL })?.avatarUrl ?? ""
-        channelBannerURL = ""
-        hasCourses = false
+        if displayedChannelURL != channelURL {
+            // Different channel: discard old content. For a same-channel
+            // sort/refresh keep the existing controls and grid mounted.
+            videos = []
+            channelTitle = subscriptions.first(where: { $0.channelUrl == channelURL })?.name
+                ?? (directChannelURL == channelURL ? directChannelName ?? "" : "")
+            channelDescription = ""
+            channelAvatarURL = subscriptions.first(where: { $0.channelUrl == channelURL })?.avatarUrl ?? ""
+            channelBannerURL = ""
+            hasCourses = false
+        }
         error = nil
         pageError = nil
         defer { if channelRequestID == identifier { loadingVideos = false } }
@@ -858,13 +869,16 @@ struct TVSubscriptionsView: View {
                 if result.uploaderUrl == nil { result.uploaderUrl = channelURL }
                 return result
             }
+            displayedChannelURL = channelURL
             videos = channelVideos
             nextPage = response.nextpage
+            loadingVideos = false
             if enterGridAfterLoad {
                 enterGridAfterLoad = false
-                await Task.yield()
-                if selectedChannelURL == channelURL {
-                    focusedVideo = videos.first?.url
+                if let first = visibleVideos.first {
+                    focusedVideo = first.url
+                } else {
+                    focusedAction = "refresh"
                 }
             }
             // Channel feed has no watch-position metadata. Enrich both

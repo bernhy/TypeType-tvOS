@@ -33,6 +33,12 @@ struct LibraryView: View {
     @StateObject private var videoMenu = TVHomeMenuCoordinator()
     @FocusState private var focusedVideoURL: String?
     @FocusState private var focusedRefresh: Bool
+    @FocusState private var focusedPlayAll: Bool
+    @State private var lastFocusedVideoID: String?
+    @State private var headerReturnVideoID: String?
+    private var headerHasFocus: Bool {
+        focusedPlayAll || focusedRefresh || focusedEditPlaylist || focusedDeletePlaylist
+    }
     @FocusState private var focusedEditPlaylist: Bool
     @FocusState private var focusedDeletePlaylist: Bool
     @State private var playlists: [TVPlaylistDTO] = []
@@ -47,7 +53,7 @@ struct LibraryView: View {
         contentPreferences.withoutHiddenLivestreams(videos)
     }
     private var preferredVideoID: String? {
-        guard let saved = detailReturnVideoID ?? railReturnVideoID,
+        guard let saved = headerReturnVideoID ?? detailReturnVideoID ?? railReturnVideoID,
               visibleVideos.contains(where: { $0.url == saved }) else { return nil }
         return saved
     }
@@ -109,6 +115,8 @@ struct LibraryView: View {
                                 Label("playlist.playAll", systemImage: "play.fill")
                             }
                             .buttonStyle(.borderedProminent)
+                            .focused($focusedPlayAll)
+                            .accessibilityIdentifier("library-play-all")
                         }
                         Button {
                             Task { await refresh() }
@@ -119,9 +127,6 @@ struct LibraryView: View {
                         .disabled(loading)
                         .focused($focusedRefresh)
                         .accessibilityIdentifier("library-refresh")
-                        .onMoveCommand { direction in
-                            if direction == .left { focusedDestination = selected }
-                        }
                         if case .playlist(let id) = selected {
                             Button {
                                 editPlaylistID = id
@@ -205,6 +210,11 @@ struct LibraryView: View {
                             onRemoveFromPlaylist: { removalAction(for: $0) }
                         )
                         .equatable()
+                        // The native focus engine chooses the header button
+                        // geometrically on Up. Only entry back into this grid
+                        // prefers the last tile; no direction handler/reset.
+                        .defaultFocus($focusedVideoURL, headerReturnVideoID,
+                                      priority: headerReturnVideoID == nil ? .automatic : .userInitiated)
                         if selected == .standard(.history) && historyHasMore {
                             HStack(spacing: 16) {
                                 if historyLoadingMore { ProgressView() }
@@ -316,6 +326,24 @@ struct LibraryView: View {
         }
         .onChange(of: focusedDestination) { previous, next in
             railBrowsingVertically = previous != nil && next != nil
+            if next != nil { headerReturnVideoID = nil }
+        }
+        .onChange(of: focusedVideoURL) { _, next in
+            if let next {
+                lastFocusedVideoID = next
+                headerReturnVideoID = nil
+            }
+        }
+        .onChange(of: headerHasFocus) { _, active in
+            if active, let lastFocusedVideoID,
+               visibleVideos.contains(where: { $0.url == lastFocusedVideoID }) {
+                // Register the original tile before the next Down event.
+                headerReturnVideoID = lastFocusedVideoID
+            }
+        }
+        .onChange(of: selected) { _, _ in
+            lastFocusedVideoID = nil
+            headerReturnVideoID = nil
         }
         .onChange(of: loading) { _, isLoading in
             guard !isLoading, focusContentAfterLoad else { return }

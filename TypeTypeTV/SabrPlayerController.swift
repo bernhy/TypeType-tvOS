@@ -1468,7 +1468,7 @@ final class SabrPlayerController: ObservableObject {
             availableAudios = HardwareCodec.audioCandidates(from: bootstrap)
             applySubtitleInventory(bootstrap.subtitles ?? [], videoID: id,
                                    origin: api.origin, settings: settings)
-            if !isLivePlayback {
+            if !isLivePlayback || availableSubtitles.isEmpty {
                 // Reuse the background Go metadata request for captions AND
                 // storyboards. No preview request on the SABR startup path.
                 subtitleInventoryTask = Task { [weak self] in
