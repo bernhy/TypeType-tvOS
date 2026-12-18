@@ -156,7 +156,7 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForFocus(app.buttons["home-baseline-recent-3"]))
     }
 
-    func testResumeShelfRefreshReturnsToOriginatingTile() throws {
+    func testResumeShelfCanReachLoneRefreshFromOppositeSide() throws {
         let app = XCUIApplication()
         app.launchArguments = [
             "-TypeTypeTVPreview", "home", "-typetype.uiLanguage", "de"
@@ -165,13 +165,16 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForFocus(app.buttons["home-baseline-video-0"], timeout: 10))
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(waitForFocus(app.buttons["home-baseline-recent-0"]))
-        XCUIRemote.shared.press(.right)
-        let second = app.buttons["home-baseline-recent-1"]
-        XCTAssertTrue(waitForFocus(second))
+        // Refresh sits at the opposite (right) end of the header.
         XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(app.buttons["home-refresh"]))
+        let refresh = app.buttons["home-refresh"]
+        XCTAssertTrue(waitForFocus(refresh), "Native full-width section must bridge the gap")
+        Thread.sleep(forTimeInterval: 0.35)
+        XCTAssertTrue(refresh.hasFocus, "No delayed correction after native navigation")
         XCUIRemote.shared.press(.down)
-        XCTAssertTrue(waitForFocus(second), "Refresh Down must restore the exact shelf tile")
+        let shelf = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-baseline-recent-"))
+        XCTAssertTrue(waitForFocus(shelf.matching(NSPredicate(format: "hasFocus == true")).firstMatch),
+                      "Down must enter the shelf without forcing the old column")
     }
 
     func testBackFromDistantResumeVideoRestoresHorizontalShelfPosition() throws {
@@ -818,6 +821,7 @@ final class TypeTypeTVUITests: XCTestCase {
         let subscribe = app.buttons["channel-subscription-toggle"]
         let videosTab = app.buttons["Videos"]
         let shortsTab = app.buttons["Shorts"]
+        let actions = app.buttons["channel-action-playlists"]
         let refresh = app.buttons["channel-refresh"]
         XCTAssertTrue(waitForFocus(channel, timeout: 20))
         XCTAssertTrue(subscribe.waitForExistence(timeout: 12))
@@ -825,12 +829,15 @@ final class TypeTypeTVUITests: XCTestCase {
         let firstVideo = app.buttons["subscription-video-0"]
         XCTAssertTrue(waitForFocus(firstVideo, timeout: 10))
         XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(refresh, timeout: 5),
-                      "Up from thumbnails must reach channel refresh")
+        XCTAssertTrue(refresh.exists)
+        XCTAssertTrue(waitForFocus(actions, timeout: 5),
+                      "Up from leftmost thumbnail must choose the nearby action")
+        Thread.sleep(forTimeInterval: 0.35)
+        XCTAssertTrue(actions.hasFocus, "Do not redirect native focus to refresh")
         XCUIRemote.shared.press(.down)
-        XCTAssertTrue(waitForFocus(firstVideo), "Down must restore the originating tile")
+        XCTAssertTrue(waitForFocus(firstVideo), "Down must reach the nearby video")
         XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(refresh))
+        XCTAssertTrue(waitForFocus(actions))
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(waitForFocus(videosTab, timeout: 5),
                       "Up from actions must reach the Videos/Shorts tabs")
@@ -838,8 +845,10 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForFocus(subscribe, timeout: 5),
                       "Up from Videos must reach the subscription button")
         XCUIRemote.shared.press(.down)
-        XCTAssertTrue(waitForFocus(videosTab, timeout: 5),
-                      "Down must restore the active Videos tab")
+        let nativeTab = app.buttons.matching(NSPredicate(format: "label IN %@ AND hasFocus == true", ["Videos", "Shorts"])).firstMatch
+        XCTAssertTrue(waitForFocus(nativeTab), "Down must reach the native tab row")
+        if shortsTab.hasFocus { XCUIRemote.shared.press(.left) }
+        XCTAssertTrue(waitForFocus(videosTab))
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForFocus(shortsTab, timeout: 5),
                       "Right from Videos must remain able to reach Shorts")
@@ -1534,11 +1543,13 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(refresh.exists)
 
         XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(refresh),
-                      "Up from the first video should reach refresh consistently")
+        XCTAssertTrue(waitForFocus(watched),
+                      "Up from the first video should choose the nearby filter")
+        Thread.sleep(forTimeInterval: 0.35)
+        XCTAssertTrue(watched.hasFocus, "Native selection must not bounce to refresh")
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForFocus(first),
-                      "Down must return to the same grid tile without a timer")
+                      "Down must return into the grid using native focus")
     }
 
     func testSubscriptionsFocusChainAndRemoteBack() throws {
