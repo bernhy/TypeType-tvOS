@@ -313,7 +313,8 @@ final class TVHomeMenuCoordinator: ObservableObject {
         knownDurations[url] = duration
     }
 
-    func markWatched(api: TypeTypeAPI, video: VideoItem, focusID: String) {
+    func markWatched(api: TypeTypeAPI, video: VideoItem, focusID: String,
+                     beforeProgress: ((VideoItem, Int64) -> Void)? = nil) {
         run(focusID: focusID) {
             var target = self.videoWithKnownDuration(video)
             if (target.duration ?? 0) <= 0 {
@@ -335,9 +336,11 @@ final class TVHomeMenuCoordinator: ObservableObject {
             // moves. A later menu opening now sees the correct toggle even
             // if the original shorts/history row omitted duration.
             self.rememberKnownDuration(duration, for: video.url)
-            TVLocalProgress.shared.record(
-                video.url, positionMs: mark ? Int64(duration) * 1_000 : 0
-            )
+            let position: Int64 = mark ? Int64(duration) * 1_000 : 0
+            // The native menu origin is still registered. Transfer its
+            // identity before the observable progress removes the row.
+            beforeProgress?(target, position)
+            TVLocalProgress.shared.record(video.url, positionMs: position)
             return TVL10n.value(mark ? "action.markWatchedSuccess"
                                     : "action.markUnwatchedSuccess")
         }
@@ -503,6 +506,7 @@ private struct TVHomeCardMenuContents: View {
     var isWatchLaterEntry = false
     var hiddenPlace: TVHiddenVideoPlace? = nil
     var onRemoveFromPlaylist: (() async throws -> Void)? = nil
+    var beforeWatchedProgress: ((VideoItem, Int64) -> Void)? = nil
 
     @ObservedObject private var localProgress = TVLocalProgress.shared
     @ObservedObject private var watchLaterMembership = TVWatchLaterMembership.shared
@@ -543,7 +547,8 @@ private struct TVHomeCardMenuContents: View {
                 if state.canMarkWatched {
                     Button {
                         model.markWatched(api: api, video: video,
-                                          focusID: focusID)
+                                          focusID: focusID,
+                                          beforeProgress: beforeWatchedProgress)
                     } label: {
                         Label(
                             watched ? "action.markUnwatched" : "action.markWatched",
@@ -626,6 +631,7 @@ struct TVHomeLightweightVideoActions: ViewModifier {
     var isWatchLaterEntry = false
     var hiddenPlace: TVHiddenVideoPlace? = nil
     var onRemoveFromPlaylist: (() async throws -> Void)? = nil
+    var beforeWatchedProgress: ((VideoItem, Int64) -> Void)? = nil
 
     func body(content: Content) -> some View {
         content
@@ -634,7 +640,8 @@ struct TVHomeLightweightVideoActions: ViewModifier {
                 TVHomeCardMenuContents(
                     api: api, video: video, model: model,
                     focusID: focusID, isWatchLaterEntry: isWatchLaterEntry,
-                    hiddenPlace: hiddenPlace, onRemoveFromPlaylist: onRemoveFromPlaylist
+                    hiddenPlace: hiddenPlace, onRemoveFromPlaylist: onRemoveFromPlaylist,
+                    beforeWatchedProgress: beforeWatchedProgress
                 )
             }
             .anchorPreference(key: TVHomeCardToastAnchorKey.self, value: .bounds) {

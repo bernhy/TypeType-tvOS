@@ -64,6 +64,7 @@ private struct TVHomeResumeTile: View {
     let homeMenu: TVHomeMenuCoordinator
     let onRevealMenu: (String) -> Void
     let onOpen: (VideoItem, Bool) -> Void
+    let beforeWatchedProgress: (VideoItem, Int64) -> Void
     let onNavigation: () -> Void
 
     private var focusID: String { entry.focusID }
@@ -87,7 +88,8 @@ private struct TVHomeResumeTile: View {
         .id(id)
         .modifier(TVHomeLightweightVideoActions(
             api: api, video: video, model: homeMenu,
-            focus: focus, focusID: id, hiddenPlace: .continueWatching
+            focus: focus, focusID: id, hiddenPlace: .continueWatching,
+            beforeWatchedProgress: beforeWatchedProgress
         ))
         .onMoveCommand { direction in
             // No SwiftUI state change: just defer metadata-driven row updates
@@ -131,6 +133,7 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
     let onResumeAppear: (Int, [VideoItem]) -> Void
     let onResumeDisappear: (VideoItem) -> Void
     let onOpenResume: (VideoItem, Bool) -> Void
+    let beforeWatchedProgress: (VideoItem, Int64) -> Void
     let onNavigation: () -> Void
     let transfer: TVHomeFocusTransfer?
     let headerReturnID: String?
@@ -223,6 +226,7 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 focus: focus, homeMenu: homeMenu,
                 onRevealMenu: onRevealMenu,
                 onOpen: onOpenResume,
+                beforeWatchedProgress: beforeWatchedProgress,
                 onNavigation: onNavigation
             )
             .prefersDefaultFocus(resumeFocusTarget == id, in: resumeScope)
@@ -816,22 +820,58 @@ struct TVHomeSubscriptionsBaselineView: View {
         }
     }
 
+    /// Same identity handover for the native context menu and detail pop.
+    /// Must happen before the observable collection loses the origin.
+    private func preserveResumeOrigin(_ origin: VideoItem, originalOrder: [String],
+                                      remaining: [VideoItem]) -> String? {
+        let originID = cardID(origin, resume: true)
+        let remainingIDs = remaining.map { cardID($0, resume: true) }
+        guard !remainingIDs.contains(originID),
+              let target = TVHomeReturnFocusPolicy.afterRemoving(originID,
+                  previous: originalOrder, remaining: remainingIDs) ?? remainingIDs.first,
+              let successor = remaining.first(where: { cardID($0, resume: true) == target })
+        else { return nil }
+        return resumeIdentities.replaceOrigin(origin.url, with: successor.url)
+    }
+
+    private func prepareMenuWatchedProgress(_ video: VideoItem, _ position: Int64) {
+        guard resumeRoute == nil, resumeDetailID == nil, showRecent,
+              !TVContinueWatchingPolicy.isEligible(video, positionMs: position,
+                  thresholdPercent: contentPreferences.watchedThresholdPercent) else { return }
+        let items = visibleRecent
+        guard let origin = items.first(where: { $0.url == video.url }) else { return }
+        let originID = cardID(origin, resume: true)
+        // Do not steal focus if the user moved elsewhere while saving.
+        guard focusedVideo == nil || focusedVideo == originID else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if let target = preserveResumeOrigin(origin,
+                originalOrder: items.map { cardID($0, resume: true) },
+                remaining: items.filter { $0.url != video.url }) {
+                pendingResumeFocus = nil
+                focusTransfer = nil
+                detailReturnCardID = target
+                railReturnCardID = target
+                NSLog("TypeType HOME FOCUS context watched preserved native button")
+            }
+        }
+    }
+
     private func releaseDetailShelf(_ route: TVHomeResumeRoute) -> String? {
         // Idempotent: the detail callback and navigation binding may both
         // arrive. Only the first invocation can replace the origin.
         guard resumeDetailShelfSnapshot != nil else { return resumeReturnTarget(route) }
         let remaining = showRecent ? filteredRecent() : []
         var target = resumeReturnTarget(route)
-        if !remaining.contains(where: { $0.url == route.video.url }),
-           let successor = remaining.first(where: { cardID($0, resume: true) == target }) {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                target = resumeIdentities.replaceOrigin(route.video.url, with: successor.url)
-                resumeDetailShelfSnapshot = nil
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            if let preserved = preserveResumeOrigin(route.video,
+                originalOrder: route.originalOrder, remaining: remaining) {
+                target = preserved
+                NSLog("TypeType HOME FOCUS reused removed origin button for surviving neighbor")
             }
-            NSLog("TypeType HOME FOCUS reused removed origin button for surviving neighbor")
-        } else {
             resumeDetailShelfSnapshot = nil
         }
         return target
@@ -885,6 +925,7 @@ struct TVHomeSubscriptionsBaselineView: View {
                 resumeMetadata.disappear(video)
             },
             onOpenResume: openResume,
+            beforeWatchedProgress: prepareMenuWatchedProgress,
             onNavigation: {
                 // Clear a completed explicit transfer on the next real move.
                 if focusTransfer != nil { focusTransfer = nil }
