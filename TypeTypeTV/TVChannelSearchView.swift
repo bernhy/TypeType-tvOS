@@ -41,6 +41,8 @@ struct TVChannelSearchView: View {
     @State private var mutationCursor = TVVideoMutationCursor()
     @FocusState private var fieldFocused: Bool
     @FocusState private var focusedVideo: String?
+    @FocusState private var focusedRefresh: Bool
+    @State private var headerReturnVideoID: String?
 
     private var visible: [VideoItem] { preferences.displayed(videos) }
 
@@ -60,6 +62,26 @@ struct TVChannelSearchView: View {
                     Button("nav.search") { search() }
                         .buttonStyle(.borderedProminent)
                         .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button {
+                        guard !loading, !submitted.isEmpty else { return }
+                        load(page: nil, retainResults: true)
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("common.refresh")
+                    .accessibilityIdentifier("channel-search-refresh")
+                    .focused($focusedRefresh)
+                    .disabled(loading || submitted.isEmpty)
+                    .onMoveCommand { direction in
+                        guard direction == .down else { return }
+                        if let target = headerReturnVideoID.flatMap({ saved in
+                            visible.first(where: { $0.url == saved })?.url
+                        }) ?? visible.first?.url {
+                            focusedRefresh = false
+                            focusedVideo = target
+                        }
+                    }
                 }
                 if loading { ProgressView("settings.remoteLoading") }
                 if let error { Text(error).foregroundStyle(.orange) }
@@ -79,7 +101,12 @@ struct TVChannelSearchView: View {
                         onReturnToList: { focusedVideo = $0 },
                         onLeftEdge: { _ in },
                         onApproachEnd: { append() },
-                        onTopEdge: { _ in fieldFocused = true })
+                        onTopEdge: { id in
+                            guard !loading, !submitted.isEmpty else { return }
+                            headerReturnVideoID = id
+                            focusedVideo = nil
+                            focusedRefresh = true
+                        })
                         .equatable()
                 }
                 if cursor != nil && !loading {
@@ -131,7 +158,7 @@ struct TVChannelSearchView: View {
         load(page: cursor)
     }
 
-    private func load(page: String?) {
+    private func load(page: String?, retainResults: Bool = false) {
         let id = UUID()
         let scope = api.metadataCacheScope
         let query = submitted
@@ -144,9 +171,9 @@ struct TVChannelSearchView: View {
                 let response = try await api.searchChannel(channelURL, term: query, nextpage: page)
                 let enriched = await api.withProgress(response.videos)
                 guard !Task.isCancelled, request == id, api.metadataCacheScope == scope else { return }
-                videos = TVHistoryDeduplicator.unique(videos + enriched)
+                videos = TVHistoryDeduplicator.unique(page == nil ? enriched : videos + enriched)
                 cursor = response.nextpage == page ? nil : response.nextpage
-                if page == nil, let first = visible.first { focusedVideo = first.url }
+                if page == nil, !retainResults, let first = visible.first { focusedVideo = first.url }
             } catch {
                 if !Task.isCancelled && request == id { self.error = error.localizedDescription }
             }

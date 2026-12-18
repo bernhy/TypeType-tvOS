@@ -227,13 +227,9 @@ struct TVSubscriptionFeedView: View {
                         onApproachEnd: { Task { await loadMore() } },
                         onTopEdge: { id in
                             headerReturnVideoID = id
-                            let index = visibleVideos.firstIndex { $0.url == id } ?? 0
-                            switch index % columns.count {
-                            case 0: focusedHeader = groups == nil ? .watched : .group
-                            case 1: focusedHeader = .order
-                            case 2: focusedHeader = .date
-                            default: focusedHeader = .refresh
-                            }
+                            guard !loading, !loadingMore, !watchedSettingSaving else { return }
+                            focusedVideo = nil
+                            focusedHeader = .refresh
                         }
                     )
                     .equatable()
@@ -421,7 +417,10 @@ struct TVSubscriptionFeedView: View {
         let target = headerReturnVideoID.flatMap { saved in
             visibleVideos.first(where: { $0.url == saved })?.url
         } ?? visibleVideos.first?.url
-        if let target { focusedVideo = target }
+        if let target {
+            focusedHeader = nil
+            focusedVideo = target
+        }
     }
 
     @MainActor

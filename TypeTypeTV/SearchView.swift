@@ -44,6 +44,8 @@ struct SearchView: View {
     // have this via TVSharedVideoGrid.
     @FocusState private var focusedNamedResult: String?
     @FocusState private var searchFieldFocused: Bool
+    @FocusState private var focusedResultsRefresh: Bool
+    @State private var headerReturnVideoID: String?
     @FocusState private var focusedRecent: String?
     @FocusState private var clearHistoryFocused: Bool
 
@@ -304,8 +306,30 @@ struct SearchView: View {
                             }
 
                             if !visibleVideos.isEmpty {
-                                Text(TVL10n.formatted("search.resultCount", visibleVideos.count, searchedTerm))
-                                    .font(.title2.bold())
+                                HStack {
+                                    Text(TVL10n.formatted("search.resultCount", visibleVideos.count, searchedTerm))
+                                        .font(.title2.bold())
+                                    Spacer()
+                                    Button {
+                                        Task { await execute(searchedTerm, recordHistory: false, retainResults: true) }
+                                    } label: {
+                                        Image(systemName: "arrow.clockwise")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityLabel("common.refresh")
+                                    .accessibilityIdentifier("search-results-refresh")
+                                    .focused($focusedResultsRefresh)
+                                    .disabled(searching || paging)
+                                    .onMoveCommand { direction in
+                                        guard direction == .down else { return }
+                                        if let target = headerReturnVideoID.flatMap({ saved in
+                                            visibleVideos.first(where: { $0.url == saved })?.url
+                                        }) ?? visibleVideos.first?.url {
+                                            focusedResultsRefresh = false
+                                            focusedVideoURL = target
+                                        }
+                                    }
+                                }
                                 TVSharedVideoGrid(
                                     snapshot: TVSharedVideoGridSnapshot(
                                         videos: visibleVideos,
@@ -334,7 +358,13 @@ struct SearchView: View {
                                     // Membership badges update in VideoCard.
                                     // Blocked rows are removed by the mutation
                                     // journal, never by clearing all search results.
-                                    onApproachEnd: {}
+                                    onApproachEnd: {},
+                                    onTopEdge: { id in
+                                        guard !searching, !paging else { return }
+                                        headerReturnVideoID = id
+                                        focusedVideoURL = nil
+                                        focusedResultsRefresh = true
+                                    }
                                 )
                                 .equatable()
                             }
@@ -578,7 +608,8 @@ struct SearchView: View {
     }
 
     @MainActor
-    private func execute(_ query: String, recordHistory: Bool = true) async {
+    private func execute(_ query: String, recordHistory: Bool = true,
+                         retainResults: Bool = false) async {
         let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
         term = value
@@ -592,12 +623,14 @@ struct SearchView: View {
         paging = false
         error = nil
         pageError = nil
-        videos = []
-        channels = []
-        playlists = []
-        suggestion = nil
-        corrected = false
-        nextPage = nil
+        if !retainResults {
+            videos = []
+            channels = []
+            playlists = []
+            suggestion = nil
+            corrected = false
+            nextPage = nil
+        }
         defer { if identifier == requestID { searching = false } }
         do {
             let result = try await api.search(

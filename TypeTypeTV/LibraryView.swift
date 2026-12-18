@@ -56,6 +56,7 @@ struct LibraryView: View {
     @State private var loading = false
     @State private var focusContentAfterLoad = false
     @State private var contentFocusRevision = 0
+    @State private var handledContentFocusRevision = 0
     @Namespace private var contentFocusScope
     @Environment(\.resetFocus) private var resetFocus
     @State private var libraryRequestID = UUID()
@@ -243,13 +244,14 @@ struct LibraryView: View {
                 .frame(width: viewport.size.width, height: viewport.size.height)
                 .focusScope(contentFocusScope)
                 .task(id: contentFocusRevision) {
-                    guard contentFocusRevision > 0, !loading,
+                    guard contentFocusRevision != handledContentFocusRevision, !loading,
                           let target = preferredVideoID,
                           focusedDestination == nil else { return }
                     scroll.scrollTo(target, anchor: .top)
                     await Task.yield()
                     guard !Task.isCancelled, focusedDestination == nil,
                           preferredVideoID == target else { return }
+                    handledContentFocusRevision = contentFocusRevision
                     resetFocus(in: contentFocusScope)
                     focusedVideoURL = target
                 }
@@ -586,6 +588,8 @@ struct LibraryView: View {
             detailReturnVideoID = nil
             focusContentAfterLoad = true
             selected = destination
+        } else if initialLoadFinished && lastLoadedDestination != destination {
+            focusContentAfterLoad = true
         } else {
             focusFirstContent()
         }
@@ -722,6 +726,7 @@ struct LibraryView: View {
                   libraryRequestID == identifier else { return }
             title = heading
             videos = loaded
+            lastLoadedDestination = requested
             // Publish the loaded grid immediately; progress enrichment
             // must not postpone focus or leave the placeholder in its place.
             loading = false
@@ -734,6 +739,7 @@ struct LibraryView: View {
         } catch {
             guard requested == selected, libraryRequestID == identifier else { return }
             videos = []
+            lastLoadedDestination = requested
             statusMessage = error.localizedDescription
         }
     }

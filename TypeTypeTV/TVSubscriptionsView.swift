@@ -56,6 +56,7 @@ struct TVSubscriptionsView: View {
     @FocusState private var subscriptionButtonFocused: Bool
     @FocusState private var focusedChannelTab: ChannelTab?
     @FocusState private var focusedAction: String?
+    @State private var headerReturnVideoID: String?
 
     private enum ChannelTab: Hashable {
         case videos, shorts
@@ -218,6 +219,15 @@ struct TVSubscriptionsView: View {
                                 .pickerStyle(.menu)
                                 .focused($focusedAction, equals: "sort")
                             }
+                            Button {
+                                Task { await loadChannel(selectedChannelURL) }
+                            } label: {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                            .accessibilityLabel("common.refresh")
+                            .accessibilityIdentifier("channel-refresh")
+                            .focused($focusedAction, equals: "refresh")
+                            .disabled(loadingVideos)
                         }
                         .buttonStyle(.bordered)
                         .focusSection()
@@ -229,9 +239,14 @@ struct TVSubscriptionsView: View {
                                 } else {
                                     subscriptionButtonFocused = true
                                 }
-                            } else if direction == .down,
-                                      let first = visibleVideos.first {
-                                focusedVideo = first.url
+                            } else if direction == .down {
+                                let target = headerReturnVideoID.flatMap { saved in
+                                    visibleVideos.first(where: { $0.url == saved })?.url
+                                } ?? visibleVideos.first?.url
+                                if let target {
+                                    focusedAction = nil
+                                    focusedVideo = target
+                                }
                             }
                         }
                     }
@@ -304,7 +319,12 @@ struct TVSubscriptionsView: View {
                                 returnToChannelRail()
                             },
                             onApproachEnd: { Task { await loadMore() } },
-                            onTopEdge: { _ in focusedAction = "playlists" }
+                            onTopEdge: { id in
+                                guard !loadingVideos, selectedChannelURL != nil else { return }
+                                headerReturnVideoID = id
+                                focusedVideo = nil
+                                focusedAction = "refresh"
+                            }
                         )
                         .equatable()
                         if loadingMore {

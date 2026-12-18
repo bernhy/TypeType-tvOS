@@ -8,6 +8,8 @@ struct TVPublicPlaylistView: View {
     var isPodcast = false
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedBack: Bool
+    @FocusState private var focusedRefresh: Bool
+    @State private var headerReturnVideoID: String?
     @State private var videos: [VideoItem] = []
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
     private var visibleVideos: [VideoItem] {
@@ -39,6 +41,24 @@ struct TVPublicPlaylistView: View {
                         .accessibilityIdentifier("public-playlist-back")
                         Text(title.isEmpty ? startingTitle : title)
                             .font(.largeTitle.bold())
+                        Spacer()
+                        Button { Task { await load() } } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("common.refresh")
+                        .accessibilityIdentifier("public-playlist-refresh")
+                        .focused($focusedRefresh)
+                        .disabled(loading || loadingMore)
+                        .onMoveCommand { direction in
+                            guard direction == .down else { return }
+                            if let target = headerReturnVideoID.flatMap({ saved in
+                                visibleVideos.first(where: { $0.url == saved })?.url
+                            }) ?? visibleVideos.first?.url {
+                                focusedRefresh = false
+                                focusedVideo = target
+                            }
+                        }
                     }
                     .focusSection()
                     if !visibleVideos.isEmpty {
@@ -73,7 +93,13 @@ struct TVPublicPlaylistView: View {
                             focusedVideo = id
                         },
                         onLeftEdge: { _ in },
-                        onApproachEnd: {}
+                        onApproachEnd: {},
+                        onTopEdge: { id in
+                            guard !loading, !loadingMore else { return }
+                            headerReturnVideoID = id
+                            focusedVideo = nil
+                            focusedRefresh = true
+                        }
                     )
                     .equatable()
                     if loadingMore {
