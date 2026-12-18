@@ -7,6 +7,7 @@ enum TVServerErrorMapping {
     }
 
     private static let messageKeys: [String: String] = [
+        "device_login_disabled": "login.deviceDisabled",
         "age_restricted": "apiError.ageRestricted",
         "geographic_restriction": "apiError.geographic",
         "members_only": "apiError.membersOnly",

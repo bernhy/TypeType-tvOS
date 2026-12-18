@@ -168,13 +168,13 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
 }
 
 
-/// Mirrors the server's hasMore flag, including older servers that omit it.
+/// Mirrors the Go server's explicit hasMore flag.
 /// Never keep fetching a cursor when the server says pagination is complete
 /// or repeats the cursor we just requested.
 enum TVHomePagingPolicy {
     static func nextCursor(_ page: HomeRecommendations,
                            after previous: String? = nil) -> String? {
-        guard page.hasMore != false,
+        guard page.hasMore,
               let cursor = page.nextCursor, !cursor.isEmpty,
               cursor != previous else { return nil }
         return cursor

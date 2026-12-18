@@ -315,7 +315,7 @@ final class TVPlaylistAndThumbnailTests: XCTestCase {
                        (Int64.max / 1_000) * 1_000)
     }
 
-    func testVideoProgressHasNinetyPercentWatchedThreshold() {
+    func testVideoProgressHasGoDefaultLastMinuteThreshold() {
         let base = VideoItem(
             id: "sample", title: "Sample", url: "https://youtu.be/abc123def45",
             thumbnailUrl: nil, uploaderName: "Channel", duration: 120, isLive: false
@@ -323,7 +323,7 @@ final class TVPlaylistAndThumbnailTests: XCTestCase {
         let partial = base.withProgress(40_000)
         XCTAssertEqual(partial.watchPositionMs, 40_000)
         XCTAssertEqual(partial.watched, false)
-        XCTAssertEqual(base.withProgress(108_000).watched, true)
+        XCTAssertEqual(base.withProgress(60_000).watched, true)
         XCTAssertEqual(base.withProgress(120_000).watched, true)
         XCTAssertEqual(base.withProgress(0).watched, false)
     }

@@ -16,9 +16,9 @@ final class TVContinueWatchingPolicyTests: XCTestCase {
         XCTAssertFalse(TVContinueWatchingPolicy.isEligible(item, positionMs: nil))
         XCTAssertFalse(TVContinueWatchingPolicy.isEligible(item, positionMs: 0))
         XCTAssertTrue(TVContinueWatchingPolicy.isEligible(item, positionMs: 1_000))
-        XCTAssertTrue(TVContinueWatchingPolicy.isEligible(item, positionMs: 269_999))
-        // Same configured default (90%) as the watched badge.
-        XCTAssertFalse(TVContinueWatchingPolicy.isEligible(item, positionMs: 270_000))
+        XCTAssertTrue(TVContinueWatchingPolicy.isEligible(item, positionMs: 239_999))
+        // Same Go default (last minute) as the watched badge.
+        XCTAssertFalse(TVContinueWatchingPolicy.isEligible(item, positionMs: 240_000))
         XCTAssertFalse(TVContinueWatchingPolicy.isEligible(item, positionMs: 300_000))
     }
 

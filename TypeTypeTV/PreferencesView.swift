@@ -362,9 +362,7 @@ struct PreferencesView: View {
                     ProgressView("settings.remoteLoading")
                         .padding(18)
                 } else if let remote {
-                    ForEach(TVServerToggle.allCases.filter {
-                        $0 != .subscriptionUpcomingStreams || remote.hideSubscriptionUpcomingStreams != nil
-                    }) { field in
+                    ForEach(TVServerToggle.allCases) { field in
                         TVSettingsSwitchRow(
                             LocalizedStringKey(field.titleKey),
                             isOn: Binding(
@@ -1000,18 +998,11 @@ struct PreferencesView: View {
                 let response = try await api.setAccountSetting(
                     "watchedThresholdPercent", value: .integer(desired)
                 )
-                // The PUT response can be incomplete on older servers and
-                // must not silently revert the Picker to the 90% fallback.
-                // Read once after a *user-initiated write* to verify that
-                // the account really persisted the requested value.
-                let persisted = try await api.accountSettings()
-                NSLog("TypeType SETTINGS watchedThreshold PUT=%@ persisted=%@",
-                      response.watchedThresholdPercent.map(String.init) ?? "missing",
-                      persisted.watchedThresholdPercent.map(String.init) ?? "missing")
-                self.remote = persisted
-                if persisted.watchedThresholdPercent == desired {
-                    TVContentPreferences.shared.apply(persisted, api: api)
-                } else {
+                // Go returns the complete, persisted settings after the
+                // atomic write. No second GET is required.
+                self.remote = response
+                TVContentPreferences.shared.apply(response, api: api)
+                if response.watchedThresholdPercent != desired {
                     remoteError = TVL10n.value("settings.watchedThresholdNotSaved")
                 }
             } catch {

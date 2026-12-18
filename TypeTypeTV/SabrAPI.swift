@@ -36,6 +36,7 @@ struct SabrBootstrap: Decodable {
     let videoOnlyStreams: [Video]?
     let audioStreams: [Audio]?
     var sponsorBlockSegments: [TVSponsorBlockSegment]? = nil
+    var sponsorBlockAvailable: Bool? = nil
     var endScreenElements: [TVEndScreenElement]? = nil
     var category: String? = nil
     var subtitles: [Subtitle]? = nil
@@ -212,15 +213,6 @@ struct SabrSelection {
             frameRate = ""
         }
         return "\(video.codec) \(height)\(frameRate) (itag \(video.itag))"
-    }
-}
-
-/// Device pairing errors are separate from video playback failures.
-enum DeviceLoginError: LocalizedError {
-    case serverUnsupported
-
-    var errorDescription: String? {
-        TVL10n.value("login.deviceServerUnsupported")
     }
 }
 
@@ -435,19 +427,6 @@ private final class SabrNoRedirectDelegate: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// Unlike /segments, the server's /prefetch handler rebuilds the window
-/// and registers new missing audio/video segment demands. One prefetch only
-/// cannot unblock the *next* missing track after a forward seek completes.
-enum SabrWindowPrefetchPolicy {
-    static let minimumInterval: TimeInterval = 5
-
-    static func shouldRefresh(last: Date?, now: Date,
-                              interval: TimeInterval = minimumInterval) -> Bool {
-        guard let last else { return true }
-        return now.timeIntervalSince(last) >= max(0.05, interval)
-    }
-}
-
 /// Only stable endpoint categories enter diagnostics. Playback session IDs,
 /// signed media URLs, query parameters, tokens and upstream error bodies must
 /// never appear in the device log. This is intentionally separate from the
@@ -472,9 +451,8 @@ enum SabrHTTPFailureStage {
         if parts.count == 4, method == "POST" {
             switch parts[3] {
             case "seek": return "session-seek"
-            case "position": return "position"
+            case "window": return "window"
             case "prefetch": return "prefetch"
-            case "segments": return "segments"
             default: break
             }
         }
@@ -484,14 +462,13 @@ enum SabrHTTPFailureStage {
 
 /// Logs the audio bitrate received from TypeType, before the UI applies
 /// its plausibility filter. Never includes video URLs, track IDs or tokens.
-/// A missing value can be distinguished from a legacy bps-sized value.
+/// Go reports audio bitrates in kbit/s.
 enum SabrAudioBitrateDiagnostics {
     static func bitrateLabel(_ bitrate: Int?) -> String {
         guard let bitrate else { return "missing" }
         guard let kbps = SabrAudioOptionLabel.bitrateKbps(bitrate) else {
             return "invalid(raw=\(bitrate))"
         }
-        if bitrate > 2_048 { return "\(kbps) (rawBps=\(bitrate))" }
         return String(kbps)
     }
 
@@ -513,14 +490,12 @@ final class SabrService: @unchecked Sendable {
     private let origin: URL
     private let base: URL
     private let session: URLSession
-    private let prefetchInterval: TimeInterval
     private let live: Bool
     private let transportRetry: SabrEarlyTransportRetryPolicy
     private let json = JSONDecoder()
     private let encoder = JSONEncoder()
 
     init(api: TypeTypeAPI, session injectedSession: URLSession? = nil,
-         prefetchInterval: TimeInterval = SabrWindowPrefetchPolicy.minimumInterval,
          transportRetry: SabrEarlyTransportRetryPolicy = SabrEarlyTransportRetryPolicy(),
          live: Bool = false) {
         self.transportRetry = transportRetry
@@ -528,13 +503,10 @@ final class SabrService: @unchecked Sendable {
         origin = api.origin
         base = api.origin.appendingPathComponent("api", isDirectory: true)
         session = injectedSession ?? TVNetwork.session(for: origin)
-        self.prefetchInterval = max(0.05, prefetchInterval)
     }
 
-    /// Lightweight public TypeType-Server availability probe, used only
-    /// while the SABR producer is sleeping because its cache is full.
-    /// nil means this deployment does not expose a compatible /api/health
-    /// endpoint; it must not be mistaken for a server outage.
+    /// The Go server always exposes /api/health. Only its valid JSON
+    /// response is healthy; cancellation is not an outage.
     func serverHealth() async -> Bool? {
         struct Health: Decodable { let status: String }
         var request = URLRequest(url: base.appendingPathComponent("health"))
@@ -544,26 +516,14 @@ final class SabrService: @unchecked Sendable {
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         do {
             let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return false }
-            if http.statusCode == 200 {
-                // A proxy might return the web SPA as HTTP 200 on an
-                // unknown route. Only accept the server's JSON health body.
-                return (try? json.decode(Health.self, from: data))?.status == "ok"
-                    ? true : nil
-            }
-            if [502, 503, 504].contains(http.statusCode) { return false }
-            return nil
-        } catch is CancellationError {
-            return nil
-        } catch let error as URLError {
-            switch error.code {
-            case .timedOut, .networkConnectionLost, .notConnectedToInternet,
-                 .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
+            guard !Task.isCancelled else { return nil }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
                 return false
-            default: return nil
             }
+            return (try? json.decode(Health.self, from: data))?.status == "ok"
         } catch {
-            return nil
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
+            return false
         }
     }
 
@@ -594,14 +554,8 @@ final class SabrService: @unchecked Sendable {
     }
 
     func deviceLoginStart() async throws -> DeviceStart {
-        do {
-            return try await request("auth/device/start", method: "POST",
-                                     body: try encoder.encode(DeviceStartRequest(deviceName: "TypeType tvOS")))
-        } catch SabrFailure.server(404, _) {
-            // Released servers before the device-code API return HTTP 404.
-            // Keep other HTTP and transport failures visible as-is.
-            throw DeviceLoginError.serverUnsupported
-        }
+        try await request("auth/device/start", method: "POST",
+                          body: try encoder.encode(DeviceStartRequest(deviceName: "TypeType tvOS")))
     }
 
     func deviceLoginPoll(_ code: String) async throws -> DeviceToken {
@@ -617,16 +571,12 @@ final class SabrService: @unchecked Sendable {
         return reply
     }
 
-    func start(videoId: String, selection: SabrSelection, positionMs: Int64 = 0,
-               refreshUpstream: Bool = false) async throws -> SabrSessionReply {
+    func start(videoId: String, selection: SabrSelection, positionMs: Int64 = 0) async throws -> SabrSessionReply {
         guard videoId.range(of: "^[A-Za-z0-9_-]{11}$", options: .regularExpression) != nil else {
             throw SabrFailure.invalidResponse("videoId")
         }
-        // Local TypeType-Server extension. Without the local server patch the
-        // optional query parameter is ignored, leaving normal playback intact.
-        let query = refreshUpstream
-            ? [URLQueryItem(name: "refreshUpstream", value: "true")] : []
-        return try await request("sabr/playback/\(videoId)", query: query, method: "POST",
+        // A new Go playback session performs its own token/info resolution.
+        return try await request("sabr/playback/\(videoId)", method: "POST",
                                  body: try encoder.encode(SabrSessionRequest(selection, positionMs: positionMs, live: live)),
                                  allowedStatuses: [200, 202])
     }
@@ -655,11 +605,7 @@ final class SabrService: @unchecked Sendable {
             requestedBufferGoalMs: requestedBufferGoalMs
         ))
         let path = "sabr/playback/\(sessionId)"
-        let _: EmptyReply = try await request(path + "/position", method: "POST", body: body, allowedStatuses: [200, 202, 204], allowEmpty: true)
-        var lastPrefetch: Date?
-        #if DEBUG
-        var prefetchAttempts = 0
-        #endif
+        // Go combines the playhead update, demand registration and segment list.
         let startedAt = Date()
         var renewalFirstSeenAt: Date?
         var polls = 0
@@ -674,27 +620,7 @@ final class SabrService: @unchecked Sendable {
                 throw SabrFailure.invalidResponse("segment window timed out")
             }
             polls += 1
-            if SabrWindowPrefetchPolicy.shouldRefresh(
-                last: lastPrefetch, now: now, interval: prefetchInterval
-            ) {
-                // Re-register newly blocked tracks after previous demands
-                // finish. The server deduplicates identical demands. This is
-                // strictly serial and rate-limited: never hammer /prefetch.
-                #if DEBUG
-                if prefetchAttempts > 0 {
-                    NSLog("TypeType SABR WINDOW re-prefetch attempt=%d elapsedMs=%d",
-                          prefetchAttempts + 1,
-                          Int(now.timeIntervalSince(startedAt) * 1_000))
-                }
-                #endif
-                lastPrefetch = now
-                #if DEBUG
-                prefetchAttempts += 1
-                #endif
-                let _: EmptyReply = try await request(path + "/prefetch", method: "POST",
-                                                       body: body, allowedStatuses: [200, 202, 204], allowEmpty: true)
-            }
-            let answer: SabrWindow = try await request(path + "/segments", method: "POST",
+            let answer: SabrWindow = try await request(path + "/window", method: "POST",
                                                        body: body, allowedStatuses: [200, 202])
             if !answer.ready, renewalFirstSeenAt == nil,
                SabrTokenRenewalWindowPolicy.shouldExtend(answer.blockedBy) {
@@ -729,7 +655,7 @@ final class SabrService: @unchecked Sendable {
         throw SabrFailure.invalidResponse("segment window timed out")
     }
 
-    /// A /segments window may already be ready while one of its listed
+    /// A /window response may already be ready while one of its listed
     /// progressive MP4 fragments still returns HTTP 202. Re-register the
     /// missing track demands during a long fragment download, without
     /// changing playback position or creating a new session. The caller
@@ -936,31 +862,23 @@ struct TVStreamProblem: Decodable {
         return VideoAddress.youtubeID(youtubeUrl)
     }
 
-    /// On older Kotlin servers only a typed restriction code may be present.
-    /// The video's own validated ID provides a safe, canonical watch link.
+    /// The Go server supplies a distinct restriction and canonical watch URL.
     var isYoutubeRestriction: Bool {
-        let reason = restriction ?? code ?? ""
-        if restriction != nil {
-            return ["age_restricted", "geographic_restriction", "members_only",
-                    "paid_content", "private_content", "content_unavailable",
-                    "live_not_started", "scheduled_premiere"].contains(reason)
-        }
-        // Preserve the established terminal unavailable classification on
-        // older servers that do not send a restriction field or watch link.
+        guard let restriction else { return false }
         return ["age_restricted", "geographic_restriction", "members_only",
-                "paid_content", "private_content", "youtube_session_required",
-                "youtube_session_rejected", "youtube_session_needs_reconnect"].contains(reason)
+                "paid_content", "private_content", "content_unavailable",
+                "live_not_started", "scheduled_premiere"].contains(restriction)
     }
 
     func youtubeWatchURL(for videoURL: String) -> URL? {
-        guard isYoutubeRestriction, let id = VideoAddress.youtubeID(videoURL) else { return nil }
-        if youtubeUrl != nil, youtubeVideoID != id { return nil }
+        guard isYoutubeRestriction, let id = VideoAddress.youtubeID(videoURL),
+              youtubeVideoID == id else { return nil }
         return URL(string: "https://www.youtube.com/watch?v=" + id)
     }
 
     var permitsYoutubeConnection: Bool {
         youtubeLoginAvailable == true &&
-            ["age_restricted", "members_only"].contains(restriction ?? code ?? "")
+            ["age_restricted", "members_only"].contains(restriction ?? "")
     }
 
     var isPermanentlyUnavailable: Bool {

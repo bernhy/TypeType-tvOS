@@ -1068,15 +1068,16 @@ final class SabrPlayerController: ObservableObject {
             sponsorSegments = live ? [] : bootstrap.sponsorBlockSegments ?? []
             endScreenElements = bootstrap.endScreenElements ?? []
             sponsorStreamCategory = bootstrap.category
-            if !live, sponsorSegments.isEmpty, let settings,
-               settings.sponsorBlockMode != "disabled" {
-                // The server's SABR fallback intentionally has no segments.
-                // Query SponsorBlock's hash-prefix endpoint asynchronously:
-                // a slow or unavailable third party must not delay playback.
+            if !live, sponsorSegments.isEmpty, bootstrap.sponsorBlockAvailable != true,
+               let settings, settings.sponsorBlockMode != "disabled" {
+                // The Go bootstrap deliberately omits SponsorBlock. Fetch
+                // the dedicated server endpoint asynchronously, not directly
+                // from SponsorBlock, and never delay playback.
                 sponsorLookupTask = Task { [weak self] in
-                    let segments = await TVSponsorBlockLookup.shared.segments(for: id)
-                    guard !Task.isCancelled, self?.playbackEpoch == epoch else { return }
-                    self?.sponsorSegments = segments
+                    guard let reply = try? await api.sponsorBlockSegments(videoID: id),
+                          reply.available, !Task.isCancelled,
+                          self?.playbackEpoch == epoch else { return }
+                    self?.sponsorSegments = reply.segments
                 }
             }
             let allowSoftware = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")
@@ -1456,8 +1457,8 @@ final class SabrPlayerController: ObservableObject {
             } else if case SabrFailure.resumeRefused = error {
                 canStartOverAfterFailure = playbackPositionMs > 0
             } else {
-                // Older servers omit startOver. A user may still explicitly
-                // restart a failed resume; do not auto-reset saved progress.
+                // A genuine network/session failure may still be resolved
+                // by a user-requested restart. Never reset progress automatically.
                 canStartOverAfterFailure = playbackPositionMs > 0 && blockedVideoProblem == nil
             }
             failure = error.localizedDescription
@@ -1918,8 +1919,6 @@ final class SabrPlayerController: ObservableObject {
         var presentationStart = max(restartPosition, target)
         let policy = SabrRecoveryPolicy()
         var recoveryBudget = SabrRecoveryBudget()
-        var previousStallPositionMs: Int64?
-        var refreshedForIncident = false
         while true {
             try Task.checkCancellation()
             let mailbox = SabrWindowMailbox()
@@ -2083,10 +2082,6 @@ final class SabrPlayerController: ObservableObject {
                 releaseRetiredSabrSessions(using: service)
                 let lastPositionMs = max(0, Int64(playbackSeconds() * 1_000))
                 let playbackAdvancedMs = max(0, lastPositionMs - producerStart)
-                if playbackAdvancedMs >= SabrRecoveryBudget.stablePlaybackMs {
-                    previousStallPositionMs = nil
-                    refreshedForIncident = false
-                }
                 let recovery = recoveryBudget.evaluate(
                     error, playbackAdvancedMs: playbackAdvancedMs,
                     policy: policy
@@ -2109,13 +2104,6 @@ final class SabrPlayerController: ObservableObject {
                     abandonEarlyRecovery()
                     throw error
                 }
-                let refreshUpstream = SabrRecoveryRefreshPolicy.shouldRefresh(
-                    attempt: recoveryAttempt,
-                    currentFailurePositionMs: lastPositionMs,
-                    previousFailurePositionMs: previousStallPositionMs,
-                    alreadyRefreshed: refreshedForIncident
-                )
-                previousStallPositionMs = lastPositionMs
                 // The clock may have advanced past the last actual rendered
                 // segment during a network stall. Rewind a little and clamp
                 // to the last submitted audio/video coverage.
@@ -2133,16 +2121,9 @@ final class SabrPlayerController: ObservableObject {
                     transportMs: restartPosition,
                     initialized: isInitialized
                 )
-                // The producer may already have started and warmed a new
-                // server session in parallel with the old renderer.
-                // A deliberate upstream-token refresh cannot reuse it.
-                if refreshUpstream { abandonEarlyRecovery() }
-                let prepared: SabrPrewarmedRecoverySession?
-                if refreshUpstream {
-                    prepared = nil
-                } else {
-                    prepared = try await takeEarlyRecovery()
-                }
+                // Reuse a prepared Go session when available. Starting a
+                // new session already performs the server's own renewal.
+                let prepared = try await takeEarlyRecovery()
                 try Task.checkCancellation()
                 recordProgress(force: true)
                 synchronizer.setRate(
@@ -2158,14 +2139,6 @@ final class SabrPlayerController: ObservableObject {
                                            fallbackState: "player.recoveringPlayback")
                 }
                 try Task.checkCancellation()
-                if refreshUpstream {
-                    // Request the local server's isolated metadata refresh
-                    // instead of GET /bootstrap (which can reuse a 10m cache).
-                    // This is advisory until the local server patch is applied.
-                    refreshedForIncident = true
-                    NSLog("TypeType SABR RECOVERY upstream-refresh requested attempt=%d positionMs=%lld",
-                          recoveryAttempt, restartPosition)
-                }
                 let oldSession = sessionId
                 let renewed: SabrSessionReply
                 if let prepared {
@@ -2190,8 +2163,7 @@ final class SabrPlayerController: ObservableObject {
                         renewed = try await retryTransient {
                             try await service.start(
                                 videoId: videoId, selection: choice,
-                                positionMs: restartPosition,
-                                refreshUpstream: refreshUpstream
+                                positionMs: restartPosition
                             )
                         }
                     }
@@ -2199,8 +2171,7 @@ final class SabrPlayerController: ObservableObject {
                     renewed = try await retryTransient {
                         try await service.start(
                             videoId: videoId, selection: choice,
-                            positionMs: restartPosition,
-                            refreshUpstream: refreshUpstream
+                            positionMs: restartPosition
                         )
                     }
                 }
@@ -2271,7 +2242,6 @@ final class SabrPlayerController: ObservableObject {
         var lastVideoSequence: Int?
         var lastHealthCheck = Date.distantPast
         var consecutiveHealthFailures = 0
-        var healthEndpointSupported = true
         let target = SabrLookaheadPolicy.targetMilliseconds(
             buffer, videoBitrate: choice.video.bitrate
         )
@@ -2292,8 +2262,7 @@ final class SabrPlayerController: ObservableObject {
                 // every two seconds. Two failed checks detect a server restart
                 // well before the large compressed cache needs refilling.
                 // The health prewarm is speculative and never resets the decoder.
-                if healthEndpointSupported,
-                   Date().timeIntervalSince(lastHealthCheck) >= 2 {
+                if Date().timeIntervalSince(lastHealthCheck) >= 2 {
                     lastHealthCheck = Date()
                     if let healthy = await service.serverHealth() {
                         consecutiveHealthFailures = healthy ? 0
@@ -2314,10 +2283,6 @@ final class SabrPlayerController: ObservableObject {
                                 forwardBoundaryMs: retainedEnd
                             )
                         }
-                    } else {
-                        // Older/proxied deployments without /api/health
-                        // continue to rely on genuine producer errors.
-                        healthEndpointSupported = false
                     }
                 }
                 try await Task.sleep(nanoseconds: 250_000_000)

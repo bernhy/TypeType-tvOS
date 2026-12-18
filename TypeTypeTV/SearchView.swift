@@ -543,7 +543,7 @@ struct SearchView: View {
                 contentFilter: contentFilter.isEmpty ? nil : contentFilter
             )
         } catch {
-            // Older servers may not support search filters; basic search works.
+            // An optional filter lookup failing must not block basic search.
             capabilities = nil
         }
     }

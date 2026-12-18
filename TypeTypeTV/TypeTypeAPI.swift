@@ -86,7 +86,7 @@ struct VideoItem: Decodable, Hashable, Identifiable {
 struct HomeRecommendations: Decodable {
     let items: [VideoItem]
     let nextCursor: String?
-    let hasMore: Bool?
+    let hasMore: Bool
 }
 
 /// GET /subscriptions is account-specific. The channel URL is passed without
@@ -567,17 +567,8 @@ struct TypeTypeAPI {
     func setSubscriptionGroupMembership(_ id: String, channelURL: String, included: Bool) async throws {
         struct Write: Encodable { let channelUrl: String }
         let target = try subscriptionGroupURL(id).appendingPathComponent("channels")
-        if included {
-            try await writeLibrary(target, method: "PUT",
-                                   body: try JSONEncoder().encode(Write(channelUrl: channelURL)))
-        } else {
-            // The original server contract uses the URL query parameter.
-            // Newer versions also accept a JSON body, but older ones may not.
-            var parts = URLComponents(url: target, resolvingAgainstBaseURL: false)
-            parts?.queryItems = [URLQueryItem(name: "url", value: channelURL)]
-            guard let url = parts?.url else { throw TypeTypeError.invalidServerAddress }
-            try await writeLibrary(url, method: "DELETE", body: nil)
-        }
+        try await writeLibrary(target, method: included ? "PUT" : "DELETE",
+                               body: try JSONEncoder().encode(Write(channelUrl: channelURL)))
     }
 
     func searchChannel(_ channelURL: String, term: String, nextpage: String? = nil) async throws -> TVChannelPage {
@@ -644,34 +635,21 @@ struct TypeTypeAPI {
         return try await get("podcasts/episodes", query: query)
     }
 
-    /// These are account-level preferences shared with the Android and web clients.
-    /// Only a user explicitly opening account deletion triggers discovery.
-    /// The published 1.22 Go route responds 405 to a read-only GET /account.
-    /// A version number alone (notably a Kotlin build) does not establish support.
-    func accountDeletionInfo() async throws -> TVAccountDeletionInfo? {
-        guard !isGuestSession, let token = accountToken else { return nil }
-        let info = try await instance()
-        let parts = info.version.trimmingCharacters(in: CharacterSet(charactersIn: "v"))
-            .split(separator: ".").compactMap { Int($0) }
-        guard parts.count >= 2, parts[0] > 1 || (parts[0] == 1 && parts[1] >= 22),
-              accountToken == token else { return nil }
-        let (_, reply) = try await session.data(for: authorizedRequest(
-            base.appendingPathComponent("account"), method: "GET"
-        ))
-        guard let http = reply as? HTTPURLResponse, http.statusCode == 405,
-              accountToken == token else { return nil }
-        if let allow = http.value(forHTTPHeaderField: "Allow"),
-           !allow.uppercased().split(separator: ",").contains(where: {
-               $0.trimmingCharacters(in: .whitespaces) == "DELETE"
-           }) { return nil }
-        let identity: TVAccountDeletionIdentity = try await get("profile/account")
-        let profiles: TVAccountDeletionProfiles = try await get("profiles")
-        guard accountToken == token,
-              !profiles.profiles.isEmpty,
-              profiles.profiles.contains(where: { $0.id == profiles.activeProfileId })
-        else { return nil }
-        return TVAccountDeletionInfo(managedByOidc: identity.managedByOidc,
-            profileIDs: Set(profiles.profiles.map(\.id)), token: token)
+    /// The current Go server supports DELETE /account. Read only the
+    /// identity and profile information needed for confirmation and cleanup.
+    func accountDeletionInfo() async throws -> TVAccountDeletionInfo {
+        guard !isGuestSession, let token = accountToken else {
+            throw TypeTypeError.http(401, "account")
+        }
+        async let identity: TVAccountDeletionIdentity = get("profile/account")
+        async let profiles: TVAccountDeletionProfiles = get("profiles")
+        let (account, household) = try await (identity, profiles)
+        guard accountToken == token else { throw CancellationError() }
+        guard !household.profiles.isEmpty,
+              household.profiles.contains(where: { $0.id == household.activeProfileId })
+        else { throw TypeTypeError.unexpectedResponse }
+        return TVAccountDeletionInfo(managedByOidc: account.managedByOidc,
+            profileIDs: Set(household.profiles.map(\.id)), token: token)
     }
 
     /// The destructive request is never a capability probe, and is never
@@ -734,9 +712,8 @@ struct TypeTypeAPI {
         return try JSONDecoder().decode(TVServerSettings.self, from: data)
     }
 
-    /// Active playback presence from TypeType Server 1.17.1.
-    /// Unlike saved /progress these calls are ephemeral now-playing signals.
-    /// They are never required for decoding and tolerate older servers.
+    /// Active playback presence is separate from saved /progress and may
+    /// be disabled by the administrator. It must not block media playback.
     func sessionPlaybackStart(_ payload: TVPlaybackPresenceVideo) async throws {
         try await writeLibrary(
             base.appendingPathComponent("sessions/playback/start"),
@@ -764,8 +741,8 @@ struct TypeTypeAPI {
         let uniqueURLs = Array(Set(videos.map(\.url).filter { !$0.isEmpty }))
         guard !uniqueURLs.isEmpty, !isGuestSession else { return videos }
         var values: [String: Int64] = [:]
-        for start in stride(from: 0, to: uniqueURLs.count, by: 100) {
-            let group = Array(uniqueURLs[start..<min(start + 100, uniqueURLs.count)])
+        for start in stride(from: 0, to: uniqueURLs.count, by: 200) {
+            let group = Array(uniqueURLs[start..<min(start + 200, uniqueURLs.count)])
             do {
                 let result: [TVProgressDTO] = try await postJSON(
                     "progress/batch", payload: TVProgressBatchWrite(videoUrls: group)
@@ -776,7 +753,7 @@ struct TypeTypeAPI {
             } catch {
                 // Progress is optional decoration. Do not hide videos when the
                 // server/account cannot provide saved progress.
-                return videos
+                break
             }
         }
         // One existing settings snapshot per batch; no per-row GET/observer.
@@ -967,9 +944,9 @@ struct TypeTypeAPI {
                                body: try JSONEncoder().encode(Write(url: videoURL, place: place, hidden: hidden)))
     }
 
-    func dislikes() async throws -> [TVDislikedDTO] {
+    func dislikes(timeout: TimeInterval? = nil) async throws -> [TVDislikedDTO] {
         guard !isGuestSession else { return [] }
-        return try await get("dislikes")
+        return try await get("dislikes", timeout: timeout)
     }
 
     func setDislike(videoURL: String, enabled: Bool) async throws {
@@ -978,53 +955,48 @@ struct TypeTypeAPI {
         try await writeLibrary(url, method: enabled ? "POST" : "DELETE", body: nil)
     }
 
+    /// These writes use the exact URL resolved by the account membership
+    /// snapshot. Go upserts additions, so no duplicate-key recovery or
+    /// second read of the entire collection is necessary.
     func setFavorite(videoURL: String, enabled: Bool) async throws {
-        let saved = try await library(.favorites)
-        let match = saved.first { TVVideoIdentity.equivalent($0.url, videoURL) }
-        if enabled && match != nil { return }
-        guard enabled || match != nil else { return }
-        let url = try TVLibraryRoutes.mediaURL(
-            base: base, collection: "favorites",
-            videoURL: enabled ? videoURL : match!.url
-        )
-        do {
-            try await writeLibrary(url, method: enabled ? "POST" : "DELETE", body: nil)
-        } catch where enabled && TVServerErrorMapping.httpStatus(error) == 500 {
-            // The server uses INSERT rather than UPSERT; verify the row before
-            // treating an unavoidable concurrent duplicate as success.
-            if try await library(.favorites).contains(where: {
-                TVVideoIdentity.equivalent($0.url, videoURL)
-            }) { return }
-            throw TypeTypeError.http(500, "favorites")
-        }
+        guard !isGuestSession else { throw TypeTypeError.http(401, "favorites") }
+        let url = try TVLibraryRoutes.mediaURL(base: base, collection: "favorites",
+                                               videoURL: videoURL)
+        try await writeLibrary(url, method: enabled ? "POST" : "DELETE", body: nil)
     }
 
-    func setWatchLater(video: VideoItem, enabled: Bool) async throws {
-        let saved = try await library(.watchLater)
-        let match = saved.first { TVVideoIdentity.equivalent($0.url, video.url) }
-        if enabled && match != nil { return }
-        guard enabled || match != nil else { return }
-        let url: URL
+    func favoriteMembershipURLs(timeout: TimeInterval? = nil) async throws -> [String] {
+        guard !isGuestSession else { return [] }
+        struct Row: Decodable { let videoUrl: String }
+        let rows: [Row] = try await get("favorites", timeout: timeout)
+        return rows.map(\.videoUrl)
+    }
+
+    func setWatchLater(video: VideoItem, enabled: Bool, storedURL: String? = nil) async throws {
+        let target: URL
         let body: Data?
         if enabled {
-            url = base.appendingPathComponent("watch-later")
+            target = base.appendingPathComponent("watch-later")
             body = try JSONEncoder().encode(TVWatchLaterWrite(video: video))
         } else {
-            url = try TVLibraryRoutes.mediaURL(
-                base: base, collection: "watch-later", videoURL: match!.url
+            target = try TVLibraryRoutes.mediaURL(
+                base: base, collection: "watch-later", videoURL: storedURL ?? video.url
             )
             body = nil
         }
-        do {
-            try await writeLibrary(url, method: enabled ? "POST" : "DELETE", body: body)
-        } catch where enabled && TVServerErrorMapping.httpStatus(error) == 500 {
-            if try await library(.watchLater).contains(where: {
-                TVVideoIdentity.equivalent($0.url, video.url)
-            }) { return }
-            throw TypeTypeError.http(500, "watch-later")
-        }
+        try await writeLibrary(target, method: enabled ? "POST" : "DELETE", body: body)
     }
 
+    /// The Go server owns the SponsorBlock cache and upstream lookup.
+    /// No client-side third-party network request or full stream extraction.
+    func sponsorBlockSegments(videoID: String) async throws -> TVSponsorBlockSegmentsResponse {
+        guard videoID.count == 11, videoID.allSatisfy({
+            $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-")
+        }) else { throw TypeTypeError.unavailableFormat }
+        return try await get("sponsorblock/segments", query: [
+            URLQueryItem(name: "videoId", value: videoID)
+        ], timeout: 8)
+    }
 
     /// Android's library/progress API contract: GET progress/<encoded-video-url>,
     /// PUT progress?url=<video-url> with {"position": milliseconds}.

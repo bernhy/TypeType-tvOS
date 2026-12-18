@@ -251,10 +251,8 @@ enum SabrVideoQualityGroups {
 /// selection, media requests, buffering or the native audio pipeline.
 enum SabrAudioOptionLabel {
     static func bitrateKbps(_ raw: Int?) -> Int? {
-        guard let raw, raw > 0 else { return nil }
-        if raw <= 2_048 { return raw }             // Already kbit/s
-        let kbps = raw / 1_000                    // SABR bootstrap bits/s
-        return (1...2_048).contains(kbps) ? kbps : nil
+        guard let raw, (1...2_048).contains(raw) else { return nil }
+        return raw
     }
 
     static func text(for track: SabrBootstrap.Audio) -> String {

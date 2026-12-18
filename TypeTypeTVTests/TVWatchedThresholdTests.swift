@@ -11,16 +11,16 @@ final class TVWatchedThresholdTests: XCTestCase {
         )
     }
 
-    func testServerValueIsAuthoritativeButMissingDefaultsTo90Percent() throws {
-        XCTAssertEqual(TVWatchedThresholdPolicy.resolved(nil), 90)
+    func testServerValueIsAuthoritativeAndDefaultsToGoLastMinute() throws {
+        XCTAssertEqual(TVWatchedThresholdPolicy.resolved(nil), 0)
         XCTAssertEqual(TVWatchedThresholdPolicy.resolved(0), 0)
         XCTAssertEqual(TVWatchedThresholdPolicy.resolved(50), 50)
         XCTAssertEqual(TVWatchedThresholdPolicy.resolved(100), 100)
-        XCTAssertEqual(TVWatchedThresholdPolicy.resolved(49), 90)
-        XCTAssertEqual(TVWatchedThresholdPolicy.resolved(101), 90)
-        XCTAssertEqual(TVWatchedThresholdPolicy.resolved(-1), 90)
+        XCTAssertEqual(TVWatchedThresholdPolicy.resolved(49), 0)
+        XCTAssertEqual(TVWatchedThresholdPolicy.resolved(101), 0)
+        XCTAssertEqual(TVWatchedThresholdPolicy.resolved(-1), 0)
         let missing = try JSONDecoder().decode(TVServerSettings.self, from: Data("{}".utf8))
-        XCTAssertEqual(missing.effectiveWatchedThresholdPercent, 90)
+        XCTAssertEqual(missing.effectiveWatchedThresholdPercent, 0)
         let lastMinute = try JSONDecoder().decode(TVServerSettings.self,
                                                    from: Data(#"{"watchedThresholdPercent":0}"#.utf8))
         XCTAssertEqual(lastMinute.effectiveWatchedThresholdPercent, 0)
@@ -49,8 +49,8 @@ final class TVWatchedThresholdTests: XCTestCase {
 
     func testConfigurablePercentControlsBadgesResumeAndProgressEnrichment() {
         let item = video()
-        XCTAssertFalse(TVWatchedState.isWatched(item, positionMs: 107_999))
-        XCTAssertTrue(TVWatchedState.isWatched(item, positionMs: 108_000))
+        XCTAssertFalse(TVWatchedState.isWatched(item, positionMs: 59_999))
+        XCTAssertTrue(TVWatchedState.isWatched(item, positionMs: 60_000))
         XCTAssertTrue(TVWatchedState.isWatched(
             item, positionMs: 96_000, thresholdPercent: 80))
         XCTAssertFalse(TVContinueWatchingPolicy.isEligible(

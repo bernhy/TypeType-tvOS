@@ -6,7 +6,7 @@ struct TVSponsorBlockSegment: Decodable, Hashable {
     let category: String
     let action: String
 
-    // In-memory values and the direct SponsorBlock fallback are seconds.
+    // In-memory values are seconds; Go supplies milliseconds on the wire.
     init(startTime: Double, endTime: Double, category: String, action: String) {
         self.startTime = startTime
         self.endTime = endTime

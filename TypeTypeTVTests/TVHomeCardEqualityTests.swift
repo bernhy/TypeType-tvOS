@@ -670,8 +670,6 @@ final class TVHomeCardEqualityTests: XCTestCase {
     func testHomePaginationHonorsServerHasMoreAndCursorCycles() {
         let first = HomeRecommendations(items: [], nextCursor: "cursor-2", hasMore: true)
         XCTAssertEqual(TVHomePagingPolicy.nextCursor(first), "cursor-2")
-        let legacy = HomeRecommendations(items: [], nextCursor: "cursor-2", hasMore: nil)
-        XCTAssertEqual(TVHomePagingPolicy.nextCursor(legacy), "cursor-2")
         let serverComplete = HomeRecommendations(items: [], nextCursor: "cursor-2", hasMore: false)
         XCTAssertNil(TVHomePagingPolicy.nextCursor(serverComplete),
                      "hasMore=false must suppress even a nonempty cursor")

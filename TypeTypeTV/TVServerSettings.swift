@@ -1,7 +1,8 @@
 import Foundation
 
 /// Account-wide TypeType Server API v1 preference fields.
-/// Optional values allow compatible servers with older/defaulted settings.
+/// Optional fields allow partial local fixtures and defensive decoding; the Go
+/// server returns a complete persisted settings object.
 struct TVServerSettings: Decodable {
     var hideHomeRecommendations: Bool?
     var hideContinueWatching: Bool?

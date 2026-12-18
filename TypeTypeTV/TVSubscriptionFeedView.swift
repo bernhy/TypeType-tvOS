@@ -461,8 +461,7 @@ struct TVSubscriptionFeedView: View {
             let result = try await api.setAccountSetting(
                 "hideWatchedSubscriptionVideos", value: .boolean(hidden)
             )
-            // An older server might ignore unrecognised settings but still
-            // return 200. Only a matching value is a confirmed save.
+            // Only a matching persisted value is a confirmed save.
             guard result.hideWatchedSubscriptionVideos == hidden else {
                 watchedSettingError = TVL10n.value(
                     "subscriptions.feedSaveNotConfirmed"

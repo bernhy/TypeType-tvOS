@@ -20,7 +20,7 @@ enum SabrRetryAfter {
 /// Retry a transient transport error immediately in the network producer,
 /// while the native A/V renderer continues consuming its existing buffer.
 /// Only replay requests that are idempotent under the SABR server protocol:
-/// media GET, position, prefetch and segment-window polling. A fresh playback
+/// media GET, combined window and targeted prefetch. A fresh playback
 /// POST, a seek or a release must never be replayed here.
 struct SabrEarlyTransportRetryPolicy {
     let delaysMilliseconds: [UInt64]
@@ -36,9 +36,8 @@ struct SabrEarlyTransportRetryPolicy {
               parts[0] == "sabr", parts[1] == "playback",
               !parts[2].isEmpty else { return nil }
         switch parts[3] {
-        case "position": return "position"
+        case "window": return "window"
         case "prefetch": return "prefetch"
-        case "segments": return "segments"
         default: return nil
         }
     }
@@ -413,27 +412,6 @@ enum SabrResumeTrackFallbackPolicy {
         guard positionMs > 0, !initialized, attempt >= 3 else { return false }
         guard case SabrFailure.expired = error else { return false }
         return true
-    }
-}
-
-/// A new playback token alone cannot fix a VOD demand repeatedly stuck at the
-/// same timestamp. Escalate once per incident to a refreshed upstream session.
-/// This is intentionally *not* triggered by a later, unrelated buffering stall.
-enum SabrRecoveryRefreshPolicy {
-    static let sameStallToleranceMs: Int64 = 2_000
-
-    static func shouldRefresh(
-        attempt: Int,
-        currentFailurePositionMs: Int64,
-        previousFailurePositionMs: Int64?,
-        alreadyRefreshed: Bool
-    ) -> Bool {
-        guard attempt >= 2, !alreadyRefreshed,
-              let previousFailurePositionMs,
-              currentFailurePositionMs >= 0, previousFailurePositionMs >= 0
-        else { return false }
-        return max(currentFailurePositionMs, previousFailurePositionMs) -
-            min(currentFailurePositionMs, previousFailurePositionMs) <= sameStallToleranceMs
     }
 }
 

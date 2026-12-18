@@ -28,12 +28,12 @@ final class TVHLSResumePolicyTests: XCTestCase {
         ))
     }
 
-    func testNearlyCompletedVideoStartsFromZeroAtNinetyPercent() {
+    func testGoDefaultNearlyCompletedVideoStartsFromZeroAtLastMinute() {
         XCTAssertEqual(TVHLSResumePolicy.startSeconds(
-            savedPositionMs: 269_999, durationSeconds: 300, isLive: false
-        ), 269.999)
+            savedPositionMs: 239_999, durationSeconds: 300, isLive: false
+        ), 239.999)
         XCTAssertEqual(TVHLSResumePolicy.startSeconds(
-            savedPositionMs: 270_000, durationSeconds: 300, isLive: false
+            savedPositionMs: 240_000, durationSeconds: 300, isLive: false
         ), 0)
     }
 

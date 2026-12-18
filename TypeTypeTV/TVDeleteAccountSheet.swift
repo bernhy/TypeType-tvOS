@@ -65,8 +65,6 @@ struct TVDeleteAccountSheet: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(saving || confirmation.isEmpty)
-            } else if failure == nil {
-                Text("settings.accountDeleteUnsupported").foregroundStyle(.secondary)
             }
             if let failure {
                 Text(failure).foregroundStyle(.orange).multilineTextAlignment(.center)

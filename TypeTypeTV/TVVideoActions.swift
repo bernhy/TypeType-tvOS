@@ -352,10 +352,10 @@ final class TVHomeMenuCoordinator: ObservableObject {
     }
 
     func updateWatchLater(api: TypeTypeAPI, video: VideoItem,
-                          focusID: String, enabled: Bool) {
+                          focusID: String, enabled: Bool, knownStored: Bool = false) {
         run(focusID: focusID) {
-            try await api.setWatchLater(video: video, enabled: enabled)
-            TVWatchLaterMembership.shared.mark(video.url, present: enabled, api: api)
+            try await TVWatchLaterMembership.shared.setSaved(video, enabled: enabled, api: api,
+                                                             knownStored: knownStored)
             TVVideoMutationCenter.shared.record(
                 api: api, video: video, kind: .watchLater(added: enabled)
             )
@@ -553,7 +553,7 @@ private struct TVHomeCardMenuContents: View {
                 if watchLaterStatus == .saved {
                     Button(role: .destructive) {
                         model.updateWatchLater(api: api, video: video,
-                            focusID: focusID, enabled: false)
+                            focusID: focusID, enabled: false, knownStored: isWatchLaterEntry)
                     } label: {
                         Label("action.removeWatchLater", systemImage: "bookmark.slash")
                     }

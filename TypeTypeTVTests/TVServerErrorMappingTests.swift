@@ -72,7 +72,7 @@ final class TVServerErrorMappingTests: XCTestCase {
         XCTAssertTrue(problem.permitsYoutubeConnection)
         XCTAssertFalse(SabrRecoveryPolicy().canRetry(mapped, completedAttempts: 1, elapsedSeconds: 0))
         let legacy = try XCTUnwrap(TVServerErrorMapping.decoded(Data(#"{"code":"members_only"}"#.utf8)))
-        XCTAssertNotNil(legacy.youtubeWatchURL(for: "https://youtu.be/abc123def45"))
+        XCTAssertNil(legacy.youtubeWatchURL(for: "https://youtu.be/abc123def45"))
         XCTAssertFalse(legacy.permitsYoutubeConnection)
     }
 
@@ -106,7 +106,7 @@ final class TVServerErrorMappingTests: XCTestCase {
         XCTAssertEqual(TVLiveStreamDisplayPolicy.visible([upcoming, live, archive],
             hideLiveStreams: true, hideUpcomingStreams: false), [upcoming, archive])
         XCTAssertEqual(TVLiveStreamDisplayPolicy.visible([upcoming, live, archive],
-            hideLiveStreams: true), [archive])
+            hideLiveStreams: true), [upcoming, archive])
     }
 
     func test122OptionalRepresentationSizeDoesNotAffectSelection() throws {

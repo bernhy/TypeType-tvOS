@@ -6,7 +6,7 @@ import Combine
 /// Canonical ongoing-vs-post-live classification for cards, filtering,
 /// playback routing and progress. The server's isLiveContent also covers
 /// post-live recordings; isPostLive therefore always takes precedence.
-/// Keep the original server setting key for compatibility.
+/// Uses the account's independent live and upcoming broadcast settings.
 enum TVLiveStreamDisplayPolicy {
     /// Go 1.23 also marks archived broadcasts via isLiveContent and duration.
     static func isRecording(_ item: VideoItem) -> Bool {
@@ -27,10 +27,10 @@ enum TVLiveStreamDisplayPolicy {
     }
 
     static func visible(_ items: [VideoItem], hideLiveStreams: Bool,
-                        hideUpcomingStreams: Bool? = nil) -> [VideoItem] {
-        guard hideLiveStreams || hideUpcomingStreams == true else { return items }
+                        hideUpcomingStreams: Bool = false) -> [VideoItem] {
+        guard hideLiveStreams || hideUpcomingStreams else { return items }
         return items.filter { item in
-            if isUpcoming(item), let hideUpcomingStreams { return !hideUpcomingStreams }
+            if isUpcoming(item) { return !hideUpcomingStreams }
             return !hideLiveStreams || !isOngoing(item)
         }
     }
@@ -108,7 +108,7 @@ final class TVContentPreferences: ObservableObject {
     func withoutHiddenLivestreams(_ items: [VideoItem]) -> [VideoItem] {
         TVLiveStreamDisplayPolicy.visible(
             items, hideLiveStreams: settings?.hideSubscriptionLiveStreams == true,
-            hideUpcomingStreams: settings?.hideSubscriptionUpcomingStreams
+            hideUpcomingStreams: settings?.hideSubscriptionUpcomingStreams == true
         )
     }
 

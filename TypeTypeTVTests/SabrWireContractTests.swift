@@ -36,12 +36,12 @@ final class SabrWireContractTests: XCTestCase {
         XCTAssertNil(HardwareCodec.choose(from: model, maxHeight: 720, allowSoftware: true))
     }
 
-    func testSabrAudioBitrateDiagnosticsNormalizesRawBitsPerSecond() {
+    func testGoAudioBitrateDiagnosticsUseKbitsPerSecond() {
         XCTAssertEqual(SabrAudioBitrateDiagnostics.bitrateLabel(nil), "missing")
         XCTAssertEqual(SabrAudioBitrateDiagnostics.bitrateLabel(130), "130")
         XCTAssertEqual(
             SabrAudioBitrateDiagnostics.bitrateLabel(167_848),
-            "167 (rawBps=167848)"
+            "invalid(raw=167848)"
         )
         XCTAssertEqual(
             SabrAudioBitrateDiagnostics.bitrateLabel(0),
@@ -60,19 +60,19 @@ final class SabrWireContractTests: XCTestCase {
         XCTAssertEqual(audio.bitrate, 130)
         XCTAssertEqual(SabrAudioOptionLabel.text(for: audio), "Deutsch · 130 kbit/s")
 
-        // Authenticated SABR bootstraps can deliver bps on 1.19.1.
-        // Never display the raw bps figure as kbit/s.
+        // The Go contract uses kbit/s. Reject implausible units instead
+        // of silently converting old server values.
         let old = SabrBootstrap.Audio(
             itag: 140, codec: "mp4a.40.2", mimeType: "audio/mp4",
             audioTrackId: nil, audioTrackName: "Deutsch", audioLocale: "de",
             isOriginal: true, deliveryMethod: "sabr", bitrate: 130_252
         )
-        XCTAssertEqual(SabrAudioOptionLabel.text(for: old), "Deutsch · 130 kbit/s")
+        XCTAssertEqual(SabrAudioOptionLabel.text(for: old), "Deutsch")
         XCTAssertEqual(SabrAudioOptionLabel.bitrateKbps(nil), nil)
-        XCTAssertEqual(SabrAudioOptionLabel.bitrateKbps(167_848), 167)
-        XCTAssertEqual(SabrAudioOptionLabel.bitrateKbps(109_365), 109)
-        XCTAssertEqual(SabrAudioOptionLabel.bitrateKbps(179_957), 179)
-        XCTAssertEqual(SabrAudioOptionLabel.bitrateKbps(69_305), 69)
+        XCTAssertNil(SabrAudioOptionLabel.bitrateKbps(167_848))
+        XCTAssertNil(SabrAudioOptionLabel.bitrateKbps(109_365))
+        XCTAssertNil(SabrAudioOptionLabel.bitrateKbps(179_957))
+        XCTAssertNil(SabrAudioOptionLabel.bitrateKbps(69_305))
         XCTAssertEqual(SabrAudioOptionLabel.bitrateKbps(130), 130)
         XCTAssertNil(SabrAudioOptionLabel.bitrateKbps(-20))
         XCTAssertNil(SabrAudioOptionLabel.bitrateKbps(0))

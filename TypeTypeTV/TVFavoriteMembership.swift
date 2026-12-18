@@ -10,13 +10,12 @@ final class TVFavoriteMembership: ObservableObject {
 
     @Published private(set) var videoKeys = Set<String>()
     @Published private(set) var dislikedKeys = Set<String>()
-    @Published private(set) var supportsDislikes = false
     private var favoriteURLs: [String: String] = [:]
     private var dislikedURLs: [String: String] = [:]
     private var changing = Set<String>()
 
     func hasSnapshot(api: TypeTypeAPI) -> Bool {
-        loaded && scope == api.metadataCacheScope
+        favoritesLoaded && dislikesLoaded && scope == api.metadataCacheScope
     }
 
     func dislikes(_ url: String) -> Bool { dislikedKeys.contains(Self.videoKey(url)) }
@@ -26,8 +25,7 @@ final class TVFavoriteMembership: ObservableObject {
     func setReaction(video: VideoItem, dislike: Bool, enabled: Bool, api: TypeTypeAPI) async throws {
         let requestScope = api.metadataCacheScope
         let key = Self.videoKey(video.url)
-        guard !api.isGuestSession, hasSnapshot(api: api),
-              !dislike || supportsDislikes else { throw TypeTypeError.unexpectedResponse }
+        guard !api.isGuestSession, hasSnapshot(api: api) else { throw TypeTypeError.unexpectedResponse }
         guard changing.insert(key).inserted else { throw CancellationError() }
         defer { if scope == requestScope { changing.remove(key) } }
         let storedURL = (dislike ? (dislikedURLs[key] ?? favoriteURLs[key]) :
@@ -63,11 +61,13 @@ final class TVFavoriteMembership: ObservableObject {
         TVVideoCardStatusCenter.changed(videoURL: video.url, scope: requestScope)
     }
     private var scope = ""
-    private var loaded = false
+    private var favoritesLoaded = false
+    private var dislikesLoaded = false
     private var fetch: Task<Void, Never>?
+    private var generation = 0
     private var lastFailure: Date?
     // Changes during the initial GET must override its potentially older data.
-    private var pendingMutations: [String: Bool] = [:]
+    private var pendingMutations: [String: (url: String, present: Bool)] = [:]
 
     private init() {}
 
@@ -85,56 +85,67 @@ final class TVFavoriteMembership: ObservableObject {
             invalidate()
             scope = key
         }
-        guard !loaded else { return }
+        guard !favoritesLoaded || !dislikesLoaded else { return }
         if let lastFailure, Date().timeIntervalSince(lastFailure) < 12 { return }
         if let fetch {
             await fetch.value
             return
         }
 
+        let expected = generation
+        let needsFavorites = !favoritesLoaded
+        let needsDislikes = !dislikesLoaded
         let task = Task { @MainActor in
-            do {
-                async let likes = api.library(.favorites)
-                async let dislikes = try? api.dislikes()
-                let (items, negative) = try await (likes, dislikes)
-                guard !Task.isCancelled, scope == key, api.metadataCacheScope == key else { return }
-                favoriteURLs = Dictionary(items.map { (Self.videoKey($0.url), $0.url) },
+            async let likes = Self.loadFavorites(api: api, needed: needsFavorites)
+            async let dislikes = Self.loadDislikes(api: api, needed: needsDislikes)
+            let (items, negative) = await (likes, dislikes)
+            guard !Task.isCancelled, scope == key, generation == expected,
+                  api.metadataCacheScope == key else { return }
+            if let items {
+                favoriteURLs = Dictionary(items.map { (Self.videoKey($0), $0) },
                                           uniquingKeysWith: { first, _ in first })
-                dislikedURLs = Dictionary((negative ?? []).map { (Self.videoKey($0.videoUrl), $0.videoUrl) },
+                for (videoKey, mutation) in pendingMutations {
+                    if mutation.present { favoriteURLs[videoKey] = mutation.url }
+                    else { favoriteURLs.removeValue(forKey: videoKey) }
+                }
+                videoKeys = Set(favoriteURLs.keys)
+                favoritesLoaded = true
+                pendingMutations.removeAll()
+            }
+            if let negative {
+                dislikedURLs = Dictionary(negative.map { (Self.videoKey($0.videoUrl), $0.videoUrl) },
                                           uniquingKeysWith: { first, _ in first })
                 dislikedKeys = Set(dislikedURLs.keys)
-                supportsDislikes = negative != nil && !api.isGuestSession
-                var snapshot = Set(items.map { Self.videoKey($0.url) })
-                for (videoKey, present) in pendingMutations {
-                    if present { snapshot.insert(videoKey) }
-                    else { snapshot.remove(videoKey) }
-                }
-                videoKeys = snapshot
-                loaded = true
-                TVVideoCardStatusCenter.changedAll(scope: key)
-                lastFailure = nil
-                pendingMutations.removeAll()
-            } catch is CancellationError {
-                return
-            } catch {
-                if !Task.isCancelled && scope == key {
-                    lastFailure = Date()
-                }
+                dislikesLoaded = true
             }
+            if items != nil || negative != nil {
+                TVVideoCardStatusCenter.changedAll(scope: key)
+            }
+            lastFailure = favoritesLoaded && dislikesLoaded ? nil : Date()
         }
         fetch = task
         await task.value
-        if scope == key {
+        if scope == key, generation == expected {
             fetch = nil
-            if loaded { pendingMutations.removeAll() }
+            if favoritesLoaded { pendingMutations.removeAll() }
         }
+    }
+
+    private static func loadFavorites(api: TypeTypeAPI, needed: Bool) async -> [String]? {
+        guard needed else { return nil }
+        return try? await api.favoriteMembershipURLs(timeout: 12)
+    }
+
+    private static func loadDislikes(api: TypeTypeAPI, needed: Bool) async -> [TVDislikedDTO]? {
+        guard needed else { return nil }
+        return try? await api.dislikes(timeout: 12)
     }
 
     func mark(_ url: String, present: Bool, api: TypeTypeAPI) {
         guard api.metadataCacheScope == scope else { return }
         let key = Self.videoKey(url)
-        if !loaded || fetch != nil {
-            pendingMutations[key] = present
+        if !favoritesLoaded || fetch != nil {
+            pendingMutations[key] = (url, present)
         }
         if present {
             videoKeys.insert(key)
@@ -147,6 +158,7 @@ final class TVFavoriteMembership: ObservableObject {
     }
 
     func invalidate() {
+        generation &+= 1
         TVVideoCardStatusCenter.changedAll(scope: scope)
         fetch?.cancel()
         fetch = nil
@@ -155,9 +167,9 @@ final class TVFavoriteMembership: ObservableObject {
         dislikedKeys = []
         favoriteURLs = [:]
         dislikedURLs = [:]
-        supportsDislikes = false
         changing.removeAll()
-        loaded = false
+        favoritesLoaded = false
+        dislikesLoaded = false
         lastFailure = nil
         pendingMutations.removeAll()
     }

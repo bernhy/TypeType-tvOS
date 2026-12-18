@@ -1,6 +1,6 @@
 # TypeType tvOS — implementation and server compatibility
 
-> Audited 2026-11-24 (historical main baseline; DeArrow integrated 2026-11-25). Client baseline: `bernhy/TypeType-tvOS` `main` at `e4d44d462620`. Server contract baseline: official `TypeType-Video/TypeType-Server` **v1.19.1** (`8fc0b3aab7c0`). This is a **code/API inventory**, not a claim that every feature has been exercised on every Apple TV. Consult [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) for historical commits and [../TESTING.md](../TESTING.md) for QA.
+> Current server contract audited 2026-12-18: **Go only**, TypeType v1.23.0 server component `4b45b8d287f1` and upstream Go `main` `57d49e259590`. The November device/CI checkpoints below are historical, not verification of the new changes. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [../TESTING.md](../TESTING.md).
 
 ## Status vocabulary
 
@@ -12,11 +12,11 @@
 
 ## Server / client architecture
 
-| Layer | Official TypeType Server v1.19.1 | tvOS `main` | Status / boundary |
+| Layer | Current TypeType Go server | tvOS `main` | Status / boundary |
 | --- | --- | --- | --- |
 | Discovery | `/api/instance`, `/api/recommendations/home`, `/api/search`, `/api/search/filters` | `TypeTypeAPI`, Home, Search | Implemented; search continuation tokens kept opaque |
 | YouTube VOD metadata | `/api/streams/youtube/sabr/bootstrap` and stream/metadata routes | `SabrService` in `SabrAPI.swift` | Implemented; actual SABR playback is separate from the web player |
-| SABR playback | `POST /api/sabr/playback/{videoId}`; seek, position, prefetch, windows/segments, state and DELETE | Native URLSession transport, bounded cache, in-memory fMP4 demux and CoreMedia renderers | Device-confirmed H.264/AAC playback/fast seek; other codecs/conditions need wider QA |
+| SABR playback | `POST /api/sabr/playback/{videoId}`; seek, combined `/window`, targeted `/prefetch` and DELETE | Native URLSession transport, bounded cache, in-memory fMP4 demux and CoreMedia renderers | Device-confirmed H.264/AAC playback/fast seek; other codecs/conditions need wider QA |
 | Other media | Stream routes, HLS sources and provider-specific proxy/manifest routes | `TVHLSPlayback` using `AVPlayerViewController` | Implemented when a compatible HLS URL is available; no tvOS-specific server transcoder or HLS bridge |
 | Accounts | `/api/auth/*`, `/api/auth/me`, `/api/settings` | Password login, guest where allowed, device pairing where supported, refresh and per-origin Keychain | Implemented; device-code flow depends on the deployment |
 | History / progress | `/api/history`, saved positions, watched-state routes, playback-presence routes | Library history, Continue Watching, session start/progress/stop, immediate local badge refresh | Implemented; server account history remains authoritative |
@@ -25,14 +25,23 @@
 
 The tvOS client uses public tvOS 26 SwiftUI, AVFoundation/CoreMedia/VideoToolbox and URLSession APIs; minimum target is Apple TV 4K (2017). `AVSampleBufferVideoRenderer` does **not** reveal the actual hardware/software decoder chosen for each frame. The `allowSoftwareDecode` preference permits an otherwise-filtered representation; it does not bundle a custom decoder.
 
+## Current Go-only API contract (2026-12-18)
+
+- The client does not detect or accommodate Kotlin/older server versions. Instance/API-version validation, session errors, network retry and disabled-feature errors remain.
+- The combined SABR `POST /api/sabr/playback/{sessionId}/window` sets position, registers demand and returns ready/pending segments. It replaces three sequential requests on a ready window. Polling still obeys server retry hints; targeted fragment prefetch and genuine session recovery remain. The ignored `refreshUpstream` parameter is gone.
+- Favorites and Watch Later use direct idempotent Go add operations and exact stored URLs for removal, resolved from the account-scoped membership snapshots; no list read before every write. Favorites use URL-only decoding, and successful membership responses are retained if the other reaction query fails. History progress batches use up to 200 IDs (Go limit).
+- Account deletion reads only account/profile and household profiles; explicit confirmation remains. Settings writes use the returned persisted settings rather than fetching them again. Group membership uses the same JSON body for PUT and DELETE.
+- SponsorBlock metadata is requested through TypeType, not directly from the third-party service. Packet transfer, TLS protection, permission checks, provider errors, and thumbnail fallbacks are not legacy-server compatibility.
+
+
 ## TypeType 1.20.0 — subscriptions feed (2026-11-26)
 
 - The tvOS subscription feed has a **single native control row**: a watched/unwatched toggle, newest/oldest server-cursor sort, local **All / Today / This week / This month** date filter, and Refresh on the right. No redundant watched toggle was added to Settings.
-- The watched toggle saves **`hideWatchedSubscriptionVideos`** through the existing account-scoped `PUT /api/settings` and accepts success only when the returned account settings confirm the value. A rejected/unsupported value shows a red error and does not alter the visible filter.
+- The watched toggle saves **`hideWatchedSubscriptionVideos`** through the existing account-scoped `PUT /api/settings` and accepts success only when the returned account settings confirm the value. A rejected value shows a red error and does not alter the visible filter.
 - The date filter does not add an API query; it filters existing video timestamps in the device's calendar/time zone. `order=newest|oldest` is sent consistently on *every* `/subscriptions/feed` cursor request.
 - Watched filtering uses the existing server account threshold and batched `/progress/batch` results. New rows are published only after progress settles, without briefly showing watched videos. Returning from playback or marking a video watched updates the affected list entries from existing local progress, with no extra per-card network work.
 - Following server issue #443, auto paging stops after **three consecutive pages with no new visible videos**, including when a completely filtered first page has no tile to trigger loading. Manual **Load more** remains available. The initial Siri Remote focus stays on the first video; Up accesses the header controls and Down returns to the same card.
-- The Web frontend also exposes this preference in Settings, but tvOS intentionally keeps it only on the feed. Go server support is not required; Kotlin continues to be the selected backend. Performance and Siri Remote behavior require a device-level check.
+- The Web frontend also exposes this preference in Settings, but tvOS intentionally keeps it only on the feed. The current Go server is required. Performance and Siri Remote behavior require a device-level check.
 
 ## Implemented tvOS features
 
@@ -50,11 +59,11 @@ The tvOS client uses public tvOS 26 SwiftUI, AVFoundation/CoreMedia/VideoToolbox
 | Buffering | Configurable forward/back buffer and disk limit; bounded two-stage producer/decoder pipeline and cache-aware reporting | Implemented. A requested 180-second window is a target, not proof that 180 seconds are actually downloaded |
 | Overlays | Startup poster fades only after display-ready and running clock; image reference released after fade; SponsorBlock notices/manual and automatic actions; creator end-screen cards | Implemented. End screens support supported YouTube video/channel/playlist links, not arbitrary websites |
 | Language / security | German default; English/French/Spanish localization; HTTPS and explicit private-host HTTP; per-origin certificate fingerprint trust; Keychain credentials | Implemented; security and UI checks remain required across devices |
-| Diagnostics | Hardware codec probe, native transport/renderer diagnostics, safe HTTP error classification, bitrates in audio-track picker | Implemented; SABR audio bitrate may arrive in bits/s or kbit/s and is normalised **for display only** |
+| Diagnostics | Hardware codec probe, native transport/renderer diagnostics, safe HTTP error classification, bitrates in audio-track picker | Implemented; Go SABR audio bitrate is supplied in kbit/s; invalid values are hidden |
 
-### Watched threshold: v1.19.1 server compatibility
+### Watched threshold: current Go server
 
-The official v1.19.1 `SettingsItem` exposes `watchedThresholdPercent` through `GET/PUT /api/settings`. The tvOS Content picker supports `0` and `50…100`. `0` means **last minute for VOD longer than 60 seconds**, or **90% for videos up to 60 seconds**. An explicit percentage follows that percentage. On older servers that omit the property, the client falls back to **90%**; missing data must not be mistaken for the official default. The shared client policy drives card badges, Continue Watching eligibility, resume from zero on completed VOD, and watched actions; Shorts restart from zero and live streams are excluded from VOD watched/progress badges. Writes serialize, then perform a **single user-triggered GET** to verify persistence; this is not a per-card or per-focus request. Confirmed against a running v1.19.1 deployment after its independently versioned server component was installed.
+The Go server settings contract exposes `watchedThresholdPercent` through `GET/PUT /api/settings`. The tvOS Content picker supports `0` and `50…100`. `0` means **last minute for VOD longer than 60 seconds**, or **90% for videos up to 60 seconds**. An explicit percentage follows that percentage. When settings are not loaded, the client uses the Go default `0`. The shared client policy drives card badges, Continue Watching eligibility, resume from zero on completed VOD, and watched actions; Shorts restart from zero and live streams are excluded from VOD watched/progress badges. Writes serialize and verify the persisted value in the PUT response; no follow-up GET is needed.
 
 The **main TypeType monorepo tag alone is not sufficient to identify submodule source revisions**. In the audited v1.19.1 tag, submodule gitlinks may point to older source while each component (Server/Frontend/Token/Downloader) has its own `v1.19.1` release tag. Operators building a unified self-hosted stack should verify the **component checkout/installed binary**, not just the parent tag or a stamped version label. This is deployment guidance; the tvOS client does not manage the server's build/update script.
 
@@ -70,7 +79,7 @@ The **main TypeType monorepo tag alone is not sufficient to identify submodule s
 
 - Native SwiftUI focus/defaultFocus with screen-local focus restoration, avoiding network requests triggered by every focus move; `TVVideoCardStatusCenter` and `TVVideoMutationCenter` make targeted status updates instead of invalidating whole grids.
 - `TVStreamMetadataCache` coalesces/bounds metadata fetches; Home resume metadata is deferred/batched and merges without overwriting account progress. Paginated feeds/history load on approach rather than eagerly fetching everything.
-- Home and subscription context menus offer hiding for signed-in accounts without waiting for favorites/dislikes, Watch Later or stream metadata. On the Go server the hide write is independent (`PUT /api/hidden-videos`). Older servers without this endpoint may reject the action. Watch Later membership uses one account-scoped URL-only decode of the existing list response with a short request timeout and explicit retry on failure; no per-card requests. Home reuses recommendation metadata before the progress batch finishes.
+- Home and subscription context menus offer hiding for signed-in accounts without waiting for favorites/dislikes, Watch Later or stream metadata. On the Go server the hide write is independent (`PUT /api/hidden-videos`). Watch Later membership uses one account-scoped URL-only decode of the existing list response with a short request timeout and explicit retry on failure; no per-card requests. Home reuses recommendation metadata before the progress batch finishes.
 - SABR network producer and renderer consumer are separated by a bounded ordered mailbox. Disk cache has a configured cap; reported coverage uses contiguous **both-track** availability. Parallel segment work is bounded. Early recovery cannot promise a gapless handoff.
 - No extra network or media work is introduced by the v1.19.1 audio-bitrate display fix (`main` `e4d44d46`).
 
@@ -95,11 +104,11 @@ Hardware feedback after the v1.19.1 server update confirmed persistence of `watc
 
 ## TypeType 1.22.0 compatibility (2026-12-08)
 
-- SponsorBlock wire timestamps are milliseconds, converted once on decoding. Direct SponsorBlock fallback already uses seconds. The long-video regression has a dedicated unit test.
+- SponsorBlock wire timestamps are milliseconds, converted once on decoding. When bootstrap does not include segments, the client calls the authenticated Go `/api/sponsorblock/segments` endpoint; the current server returns skip and POI actions, not the additional actions formerly requested directly from SponsorBlock. The long-video regression has a dedicated unit test.
 - Optional `hideSubscriptionUpcomingStreams` separates upcoming streams/premieres from running lives in the existing global list policy. Old servers omitting the field retain the previous filter and do not display the new switch. Upcoming rows have their own badge; existing live transport routing remains intact.
 - Guest JWT subjects suppress history, progress and search-history calls without extra identity requests. Signed-in account behavior is retained. Top Shelf remains account-only.
-- Typed YouTube restrictions retain the reason, a canonical matching YouTube watch QR, and an optional TypeType account connection QR to `/youtube-session` only when explicitly available. QR codes are local and contain no token. Legacy typed Kotlin errors can use the current video's validated ID. A failed resume offers an explicit start at zero; bounded retries remain in place.
+- Typed YouTube restrictions retain the reason, a canonical matching YouTube watch QR, and an optional TypeType account connection QR to `/youtube-session` only when explicitly available. QR codes are local and contain no token. A failed resume offers an explicit start at zero; bounded retries remain in place.
 - Video/audio option rows display the optional positive `contentLength` for the individual representation; missing values are omitted. No bandwidth estimator, speed test, auto-quality or codec-selection change was introduced.
 - Account deletion is a separate, explicit Settings action. Discovery requires 1.22+, a read-only 405 response at `/account`, and valid account/profile responses; this is a compatibility heuristic, not a standardized capability advertisement. No destructive probe, automatic DELETE retry, or deletion of other household accounts. Password or managed-account email and a second destructive confirmation are required. Only HTTP 204 is success; profile IDs from the server constrain local cleanup.
-- The 1.22 Go and frontend contracts are verified from source; the released Kotlin tag did not expose a matching new source revision in the audit. Live Kotlin support and actual tvOS device behavior still require verification. Plugins and server code are out of scope.
+- The current Go contracts are verified from source; actual Apple TV behavior still requires device verification. Server code is unchanged.
 - Code commits: `2fa2d7b`, `0e7269a`, `28607e9`, `4510b75`, `d9eef96`. CI and device tests are not assumed successful until observed.

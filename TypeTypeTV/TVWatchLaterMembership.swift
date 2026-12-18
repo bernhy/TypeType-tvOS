@@ -55,6 +55,32 @@ final class TVWatchLaterMembership: ObservableObject {
                          saved: contains(videoURL))
     }
 
+    /// Resolve the exact server URL only on explicit actions, never per tile.
+    /// When no snapshot exists, load it once before a write to avoid alias
+    /// duplicates and deleting the wrong row.
+    func setSaved(_ video: VideoItem, enabled: Bool, api: TypeTypeAPI,
+                  knownStored: Bool = false) async throws {
+        let key = scopeKey(for: api)
+        if key != scope { resetScope(key) }
+        // The Watch Later library row itself proves its exact stored URL.
+        if knownStored && !enabled {
+            try await api.setWatchLater(video: video, enabled: false, storedURL: video.url)
+            guard scope == key, scopeKey(for: api) == key else { throw CancellationError() }
+            mark(video.url, present: false, api: api)
+            return
+        }
+        await ensureLoaded(api: api)
+        guard scope == key, scopeKey(for: api) == key, loaded else {
+            throw TypeTypeError.unexpectedResponse
+        }
+        let match = urls.first { TVVideoIdentity.equivalent($0, video.url) }
+        if enabled && match != nil { return }
+        guard enabled || match != nil else { return }
+        try await api.setWatchLater(video: video, enabled: enabled, storedURL: match)
+        guard scope == key, scopeKey(for: api) == key else { throw CancellationError() }
+        mark(match ?? video.url, present: enabled, api: api)
+    }
+
     func retryLoading(api: TypeTypeAPI) async {
         if scopeKey(for: api) == scope { lastFailure = nil }
         await ensureLoaded(api: api)
@@ -62,17 +88,7 @@ final class TVWatchLaterMembership: ObservableObject {
 
     func ensureLoaded(api: TypeTypeAPI) async {
         let key = scopeKey(for: api)
-        if key != scope {
-            generation &+= 1
-            fetch?.cancel()
-            fetch = nil
-            scope = key
-            urls = []
-            indexedVideoKeys = []
-            loaded = false
-            lastFailure = nil
-            pendingMutations.removeAll()
-        }
+        if key != scope { resetScope(key) }
         guard !loaded else { return }
         if let lastFailure, Date().timeIntervalSince(lastFailure) < 12 { return }
         if let fetch {
@@ -133,17 +149,19 @@ final class TVWatchLaterMembership: ObservableObject {
         // other saved videos must remain discoverable by the next GET.
     }
 
-    func invalidate() {
+    private func resetScope(_ key: String) {
         generation &+= 1
         TVVideoCardStatusCenter.changedAll(scope: scope)
         fetch?.cancel()
         fetch = nil
-        scope = ""
+        scope = key
         urls = []
         indexedVideoKeys = []
         loaded = false
         lastFailure = nil
         pendingMutations.removeAll()
     }
+
+    func invalidate() { resetScope("") }
 }
 

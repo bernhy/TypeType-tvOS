@@ -80,13 +80,7 @@ final class SabrTransportTests: XCTestCase {
                     #"{"sessionId":"fresh","generation":8,"ready":false,"status":"IDLE"}"#.utf8
                 ))
             }
-            if path == "/api/sabr/playback/fresh/position" {
-                return (204, Data())
-            }
-            if path == "/api/sabr/playback/fresh/prefetch" {
-                return (202, Data())
-            }
-            if path == "/api/sabr/playback/fresh/segments" {
+            if path == "/api/sabr/playback/fresh/window" {
                 return (200, Data("""
                 {
                   "sessionId":"fresh","generation":8,"ready":true,
@@ -120,9 +114,7 @@ final class SabrTransportTests: XCTestCase {
         let trace = lock.withLock { requests }
         XCTAssertEqual(trace, [
             "/api/sabr/playback/abc123def45",
-            "/api/sabr/playback/fresh/position",
-            "/api/sabr/playback/fresh/prefetch",
-            "/api/sabr/playback/fresh/segments",
+            "/api/sabr/playback/fresh/window",
             "/api/sabr/playback/fresh/seek"
         ])
     }
@@ -141,10 +133,10 @@ final class SabrTransportTests: XCTestCase {
         XCTAssertEqual(unavailable, false)
         MockSabrProtocol.use { _ in (404, Data()) }
         let unsupported = await service.serverHealth()
-        XCTAssertNil(unsupported)
+        XCTAssertEqual(unsupported, false)
         MockSabrProtocol.use { _ in (200, Data("<html>SPA</html>".utf8)) }
         let wrongBackend = await service.serverHealth()
-        XCTAssertNil(wrongBackend)
+        XCTAssertEqual(wrongBackend, false)
     }
 
     func testTransientHTTP503IsRetriedBeforeDecoderMailboxRunsDry() async throws {
@@ -198,9 +190,7 @@ final class SabrTransportTests: XCTestCase {
         var startRequests = 0
         MockSabrProtocol.use { req in
             let path = req.url?.path ?? ""
-            if path.hasSuffix("/position") { return (204, Data()) }
-            if path.hasSuffix("/prefetch") { return (202, Data()) }
-            if path.hasSuffix("/segments") {
+            if path.hasSuffix("/window") {
                 lock.lock()
                 windowRequests += 1
                 let attempt = windowRequests
@@ -237,14 +227,11 @@ final class SabrTransportTests: XCTestCase {
             method: "POST", path: "sabr/playback/abc123def45"
         ), "session-start")
         XCTAssertEqual(SabrHTTPFailureStage.classify(
-            method: "POST", path: "sabr/playback/\(sensitive)/segments"
-        ), "segments")
+            method: "POST", path: "sabr/playback/\(sensitive)/window"
+        ), "window")
         XCTAssertEqual(SabrHTTPFailureStage.classify(
             method: "POST", path: "sabr/playback/\(sensitive)/prefetch"
         ), "prefetch")
-        XCTAssertEqual(SabrHTTPFailureStage.classify(
-            method: "POST", path: "sabr/playback/\(sensitive)/position"
-        ), "position")
         XCTAssertEqual(SabrHTTPFailureStage.classify(
             method: "POST", path: "sabr/playback/\(sensitive)/seek"
         ), "session-seek")
@@ -264,7 +251,7 @@ final class SabrTransportTests: XCTestCase {
             method: "GET", path: "some/custom/path/\(sensitive)"
         ), "other")
         XCTAssertFalse(SabrHTTPFailureStage.classify(
-            method: "POST", path: "sabr/playback/\(sensitive)/segments"
+            method: "POST", path: "sabr/playback/\(sensitive)/window"
         ).contains(sensitive))
     }
 
@@ -289,7 +276,7 @@ final class SabrTransportTests: XCTestCase {
         XCTAssertEqual(lock.withLock { attempts }, 1)
     }
 
-    func testActualSabrPositionPrefetchSegmentsSequence() async throws {
+    func testGoCombinedSabrWindowUsesOneRequest() async throws {
         let lock = NSLock()
         var paths: [String] = []
         MockSabrProtocol.use { request in
@@ -297,7 +284,7 @@ final class SabrTransportTests: XCTestCase {
             lock.lock()
             paths.append(path)
             lock.unlock()
-            if path.hasSuffix("/segments") {
+            if path.hasSuffix("/window") {
                 return (200, Data("""
                 {
                   "sessionId":"example","generation":7,"ready":true,
@@ -311,8 +298,6 @@ final class SabrTransportTests: XCTestCase {
                 }
                 """.utf8))
             }
-            if path.hasSuffix("/position") { return (204, Data()) }
-            if path.hasSuffix("/prefetch") { return (202, Data()) }
             return (404, Data())
         }
         let service = try fixtureService()
@@ -329,29 +314,20 @@ final class SabrTransportTests: XCTestCase {
         XCTAssertEqual(received.generation, 7)
         XCTAssertEqual(received.video?.segments.first?.startMs, 5_000)
         let requests = lock.withLock { paths }
-        XCTAssertEqual(requests.count, 3)
-        XCTAssertTrue(requests[0].hasSuffix("/position"))
-        XCTAssertTrue(requests[1].hasSuffix("/prefetch"))
-        XCTAssertTrue(requests[2].hasSuffix("/segments"))
+        XCTAssertEqual(requests, ["/api/sabr/playback/example/window"])
     }
 
-    func testWindowReissuesTargetedPrefetchWhenLaterTrackRemainsPending() async throws {
-        // Server 1.17.1: /prefetch registers missing segment demands;
-        // /segments only polls the cache. The next missing track can appear
-        // after the first /prefetch completes its forward seek.
+    func testGoWindowPollsPendingDemandOnSameSession() async throws {
+        // A 202 response is retried on the same combined Go endpoint.
         let lock = NSLock()
         var paths: [String] = []
-        var prefetched = 0
         MockSabrProtocol.use { request in
             let path = request.url?.path ?? ""
             lock.lock()
             paths.append(path)
-            if path.hasSuffix("/prefetch") { prefetched += 1 }
-            let count = prefetched
+            let count = paths.count
             lock.unlock()
-            if path.hasSuffix("/position") { return (204, Data()) }
-            if path.hasSuffix("/prefetch") { return (202, Data()) }
-            if path.hasSuffix("/segments") {
+            if path.hasSuffix("/window") {
                 if count < 2 {
                     return (202, Data(
                         #"{"ready":false,"generation":4,"status":"repositioning","retryAfterMs":150}"#.utf8))
@@ -366,44 +342,17 @@ final class SabrTransportTests: XCTestCase {
             }
             return (404, Data())
         }
-        let api = try TypeTypeAPI(address: "https://mock.local")
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [MockSabrProtocol.self]
-        let service = SabrService(
-            api: api, session: URLSession(configuration: configuration),
-            prefetchInterval: 0.05
-        )
-        let received = try await service.window(
+        let received = try await fixtureService().window(
             sessionId: "example", selection: fixtureSelection(), generation: 4,
             positionMs: 58_907
         )
         XCTAssertTrue(received.ready)
         let actual = lock.withLock { paths }
-        XCTAssertEqual(actual.count, 5)
-        XCTAssertTrue(actual[0].hasSuffix("/position"))
-        XCTAssertTrue(actual[1].hasSuffix("/prefetch"))
-        XCTAssertTrue(actual[2].hasSuffix("/segments"))
-        XCTAssertTrue(actual[3].hasSuffix("/prefetch"))
-        XCTAssertTrue(actual[4].hasSuffix("/segments"))
-    }
-
-    func testPrefetchIntervalIsBoundedAndDoesNotFloodServer() {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        XCTAssertTrue(SabrWindowPrefetchPolicy.shouldRefresh(last: nil, now: now))
-        XCTAssertFalse(SabrWindowPrefetchPolicy.shouldRefresh(
-            last: now, now: now.addingTimeInterval(4.99)))
-        XCTAssertTrue(SabrWindowPrefetchPolicy.shouldRefresh(
-            last: now, now: now.addingTimeInterval(5.01)))
-        XCTAssertFalse(SabrWindowPrefetchPolicy.shouldRefresh(
-            last: now, now: now.addingTimeInterval(0.04), interval: 0.01))
-        // Foundation Date stores floating-point seconds; avoid asserting at
-        // an exact 50-ms boundary that can round to 49.999... ms.
-        XCTAssertTrue(SabrWindowPrefetchPolicy.shouldRefresh(
-            last: now, now: now.addingTimeInterval(0.06), interval: 0.01))
+        XCTAssertEqual(actual, Array(repeating: "/api/sabr/playback/example/window", count: 2))
     }
 
     func testProgressiveFragmentHeartbeatUsesPrefetchWithoutNewPositionOrSession() async throws {
-        // A ready /segments window can still describe an as-yet-unreadable
+        // A ready /window response can still describe an as-yet-unreadable
         // media fragment. Its refresh must not reset the seek position, nor
         // create a new token or bypass /prefetch's targeted-demand behavior.
         let lock = NSLock()
@@ -564,7 +513,7 @@ final class SabrTransportTests: XCTestCase {
         XCTAssertEqual(count, 0)
         await cache.clear()
     }
-    func testPlaybackStartRequestsFreshUpstreamOnlyOnExplicitRecovery() async throws {
+    func testGoPlaybackStartAlwaysUsesStandardSessionRoute() async throws {
         let lock = NSLock()
         var requests: [(String, String?)] = []
         MockSabrProtocol.use { request in
@@ -579,14 +528,13 @@ final class SabrTransportTests: XCTestCase {
         _ = try await service.start(videoId: "abc123def45",
                                     selection: fixtureSelection(), positionMs: 59_584)
         _ = try await service.start(videoId: "abc123def45",
-                                    selection: fixtureSelection(), positionMs: 59_584,
-                                    refreshUpstream: true)
+                                    selection: fixtureSelection(), positionMs: 59_584)
         let captured = lock.withLock { requests }
         XCTAssertEqual(captured.count, 2)
         XCTAssertEqual(captured[0].0, "/api/sabr/playback/abc123def45")
         XCTAssertNil(captured[0].1)
         XCTAssertEqual(captured[1].0, "/api/sabr/playback/abc123def45")
-        XCTAssertEqual(captured[1].1, "refreshUpstream=true")
+        XCTAssertNil(captured[1].1)
     }
 
     func testServer1171ReleaseImmediatelyFreesSabrSession() async throws {

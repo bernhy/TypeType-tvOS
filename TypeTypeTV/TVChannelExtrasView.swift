@@ -17,7 +17,6 @@ struct TVChannelExtrasView: View {
     @State private var detailReturnVideoID: String?
     @State private var mutationCursor = TVVideoMutationCursor()
     @StateObject private var videoMenu = TVHomeMenuCoordinator()
-    @State private var unsupported = false
     @State private var playlists: [TVPublicPlaylistSummary] = []
     @State private var episodes: [VideoItem] = []
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
@@ -45,12 +44,8 @@ struct TVChannelExtrasView: View {
                     Text(TVL10n.value(kind.labelKey)).font(.largeTitle.bold())
                 }
                 .focusSection()
-                if unsupported {
-                    Label("channels.notSupportedByServer", systemImage: "info.circle")
-                        .foregroundStyle(TTTheme.muted)
-                }
                 if loading { ProgressView("settings.remoteLoading") }
-                if let error, !unsupported {
+                if let error {
                     Text(error).foregroundStyle(.orange)
                     Button("common.retry") { Task { await fetch(append: false) } }
                         .buttonStyle(.bordered)
@@ -105,7 +100,7 @@ struct TVChannelExtrasView: View {
                     TVCommunityPostCard(api: api, post: post)
                 }
                 if !loading && playlists.isEmpty && visibleEpisodes.isEmpty &&
-                   posts.isEmpty && error == nil && !unsupported {
+                   posts.isEmpty && error == nil {
                     Text("channels.emptyExtra").foregroundStyle(TTTheme.muted)
                 }
                 if nextPage != nil {
@@ -192,7 +187,6 @@ struct TVChannelExtrasView: View {
         if append && cursor == nil { return }
         loading = true
         error = nil
-        if !append { unsupported = false }
         defer { loading = false }
         do {
             switch kind {
@@ -220,12 +214,7 @@ struct TVChannelExtrasView: View {
         } catch is CancellationError {
             return
         } catch {
-            if [404, 501].contains(TVServerErrorMapping.httpStatus(error) ?? -1) {
-                unsupported = true
-                self.error = nil
-            } else {
-                self.error = error.localizedDescription
-            }
+            self.error = error.localizedDescription
         }
     }
 }

@@ -1149,34 +1149,6 @@
         }
       }
     },
-    "settings.accountDeleteUnsupported": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieser Server unterstützt die Kontolöschung nicht nachweislich. Es wurden keine Daten gelöscht."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account deletion is not confirmed on this server. No data has been deleted."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La suppression du compte n’est pas confirmée sur ce serveur. Aucune donnée supprimée."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se ha confirmado la eliminación de cuentas en este servidor. No se han eliminado datos."
-          }
-        }
-      }
-    },
     "settings.accountDeleteEmail": {
       "localizations": {
         "de": {
@@ -2190,25 +2162,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nicht gespeichert: Der Server hat den Wert nicht bestätigt. Funktion erst ab TypeType 1.20.0."
+            "value": "Nicht gespeichert: Der Server hat den Wert nicht bestätigt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not saved: the server did not confirm the value. Requires TypeType 1.20.0 or newer."
+            "value": "Not saved: the server did not confirm the value."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non enregistré : le serveur n’a pas confirmé la valeur. TypeType 1.20.0 minimum."
+            "value": "Non enregistré : le serveur n’a pas confirmé la valeur."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se ha guardado: el servidor no confirmó el valor. Requiere TypeType 1.20.0 o posterior."
+            "value": "No se ha guardado: el servidor no confirmó el valor."
           }
         }
       }
@@ -2218,25 +2190,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Speichern fehlgeschlagen. Möglicherweise ist der Server zu alt (TypeType 1.20.0 erforderlich). Wert nicht gespeichert"
+            "value": "Speichern fehlgeschlagen. Wert nicht gespeichert"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Could not save. The server may be too old (TypeType 1.20.0 required). Value not saved"
+            "value": "Save failed. Value not saved"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enregistrement impossible. Le serveur est peut-être trop ancien (TypeType 1.20.0 requis). Valeur non enregistrée"
+            "value": "Échec de l’enregistrement. Valeur non enregistrée"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo guardar. El servidor quizá sea antiguo (requiere TypeType 1.20.0). Valor no guardado"
+            "value": "Error al guardar. Valor no guardado"
           }
         }
       }
@@ -5937,34 +5909,6 @@
         }
       }
     },
-    "login.deviceServerUnsupported": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Gerätecode-Anmeldung wird von dieser TypeType-Serverversion noch nicht unterstützt. Bitte verwende vorerst die Anmeldung mit Benutzername und Passwort, sofern sie aktiviert ist."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Device-code sign-in is not supported by this TypeType server version yet. For now, use username and password sign-in if it is enabled."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La connexion par code d’appareil n’est pas encore prise en charge par cette version du serveur TypeType. Utilisez pour le moment la connexion par identifiant et mot de passe si elle est activée."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "El inicio de sesión con código de dispositivo aún no está disponible en esta versión del servidor TypeType. Por ahora, utiliza el inicio de sesión con usuario y contraseña si está habilitado."
-          }
-        }
-      }
-    },
     "login.starting": {
       "localizations": {
         "de": {
@@ -8070,25 +8014,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Legt fest, wann Videos als angesehen gelten: in TypeType 1.19.0 standardmäßig während der letzten Minute (bei Videos bis 60 Sekunden ab 90 %). Andere Werte sind 50–100 %. Ältere Server ohne diese Einstellung behalten 90 % als Rückfallwert. Die Auswahl wird serverseitig gespeichert."
+            "value": "Legt fest, wann Videos als angesehen gelten: standardmäßig während der letzten Minute (bei Videos bis 60 Sekunden ab 90 %). Andere Werte sind 50–100 %. Die Auswahl wird serverseitig gespeichert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Defines when videos count as watched: TypeType 1.19.0 defaults to the last minute (90% for videos up to 60 seconds). Alternatively choose 50–100%. Older servers without this setting retain a 90% fallback. Changes are saved to your server account."
+            "value": "Defines when videos count as watched: by default during the last minute (90% for videos up to 60 seconds). Other values are 50–100%. The selection is saved on the server."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Détermine quand les vidéos sont considérées comme vues. TypeType 1.19.0 utilise par défaut la dernière minute (90 % pour les vidéos de 60 s ou moins). Vous pouvez choisir entre 50 et 100 %. Les anciens serveurs conservent 90 % comme valeur de secours. Réglage enregistré sur le serveur."
+            "value": "Définit quand une vidéo est considérée comme regardée : par défaut pendant la dernière minute (90 % pour les vidéos de 60 secondes ou moins). Les autres valeurs vont de 50 à 100 %. Le choix est enregistré sur le serveur."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Define cuándo se consideran vistos los vídeos. TypeType 1.19.0 usa por defecto el último minuto (90 % para vídeos de 60 s o menos). También puedes elegir entre el 50 y el 100 %. Los servidores antiguos mantienen el 90 % como valor alternativo. Se guarda en el servidor."
+            "value": "Define cuándo se considera visto un vídeo: por defecto durante el último minuto (90 % para vídeos de hasta 60 segundos). Los demás valores son del 50 al 100 %. La selección se guarda en el servidor."
           }
         }
       }
@@ -11397,30 +11341,30 @@
         }
       }
     },
-    "accounts.deviceQR" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "QR-Code zur TypeType-Anmeldung"
+    "accounts.deviceQR": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-Code zur TypeType-Anmeldung"
           }
         },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "QR code for TypeType sign-in"
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR code for TypeType sign-in"
           }
         },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Code QR de connexion à TypeType"
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Code QR de connexion à TypeType"
           }
         },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Código QR para iniciar sesión en TypeType"
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código QR para iniciar sesión en TypeType"
           }
         }
       }
@@ -16073,34 +16017,6 @@
         }
       }
     },
-    "channels.notSupportedByServer": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Kanal-Funktion ist auf deiner TypeType-Instanz gerade nicht erreichbar. Bitte die installierte Serverversion und gegebenenfalls den Reverse-Proxy prüfen."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This channel feature is not available on your TypeType instance right now. Check the installed server version and, if applicable, the reverse proxy."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cette fonction de chaîne n’est actuellement pas accessible sur votre instance TypeType. Vérifiez la version du serveur et, le cas échéant, le proxy inverse."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta función del canal no está disponible en tu instancia de TypeType en este momento. Comprueba la versión del servidor y, si procede, el proxy inverso."
-          }
-        }
-      }
-    },
     "video.descriptionOpenFull": {
       "localizations": {
         "de": {
@@ -16386,25 +16302,53 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Server hat diese Angesehen-Schwelle nicht bestätigt. Prüfe, ob TypeType 1.19.0 oder neuer installiert ist."
+            "value": "Der Server hat diese Angesehen-Schwelle nicht bestätigt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The server did not confirm this watched threshold. Check that TypeType 1.19.0 or newer is installed."
+            "value": "The server did not confirm this watched threshold."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le serveur n'a pas confirmé ce seuil de visionnage. Vérifiez que TypeType 1.19.0 ou une version ultérieure est installé."
+            "value": "Le serveur n’a pas confirmé ce seuil de visionnage."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El servidor no confirmó este umbral de visualización. Comprueba que TypeType 1.19.0 o posterior esté instalado."
+            "value": "El servidor no confirmó este umbral de visualización."
+          }
+        }
+      }
+    },
+    "login.deviceDisabled": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Gerätecode-Anmeldung ist auf diesem Server deaktiviert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Device-code sign-in is disabled on this server."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connexion par code d’appareil est désactivée sur ce serveur."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El inicio de sesión con código de dispositivo está desactivado en este servidor."
           }
         }
       }

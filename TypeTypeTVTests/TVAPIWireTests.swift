@@ -158,16 +158,13 @@ final class TVAPIWireTests: XCTestCase {
         } catch TypeTypeError.http(401, _) {}
     }
 
-    func test122AccountDeletionDiscoveryAndConfirmedRequest() async throws {
+    func testGoAccountDeletionReadsOnlyIdentityAndProfilesBeforeConfirmation() async throws {
         let host = "account-delete-122.invalid"
         let lock = NSLock()
         var methods: [String] = []
         TVAPIWireProtocol.install(host: host) { request in
             lock.withLock { methods.append((request.httpMethod ?? "") + " " + (request.url?.path ?? "")) }
             switch (request.httpMethod, request.url?.path) {
-            case ("GET", "/api/instance"):
-                return (200, Data(#"{"name":"Test","version":"1.22.0","apiVersion":1}"#.utf8))
-            case ("GET", "/api/account"): return (405, Data())
             case ("GET", "/api/profile/account"):
                 return (200, Data(#"{"managedByOidc":false}"#.utf8))
             case ("GET", "/api/profiles"):
@@ -182,26 +179,28 @@ final class TVAPIWireTests: XCTestCase {
             }
         }
         let api = try fixtureAPI(host: host)
-        let discovered = try await api.accountDeletionInfo()
-        let info = try XCTUnwrap(discovered)
+        let info = try await api.accountDeletionInfo()
         XCTAssertEqual(info.profileIDs, Set(["owner", "child"]))
-        XCTAssertFalse(lock.withLock { methods }.contains(where: { $0.hasPrefix("DELETE") }))
+        XCTAssertEqual(Set(lock.withLock { methods }), Set(["GET /api/profile/account", "GET /api/profiles"]))
         try await api.deleteOwnAccount(info, confirmation: "fixture-password")
         XCTAssertEqual(lock.withLock { methods }.filter { $0.hasPrefix("DELETE") }, ["DELETE /api/account"])
     }
 
-    func test122AccountDeletionUnavailableOnLegacyRoute() async throws {
-        let host = "account-delete-unavailable-122.invalid"
+    func testGoAccountDeletionFailsSafelyWithoutACompleteProfileList() async throws {
+        let host = "account-delete-invalid-profiles.invalid"
         TVAPIWireProtocol.install(host: host) { request in
             XCTAssertEqual(request.httpMethod, "GET")
-            if request.url?.path == "/api/instance" {
-                return (200, Data(#"{"name":"Test","version":"1.22.0","apiVersion":1}"#.utf8))
+            if request.url?.path == "/api/profile/account" {
+                return (200, Data(#"{"managedByOidc":false}"#.utf8))
             }
-            XCTAssertEqual(request.url?.path, "/api/account")
-            return (404, Data())
+            XCTAssertEqual(request.url?.path, "/api/profiles")
+            return (200, Data(#"{"profiles":[],"activeProfileId":"missing"}"#.utf8))
         }
-        let info = try await fixtureAPI(host: host).accountDeletionInfo()
-        XCTAssertNil(info)
+        let api = try fixtureAPI(host: host)
+        do {
+            _ = try await api.accountDeletionInfo()
+            XCTFail("An invalid profile list must not authorize deletion")
+        } catch TypeTypeError.unexpectedResponse {}
     }
 
     func testOfflineFormerServerNeverDeletesOrInvalidatesLocalLogin() async throws {
@@ -402,7 +401,7 @@ final class TVAPIWireTests: XCTestCase {
         XCTAssertEqual(settings.sponsorBlockCategoryActions?["sponsor"], "disabled")
     }
 
-    func testMissingDeviceCodeRouteExplainsUnsupportedServerVersion() async throws {
+    func testMissingDeviceCodeRouteRemainsAnHTTPError() async throws {
         let host = "device-code-unsupported.example"
         TVAPIWireProtocol.install(host: host) { request in
             XCTAssertEqual(request.httpMethod, "POST")
@@ -418,11 +417,8 @@ final class TVAPIWireTests: XCTestCase {
         do {
             _ = try await service.deviceLoginStart()
             XCTFail("A missing device-code endpoint should have a helpful error")
-        } catch DeviceLoginError.serverUnsupported {
-            XCTAssertEqual(
-                DeviceLoginError.serverUnsupported.localizedDescription,
-                TVL10n.value("login.deviceServerUnsupported")
-            )
+        } catch SabrFailure.server(let status, _) {
+            XCTAssertEqual(status, 404)
         }
     }
 
@@ -443,10 +439,7 @@ final class TVAPIWireTests: XCTestCase {
             XCTFail("A disabled device-code API must preserve its HTTP error")
         } catch SabrFailure.server(let status, let path) {
             XCTAssertEqual(status, 403)
-            // The transport now maps structured errors to localized text
-            // that includes the route; 403 must still be distinguishable
-            // from an unsupported or non-existent API endpoint.
-            XCTAssertTrue(path.contains("auth/device/start"))
+            XCTAssertEqual(path, TVL10n.value("login.deviceDisabled"))
         }
     }
 
@@ -794,7 +787,7 @@ final class TVAPIWireTests: XCTestCase {
                 guard parts.queryItems?.contains(where: {
                     $0.name == "service" && $0.value == "0"
                 }) == true else { return (400, Data()) }
-                return (200, Data(#"{"items":[]}"#.utf8))
+                return (200, Data(#"{"items":[],"hasMore":false}"#.utf8))
             case "/api/search":
                 guard parts.queryItems?.contains(where: {
                     $0.name == "q" && $0.value == "test"
@@ -857,18 +850,16 @@ final class TVAPIWireTests: XCTestCase {
         try await api.setWatchLater(video: video, enabled: true)
         try await api.setWatchLater(video: video, enabled: false)
         let logged = lock.withLock { requests }
-        XCTAssertEqual(logged.map { $0.0 },
-                       ["GET", "POST", "GET", "DELETE", "GET", "POST", "GET", "DELETE"])
+        XCTAssertEqual(logged.map { $0.0 }, ["POST", "DELETE", "POST", "DELETE"])
         XCTAssertTrue(logged.allSatisfy { $0.2 == "Bearer fixture-token" })
-        XCTAssertEqual(logged[0].1, "/api/favorites")
-        XCTAssertTrue(logged[1].1.hasPrefix("/api/favorites/"))
-        XCTAssertTrue(logged[3].1.contains("%3Fv="))
-        XCTAssertEqual(logged[4].1, "/api/watch-later")
-        XCTAssertEqual(logged[5].1, "/api/watch-later")
-        XCTAssertTrue(logged[7].1.hasPrefix("/api/watch-later/"))
+        XCTAssertTrue(logged[0].1.hasPrefix("/api/favorites/"))
+        XCTAssertTrue(logged[1].1.contains("%3Fv="))
+        XCTAssertEqual(logged[2].1, "/api/watch-later")
+        XCTAssertTrue(logged[3].1.hasPrefix("/api/watch-later/"))
     }
 
-    func testLibraryActionsResolveSavedYoutubeAliasBeforeDeletion() async throws {
+    @MainActor
+    func testLibraryActionsResolveSavedYoutubeAliasFromSharedSnapshot() async throws {
         let lock = NSLock()
         var writes: [(String, String)] = []
         let storedURL = "https://www.youtube.com/watch?v=abc123def45"
@@ -880,8 +871,9 @@ final class TVAPIWireTests: XCTestCase {
                 return (200, Data("[{\"videoUrl\":\"\(storedURL)\",\"title\":\"Video\",\"thumbnail\":\"\",\"channelName\":\"\",\"duration\":120}]".utf8))
             }
             if method == "GET" && path == "/api/watch-later" {
-                return (200, Data("[{\"url\":\"\(storedURL)\",\"title\":\"Video\",\"thumbnail\":\"\",\"channelName\":\"\",\"duration\":120}]".utf8))
+                return (200, Data("[{\"url\":\"\(storedURL)\"}]".utf8))
             }
+            if method == "GET" && path == "/api/dislikes" { return (200, Data("[]".utf8)) }
             lock.withLock { writes.append((method, path)) }
             return (204, Data())
         }
@@ -889,10 +881,16 @@ final class TVAPIWireTests: XCTestCase {
         let video = VideoItem(id: alias, title: "Video", url: alias,
                               thumbnailUrl: nil, uploaderName: nil,
                               duration: 120, isLive: false)
-        try await api.setFavorite(videoURL: alias, enabled: true)
-        try await api.setWatchLater(video: video, enabled: true)
-        try await api.setFavorite(videoURL: alias, enabled: false)
-        try await api.setWatchLater(video: video, enabled: false)
+        let reactions = TVFavoriteMembership.shared
+        let later = TVWatchLaterMembership.shared
+        reactions.invalidate()
+        later.invalidate()
+        defer { reactions.invalidate(); later.invalidate() }
+        await reactions.ensureLoaded(api: api)
+        await later.ensureLoaded(api: api)
+        try await reactions.setReaction(video: video, dislike: false, enabled: false, api: api)
+        try await later.setSaved(video, enabled: true, api: api)
+        try await later.setSaved(video, enabled: false, api: api)
         let items = lock.withLock { writes }
         XCTAssertEqual(items.map { $0.0 }, ["DELETE", "DELETE"])
         XCTAssertTrue(items.allSatisfy {
@@ -1044,7 +1042,8 @@ final class TVAPIWireTests: XCTestCase {
         membership.invalidate()
     }
 
-    func testWatchLaterDuplicateNeverRepostsAndDoesNotTriggerServer500() async throws {
+    @MainActor
+    func testWatchLaterKnownMembershipDoesNotRepeatAnUpsert() async throws {
         let lock = NSLock()
         var requests: [String] = []
         let videoURL = "https://www.youtube.com/watch?v=abc123def45"
@@ -1056,15 +1055,78 @@ final class TVAPIWireTests: XCTestCase {
                     #" [{"url":"https://www.youtube.com/watch?v=abc123def45","title":"Already saved","thumbnail":"","channelName":"Owner","duration":300}] "#.utf8
                 ))
             }
-            // Mirror the real server's unique (user, URL) constraint.
-            return (500, Data(#"{"error":"duplicate key"}"#.utf8))
+            XCTFail("The existing account snapshot already proves the video is saved")
+            return (500, Data())
         }
         let video = VideoItem(id: videoURL, title: "Already saved", url: videoURL,
                               thumbnailUrl: nil, uploaderName: "Owner",
                               duration: 300, isLive: false)
         let api = try fixtureAPI(host: "existing-watch-later.example")
-        try await api.setWatchLater(video: video, enabled: true)
+        let membership = TVWatchLaterMembership.shared
+        membership.invalidate()
+        defer { membership.invalidate() }
+        await membership.ensureLoaded(api: api)
+        try await membership.setSaved(video, enabled: true, api: api)
         XCTAssertEqual(lock.withLock { requests }, ["GET /api/watch-later"])
+    }
+
+    @MainActor
+    func testWatchLaterLibraryRowDeletesWithoutWaitingForMembership() async throws {
+        let host = "watch-later-row-go.invalid"
+        let storedURL = "https://youtu.be/abc123def45"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.httpMethod, "DELETE")
+            XCTAssertTrue(request.url?.path.hasPrefix("/api/watch-later/") == true)
+            XCTAssertTrue(request.url?.absoluteString.contains("youtu.be") == true)
+            return (204, Data())
+        }
+        let api = try fixtureAPI(host: host)
+        let membership = TVWatchLaterMembership.shared
+        membership.invalidate()
+        defer { membership.invalidate() }
+        let video = VideoItem(id: storedURL, title: "Video", url: storedURL,
+                              thumbnailUrl: nil, uploaderName: nil, duration: 120, isLive: false)
+        try await membership.setSaved(video, enabled: false, api: api, knownStored: true)
+        XCTAssertEqual(membership.menuStatus(for: storedURL, api: api), .notSaved)
+        XCTAssertFalse(membership.loaded, "A removed row does not prove complete membership")
+    }
+
+    func testGoSponsorBlockIsReadThroughTheServerAndUsesMilliseconds() async throws {
+        let host = "sponsorblock-go.invalid"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/api/sponsorblock/segments")
+            XCTAssertEqual(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "videoId" })?.value, "abc123def45")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+            return (200, Data(#"{"segments":[{"startTime":12000,"endTime":18500,"category":"sponsor","action":"skip"}],"available":true}"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        let result = try await api.sponsorBlockSegments(videoID: "abc123def45")
+        XCTAssertTrue(result.available)
+        XCTAssertEqual(result.segments.first?.startTime, 12)
+        XCTAssertEqual(result.segments.first?.endTime, 18.5)
+    }
+
+    func testGoGroupMembershipUsesOneJSONContractForBothMethods() async throws {
+        let host = "group-membership-go.invalid"
+        let group = "00000000-0000-0000-0000-000000000001"
+        let channel = "https://www.youtube.com/@channel"
+        let lock = NSLock()
+        var methods: [String] = []
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/subscriptions/groups/\(group)/channels")
+            XCTAssertNil(request.url?.query)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+            let json = try? JSONDecoder().decode([String:String].self, from: request.httpBody ?? Data())
+            XCTAssertEqual(json, ["channelUrl": channel])
+            lock.withLock { methods.append(request.httpMethod ?? "") }
+            return (204, Data())
+        }
+        let api = try fixtureAPI(host: host)
+        try await api.setSubscriptionGroupMembership(group, channelURL: channel, included: true)
+        try await api.setSubscriptionGroupMembership(group, channelURL: channel, included: false)
+        XCTAssertEqual(lock.withLock { methods }, ["PUT", "DELETE"])
     }
 
     func testPlaylistsProgressBatchAndAccountBlocksUseExpectedRoutes() async throws {

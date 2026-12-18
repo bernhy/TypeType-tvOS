@@ -11,7 +11,6 @@ struct VideoDetailView: View {
     @State private var heroVisible = false
     @State private var favorite = false
     @State private var disliked = false
-    @State private var supportsDislikes = false
     @State private var watchLater = false
     @State private var activityLoaded = false
     @State private var activitySaving = false
@@ -238,7 +237,7 @@ struct VideoDetailView: View {
                                     .focused($focusedDetail, equals: .favorite)
                                     .accessibilityIdentifier("video-detail-favorite")
 
-                                    if supportsDislikes {
+                                    if !api.isGuestSession {
                                         Button {
                                             Task { await changeDislike() }
                                         } label: {
@@ -613,15 +612,17 @@ struct VideoDetailView: View {
         activityError = nil
         do {
             async let reactions: Void = TVFavoriteMembership.shared.ensureLoaded(api: api)
-            async let saved = api.library(.watchLater)
-            let (_, savedItems) = try await (reactions, saved)
+            async let savedLoad: Void = TVWatchLaterMembership.shared.ensureLoaded(api: api)
+            _ = await (reactions, savedLoad)
             guard !Task.isCancelled else { return }
             let membership = TVFavoriteMembership.shared
             favorite = membership.contains(video.url)
             disliked = membership.dislikes(video.url)
-            supportsDislikes = membership.supportsDislikes
-            guard membership.hasSnapshot(api: api) else { throw TypeTypeError.unexpectedResponse }
-            watchLater = savedItems.contains { TVVideoIdentity.equivalent($0.url, video.url) }
+            let saved = TVWatchLaterMembership.shared.menuStatus(for: video.url, api: api)
+            guard membership.hasSnapshot(api: api), saved == .saved || saved == .notSaved else {
+                throw TypeTypeError.unexpectedResponse
+            }
+            watchLater = saved == .saved
             activityLoaded = true
         } catch is CancellationError {
             return
@@ -652,7 +653,7 @@ struct VideoDetailView: View {
 
     @MainActor
     private func changeDislike() async {
-        guard activityLoaded, !activitySaving, supportsDislikes else { return }
+        guard activityLoaded, !activitySaving, !api.isGuestSession else { return }
         activitySaving = true
         activityError = nil
         defer { activitySaving = false }
@@ -673,8 +674,7 @@ struct VideoDetailView: View {
         activityError = nil
         defer { activitySaving = false }
         do {
-            try await api.setWatchLater(video: video, enabled: watchLater)
-            TVWatchLaterMembership.shared.mark(video.url, present: watchLater, api: api)
+            try await TVWatchLaterMembership.shared.setSaved(video, enabled: watchLater, api: api)
             TVVideoMutationCenter.shared.record(
                 api: api, video: video, kind: .watchLater(added: watchLater)
             )

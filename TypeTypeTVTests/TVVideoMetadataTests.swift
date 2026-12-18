@@ -130,8 +130,8 @@ final class TVVideoMetadataTests: XCTestCase {
         XCTAssertFalse(TVWatchedState.isWatched(enriched, positionMs: 10_000))
 
         video.duration = 100
-        XCTAssertFalse(video.withProgress(89_999).watched ?? true)
-        XCTAssertTrue(video.withProgress(90_000).watched ?? false)
+        XCTAssertFalse(video.withProgress(39_999).watched ?? true)
+        XCTAssertTrue(video.withProgress(40_000).watched ?? false)
     }
 
     func testExplicitZeroProgressOverridesWatchedFlag() {
@@ -143,8 +143,8 @@ final class TVVideoMetadataTests: XCTestCase {
         video.watched = true
         XCTAssertTrue(TVWatchedState.isWatched(video, positionMs: nil))
         XCTAssertFalse(TVWatchedState.isWatched(video, positionMs: 0))
-        XCTAssertFalse(TVWatchedState.isWatched(video, positionMs: 107_000))
-        XCTAssertTrue(TVWatchedState.isWatched(video, positionMs: 108_000))
+        XCTAssertFalse(TVWatchedState.isWatched(video, positionMs: 59_999))
+        XCTAssertTrue(TVWatchedState.isWatched(video, positionMs: 60_000))
     }
 
     @MainActor

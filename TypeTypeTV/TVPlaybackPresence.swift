@@ -130,7 +130,7 @@ final class TVPlaybackPresenceReporter {
         pending = Task {
             await predecessor?.value
             // Presence is best-effort; media playback must never fail because
-            // a presence endpoint is unsupported, unauthenticated, or offline.
+            // presence is disabled, unauthenticated, or temporarily offline.
             try? await work()
         }
     }

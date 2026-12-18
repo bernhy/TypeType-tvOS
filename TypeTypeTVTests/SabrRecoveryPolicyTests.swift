@@ -17,7 +17,7 @@ final class SabrRecoveryPolicyTests: XCTestCase {
             videoQueuedEndMs: 20_000
         ))
         XCTAssertTrue(SabrEarlySessionPrewarmPolicy.shouldPrepare(
-            for: SabrFailure.server(404, "sabr/playback/session/segments")
+            for: SabrFailure.server(404, "sabr/playback/session/window")
         ))
         XCTAssertTrue(SabrEarlySessionPrewarmPolicy.shouldPrepare(
             for: URLError(.networkConnectionLost)
@@ -85,10 +85,10 @@ final class SabrRecoveryPolicyTests: XCTestCase {
             cachedThroughMs: 31_000
         ), 37_000, "Do not regress when native renderer is ahead of disk cache")
         XCTAssertTrue(SabrEarlySessionPrewarmPolicy.shouldPrepare(
-            for: SabrFailure.server(503, "sabr/playback/opaque/position")
+            for: SabrFailure.server(503, "sabr/playback/opaque/window")
         ))
         XCTAssertFalse(SabrEarlySessionPrewarmPolicy.shouldPrepare(
-            for: SabrFailure.server(401, "sabr/playback/opaque/position")
+            for: SabrFailure.server(401, "sabr/playback/opaque/window")
         ), "Authentication failure is not safe for speculative sessions")
     }
 
@@ -361,7 +361,7 @@ final class SabrRecoveryPolicyTests: XCTestCase {
             method: "POST", path: "sabr/playback/opaque-session/prefetch"
         ), "prefetch")
         XCTAssertEqual(policy.delayNanoseconds(
-            method: "POST", path: "sabr/playback/opaque-session/segments",
+            method: "POST", path: "sabr/playback/opaque-session/window",
             retries: 0, status: 503
         ), 1_000_000)
         XCTAssertEqual(policy.delayNanoseconds(
@@ -387,7 +387,7 @@ final class SabrRecoveryPolicyTests: XCTestCase {
             method: "GET", path: "segment", retries: 0, status: 401
         ), "401 belongs to token refresh, not early transport retries")
         XCTAssertNil(policy.delayNanoseconds(
-            method: "POST", path: "sabr/playback/s/segments", retries: 0,
+            method: "POST", path: "sabr/playback/s/window", retries: 0,
             error: URLError(.cancelled)
         ))
         XCTAssertNil(policy.delayNanoseconds(
@@ -514,24 +514,6 @@ final class SabrRecoveryPolicyTests: XCTestCase {
         }
         XCTAssertEqual(last.attempt, SabrRecoveryPolicy().maxAttempts)
         XCTAssertFalse(last.allowed)
-    }
-
-    func testRepeatedSamePositionStallEscalatesToBootstrapOnce() {
-        XCTAssertFalse(SabrRecoveryRefreshPolicy.shouldRefresh(
-            attempt: 1, currentFailurePositionMs: 50_800,
-            previousFailurePositionMs: nil, alreadyRefreshed: false))
-        XCTAssertTrue(SabrRecoveryRefreshPolicy.shouldRefresh(
-            attempt: 2, currentFailurePositionMs: 50_800,
-            previousFailurePositionMs: 51_554, alreadyRefreshed: false))
-        XCTAssertFalse(SabrRecoveryRefreshPolicy.shouldRefresh(
-            attempt: 3, currentFailurePositionMs: 50_800,
-            previousFailurePositionMs: 51_554, alreadyRefreshed: true))
-        XCTAssertFalse(SabrRecoveryRefreshPolicy.shouldRefresh(
-            attempt: 2, currentFailurePositionMs: 65_000,
-            previousFailurePositionMs: 50_800, alreadyRefreshed: false))
-        XCTAssertFalse(SabrRecoveryRefreshPolicy.shouldRefresh(
-            attempt: 2, currentFailurePositionMs: 50_800,
-            previousFailurePositionMs: nil, alreadyRefreshed: false))
     }
 
     func testSeekSessionReuseRequiresTheSameAudioAndVideoRepresentation() {

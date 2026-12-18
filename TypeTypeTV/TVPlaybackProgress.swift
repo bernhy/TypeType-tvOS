@@ -95,11 +95,11 @@ actor TVPlaybackProgressWriter {
     func flush() async { await lastWrite?.value }
 }
 
-/// TypeType 1.19.0: 0 = last minute (90% for videos up to 60 s);
-/// 50...100 = explicit percentage. 90% is the tvOS fallback for older
-/// servers with no setting. Both timestamps and positions are in milliseconds.
+/// Current Go server: 0 = last minute (90% for videos up to 60 s);
+/// 50...100 = explicit percentage. Go defaults to 0 (last minute for videos
+/// over 60 seconds). Both timestamps and positions are in milliseconds.
 enum TVWatchedThresholdPolicy {
-    static let defaultPercent = 90
+    static let defaultPercent = 0
 
     static func resolved(_ percent: Int?) -> Int {
         guard let percent else { return defaultPercent }
