@@ -325,6 +325,12 @@ struct SabrPlayerView: View {
                                                - engine.playbackSeconds())
                         Text(TVL10n.formatted("player.ahead", Int(aheadSeconds)))
                             .font(.caption).foregroundStyle(.white.opacity(0.8))
+                        let audioAhead = max(0, Double(engine.cachedAudioThroughMs) / 1_000
+                                             - engine.playbackSeconds())
+                        let videoRetained = max(0, Double(engine.retainedVideoThroughMs) / 1_000
+                                                - engine.playbackSeconds())
+                        Text(verbatim: "A/V: \(Int(audioAhead))/\(Int(videoRetained)) s")
+                            .font(.caption).foregroundStyle(.white.opacity(0.8))
                         let readyAhead = max(0, Double(engine.rendererReadyThroughMs) / 1_000
                                              - engine.playbackSeconds())
                         Text(TVL10n.formatted("player.rendererAhead", Int(readyAhead)))

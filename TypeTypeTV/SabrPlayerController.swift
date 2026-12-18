@@ -234,6 +234,8 @@ final class SabrPlayerController: ObservableObject {
     var isLivePlayback: Bool { currentVideo.map(TVLiveStreamDisplayPolicy.isOngoing) ?? false }
     @Published var positionMs: Int64 = 0
     @Published var cachedThroughMs: Int64 = 0
+    @Published private(set) var cachedAudioThroughMs: Int64 = 0
+    @Published private(set) var retainedVideoThroughMs: Int64 = 0
     @Published var diskCacheBytes = 0
     // Unlike the network cache, this is the last media timestamp actually
     // handed to BOTH sample renderers. Show it separately in the HUD.
@@ -501,6 +503,8 @@ final class SabrPlayerController: ObservableObject {
         segmentCache = nil
         if let previousCache { Task { await previousCache.clear() } }
         cachedThroughMs = 0
+        cachedAudioThroughMs = 0
+        retainedVideoThroughMs = 0
         diskCacheBytes = 0
         #if DEBUG
         rendererProbeTask?.cancel()
@@ -950,10 +954,14 @@ final class SabrPlayerController: ObservableObject {
                    videoItag: reusing.selection.video.itag, targetMs: targetMs
                ) {
                 guard playbackEpoch == epoch, !Task.isCancelled else { return }
-                cachedThroughMs = replay.throughMs
-                let bytes = await cache.bytesInUse
+                let snapshot = await cache.prefetchSnapshot(
+                    audioItag: reusing.selection.audio.itag,
+                    videoItag: reusing.selection.video.itag, positionMs: targetMs)
                 guard playbackEpoch == epoch, !Task.isCancelled else { return }
-                diskCacheBytes = bytes
+                cachedThroughMs = replay.throughMs
+                cachedAudioThroughMs = snapshot.audioThroughMs
+                retainedVideoThroughMs = snapshot.retainedVideoThroughMs
+                diskCacheBytes = snapshot.bytesInUse
                 NSLog("TypeType SABR SEEK mode=local targetMs=%lld retainedThroughMs=%lld windows=%d",
                       targetMs, replay.throughMs, replay.windows.count)
                 try await consume(
@@ -998,20 +1006,22 @@ final class SabrPlayerController: ObservableObject {
                reply.generation >= previousGeneration {
                 await cache.rebindGeneration(sessionId: reply.sessionId,
                     from: previousGeneration, to: reply.generation)
-                let end = await cache.cachedThroughMs(
+                let snapshot = await cache.prefetchSnapshot(
                     audioItag: reusing.selection.audio.itag,
-                    videoItag: reusing.selection.video.itag, positionMs: targetMs
-                )
-                let bytes = await cache.bytesInUse
+                    videoItag: reusing.selection.video.itag, positionMs: targetMs)
                 guard playbackEpoch == epoch, !Task.isCancelled else { return }
-                cachedThroughMs = end
-                diskCacheBytes = bytes
+                cachedThroughMs = snapshot.throughMs
+                cachedAudioThroughMs = snapshot.audioThroughMs
+                retainedVideoThroughMs = snapshot.retainedVideoThroughMs
+                diskCacheBytes = snapshot.bytesInUse
                 NSLog("TypeType SABR SEEK retained-generation bytes=%d throughMs=%lld",
-                      bytes, end)
+                      snapshot.bytesInUse, snapshot.throughMs)
             } else {
                 let previousCache = segmentCache
                 segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
                 cachedThroughMs = targetMs
+                cachedAudioThroughMs = targetMs
+                retainedVideoThroughMs = targetMs
                 diskCacheBytes = 0
                 if let previousCache { await previousCache.clear() }
                 guard playbackEpoch == epoch, !Task.isCancelled else { return }
@@ -1782,6 +1792,8 @@ final class SabrPlayerController: ObservableObject {
                     isPlaying = false
                     if fixedVideoItag != nil { fixedVideoItag = nil }
                     cachedThroughMs = playbackStart
+                    cachedAudioThroughMs = playbackStart
+                    retainedVideoThroughMs = playbackStart
                     diskCacheBytes = 0
                     if let oldCache = segmentCache { await oldCache.clear() }
                     segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
@@ -2615,6 +2627,8 @@ final class SabrPlayerController: ObservableObject {
                 hasQueuedFirstVideo = false
                 resetBufferClock()
                 cachedThroughMs = restartPosition
+                cachedAudioThroughMs = restartPosition
+                retainedVideoThroughMs = restartPosition
                 diskCacheBytes = 0
                 await cache.clear()
                 guard !Task.isCancelled, playbackEpoch == consumeEpoch else {
@@ -2737,6 +2751,8 @@ final class SabrPlayerController: ObservableObject {
             try service.checkSessionLiveness(sessionId)
             let retainedEnd = snapshot.throughMs
             cachedThroughMs = retainedEnd
+            cachedAudioThroughMs = snapshot.audioThroughMs
+            retainedVideoThroughMs = snapshot.retainedVideoThroughMs
             diskCacheBytes = snapshot.bytesInUse
             if !first && !SabrLookaheadPolicy.shouldRequestMore(
                 cachedThroughMs: min(retainedEnd, coverage.safeEndMs),
@@ -2977,14 +2993,15 @@ final class SabrPlayerController: ObservableObject {
             }
             let downloadedEnd = coverage.safeEndMs
             if !isLivePlayback { await cache.recordReplayWindow(requested) }
-            let actualEnd = await cache.cachedThroughMs(
+            let updated = await cache.prefetchSnapshot(
                 audioItag: choice.audio.itag, videoItag: choice.video.itag,
                 positionMs: playhead
             )
-            let bytes = await cache.bytesInUse
             try Task.checkCancellation()
-            cachedThroughMs = actualEnd
-            diskCacheBytes = bytes
+            cachedThroughMs = updated.throughMs
+            cachedAudioThroughMs = updated.audioThroughMs
+            retainedVideoThroughMs = updated.retainedVideoThroughMs
+            diskCacheBytes = updated.bytesInUse
 
             // The server can finish with an empty or overlapping final window.
             // Always deliver EOS to the decoder instead of treating it as a

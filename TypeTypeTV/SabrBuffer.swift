@@ -225,13 +225,30 @@ actor SabrFragmentCache {
     /// A snapshot of actual retained bytes, not a server-advertised range.
     /// Past fragments remain reusable until capacity pressure evicts them.
     func prefetchSnapshot(audioItag: Int, videoItag: Int, positionMs: Int64)
-        -> (throughMs: Int64, bytesInUse: Int, forwardBytes: Int) {
+        -> (throughMs: Int64, bytesInUse: Int, forwardBytes: Int,
+            audioThroughMs: Int64, retainedVideoThroughMs: Int64) {
         evictionPlayheadMs = max(0, positionMs)
+        let playable = entries.values.filter { isPlayable($0) }.compactMap { $0.media }
+        let ranges = SabrCachedRangePlanner.playableRanges(from: playable, retainFromMs: 0)
+        let audioEnd = SabrCachedRangePlanner.trackThrough(ranges, itag: audioItag, positionMs: positionMs)
+        let videoEnd = SabrCachedRangePlanner.trackThrough(ranges, itag: videoItag, positionMs: positionMs)
+        // Compatible old video may still await its new session descriptor.
+        // Show it as retained, never as playable A/V or server bufferedRanges.
+        var retainedVideo = playable.filter { $0.itag == videoItag }
+        if let source = videoReuse, source.itag == videoItag, matchingInitialization(source) {
+            retainedVideo += entries.values.compactMap { entry in
+                guard let media = entry.media, media.itag == videoItag,
+                      belongs(media.url, to: source.sourceSession) else { return nil }
+                return media
+            }
+        }
+        let retainedEnd = SabrCachedRangePlanner.trackThrough(
+            SabrCachedRangePlanner.playableRanges(from: retainedVideo, retainFromMs: 0),
+            itag: videoItag, positionMs: positionMs)
         let aheadBytes = entries.values.reduce(0) { total, entry in
             total + (isPast(entry) || !isPlayable(entry) ? 0 : entry.count)
         }
-        return (cachedThroughMs(audioItag: audioItag, videoItag: videoItag,
-                                positionMs: positionMs), used, aheadBytes)
+        return (min(audioEnd, videoEnd), used, aheadBytes, audioEnd, retainedEnd)
     }
 
     private func belongs(_ key: String, to session: String) -> Bool {

@@ -107,6 +107,13 @@ final class SabrCacheCoverageTests: XCTestCase {
         let wrongBytes = await cache.videoProbeMatches(newPart, source: source, fresh: Data([5, 6, 8]))
         XCTAssertTrue(match)
         XCTAssertFalse(wrongBytes)
+        await cache.beginStaging(sessionId: "new")
+        await cache.activateStaging(sessionId: "new", reuse: source)
+        let snapshot = await cache.prefetchSnapshot(audioItag: 140, videoItag: 137,
+                                                    positionMs: 10_000)
+        XCTAssertEqual(snapshot.throughMs, 10_000)
+        XCTAssertEqual(snapshot.audioThroughMs, 10_000)
+        XCTAssertEqual(snapshot.retainedVideoThroughMs, 15_000)
         XCTAssertEqual(source.sourceReference(
             "/api/sabr/playback/new/137/segment/2?generation=1"),
             "/api/sabr/playback/old/137/segment/2?generation=3")

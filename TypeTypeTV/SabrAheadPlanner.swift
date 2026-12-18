@@ -222,13 +222,16 @@ enum SabrCachedRangePlanner {
     static func cachedThrough(_ ranges: [SabrBufferedRange],
                               audioItag: Int, videoItag: Int,
                               positionMs: Int64) -> Int64 {
+        min(trackThrough(ranges, itag: audioItag, positionMs: positionMs),
+            trackThrough(ranges, itag: videoItag, positionMs: positionMs))
+    }
+
+    static func trackThrough(_ ranges: [SabrBufferedRange], itag: Int,
+                             positionMs: Int64) -> Int64 {
         let position = max(0, positionMs)
-        func end(_ itag: Int) -> Int64 {
-            ranges.first(where: {
-                $0.itag == itag && $0.startMs <= position && $0.endMs > position
-            })?.endMs ?? position
-        }
-        return min(end(audioItag), end(videoItag))
+        return ranges.filter {
+            $0.itag == itag && $0.startMs <= position && $0.endMs > position
+        }.map(\.endMs).max() ?? position
     }
 }
 
