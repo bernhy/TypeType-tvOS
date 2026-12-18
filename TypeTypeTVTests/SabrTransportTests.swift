@@ -119,6 +119,44 @@ final class SabrTransportTests: XCTestCase {
         ])
     }
 
+    func testInitializationPairRequestsOnlyChangedTracks() async throws {
+        let lock = NSLock()
+        var paths: [String] = []
+        MockSabrProtocol.use { request in
+            let path = request.url?.path ?? ""
+            lock.withLock { paths.append(path) }
+            XCTAssertEqual(request.httpMethod, "GET")
+            if let url = request.url {
+                XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "generation" })?.value, "8")
+            }
+            if path.hasSuffix("/140/init") { return (200, Data([1, 2])) }
+            if path.hasSuffix("/137/init") { return (200, Data([3, 4])) }
+            return (404, Data())
+        }
+        let service = try fixtureService()
+        let audioURL = "sabr/playback/fresh/140/init?generation=8"
+        let videoURL = "sabr/playback/fresh/137/init?generation=8"
+        let pair = try await service.initializationData(
+            audioURL: audioURL, videoURL: videoURL,
+            sessionId: "fresh", selection: fixtureSelection(), generation: 8
+        )
+        XCTAssertEqual(pair.audio, Data([1, 2]))
+        XCTAssertEqual(pair.video, Data([3, 4]))
+        XCTAssertEqual(Set(lock.withLock { paths }), Set([
+            "/api/sabr/playback/fresh/140/init", "/api/sabr/playback/fresh/137/init"
+        ]))
+        XCTAssertEqual(lock.withLock { paths.count }, 2)
+        let changed = try await service.initializationData(
+            audioURL: nil, videoURL: videoURL,
+            sessionId: "fresh", selection: fixtureSelection(), generation: 8
+        )
+        XCTAssertNil(changed.audio)
+        XCTAssertEqual(changed.video, Data([3, 4]))
+        XCTAssertEqual(lock.withLock { paths.count }, 3)
+        XCTAssertEqual(lock.withLock { paths.last }, "/api/sabr/playback/fresh/137/init")
+    }
+
     func testHealthProbeRequiresRealServerJSONAndDetectsOutage() async throws {
         MockSabrProtocol.use { request in
             XCTAssertEqual(request.url?.path, "/api/health")

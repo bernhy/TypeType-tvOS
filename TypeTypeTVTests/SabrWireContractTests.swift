@@ -446,6 +446,17 @@ final class SabrWireContractTests: XCTestCase {
         XCTAssertEqual(TVL10n.value("home.recommendations", language: "es"), "Recomendaciones")
     }
 
+    func testGoStartupWindowKeepsPrerollAndNormalBufferLimit() {
+        XCTAssertEqual(SabrLookaheadPolicy.startupMilliseconds(
+            normalGoalMs: 30_000, transportStartMs: 0, presentationStartMs: 0), 4_000)
+        XCTAssertEqual(SabrLookaheadPolicy.startupMilliseconds(
+            normalGoalMs: 30_000, transportStartMs: 95_000, presentationStartMs: 100_000), 9_000)
+        XCTAssertEqual(SabrLookaheadPolicy.startupMilliseconds(
+            normalGoalMs: 6_000, transportStartMs: 95_000, presentationStartMs: 100_000), 6_000)
+        XCTAssertEqual(SabrLookaheadPolicy.startupMilliseconds(
+            normalGoalMs: 30_000, transportStartMs: 0, presentationStartMs: Int64.max), 9_000)
+    }
+
     func testLookaheadPolicyRespectsBufferAndBitrate() {
         let defaultSettings = SabrBufferSettings()
         XCTAssertEqual(SabrLookaheadPolicy.targetMilliseconds(

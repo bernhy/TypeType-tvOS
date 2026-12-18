@@ -54,6 +54,18 @@ enum SabrLookaheadPolicy {
         return min(goal, max(10_000, safeMilliseconds))
     }
 
+    /// Ask for four seconds of presentation media, plus decoder preroll,
+    /// for the first Go window only. The server still returns whole
+    /// fragments and can return fewer while preparing. Never increase the
+    /// user's normal bitrate-aware buffer limit.
+    static func startupMilliseconds(normalGoalMs: Int64, transportStartMs: Int64,
+                                    presentationStartMs: Int64) -> Int64 {
+        let start = max(0, transportStartMs)
+        let presentation = max(start, presentationStartMs)
+        let preroll = min(SabrSeekPreroll.maximumMilliseconds, presentation - start)
+        return min(max(1_000, normalGoalMs), 4_000 + preroll)
+    }
+
     static func shouldRequestMore(cachedThroughMs: Int64, playheadMs: Int64,
                                   targetMs: Int64) -> Bool {
         max(0, cachedThroughMs - max(0, playheadMs)) < max(1_000, targetMs)

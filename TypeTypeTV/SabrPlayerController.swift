@@ -306,6 +306,7 @@ final class SabrPlayerController: ObservableObject {
     private var presenceReported = false
     private var currentAPI: TypeTypeAPI?
     private var currentVideo: VideoItem?
+    private var currentBootstrap: SabrBootstrap?
     private var hasRecordedHistory = false
     private var historyEnabled = false
     private var prefersPause = false
@@ -455,6 +456,7 @@ final class SabrPlayerController: ObservableObject {
         presenceReported = false
         currentAPI = nil
         currentVideo = nil
+        currentBootstrap = nil
         qualityFallbackNotice = nil
         failedManualFormat = nil
         hasRecordedHistory = false
@@ -535,7 +537,8 @@ final class SabrPlayerController: ObservableObject {
         requestedVideoItag = itag
         let wasPaused = prefersPause
         let position = max(0, Int64(playbackSeconds() * 1_000))
-        start(api: api, video: video, positionMs: position)
+        start(api: api, video: video, positionMs: position,
+              initialBootstrap: reusableBootstrap(api: api, video: video))
         prefersPause = wasPaused
         fixedVideoItag = itag
     }
@@ -546,13 +549,25 @@ final class SabrPlayerController: ObservableObject {
         requestedAudioTrackId = trackId
         let wasPaused = prefersPause
         let position = max(0, Int64(playbackSeconds() * 1_000))
-        start(api: api, video: video, positionMs: position)
+        start(api: api, video: video, positionMs: position,
+              initialBootstrap: reusableBootstrap(api: api, video: video))
         prefersPause = wasPaused
+    }
+
+    /// Reuse confirmed VOD formats for a track switch or cold user seek.
+    /// A fresh Play/Retry, account change, and live broadcast use fresh data.
+    private func reusableBootstrap(api: TypeTypeAPI, video: VideoItem) -> SabrBootstrap? {
+        guard let currentAPI, currentAPI.isCurrentAccount,
+              currentAPI.accountIdentityScope == api.accountIdentityScope,
+              currentVideo?.url == video.url,
+              !TVLiveStreamDisplayPolicy.isOngoing(video) else { return nil }
+        return currentBootstrap
     }
 
     func seek(api: TypeTypeAPI, video: VideoItem, offsetMs: Int64) {
         let seconds = CMTimeGetSeconds(synchronizer.currentTime())
-        let liveAnchor = isInitialized && seconds.isFinite
+        let liveAnchor = isInitialized && seconds.isFinite && seconds >= 0 &&
+            seconds < Double(Int64.max) / 1_000
             ? Int64(seconds * 1_000) : playbackPositionMs
         let anchor = pendingSeekTargetMs ?? liveAnchor
         let target: Int64
@@ -564,6 +579,9 @@ final class SabrPlayerController: ObservableObject {
             target = SabrSeekTargetPolicy.target(
                 anchorMs: anchor, offsetMs: offsetMs, durationMs: durationMs)
         }
+        // A further press at a clamped boundary must not postpone the
+        // existing seek or create another server generation.
+        guard target != anchor else { return }
         pendingSeekTargetMs = target
         pendingSeekTask?.cancel()
         // Coalesce fast consecutive remote presses before calling the stateful
@@ -600,7 +618,8 @@ final class SabrPlayerController: ObservableObject {
                             targetMs: target, reusing: reuse)
         } else {
             prepareStart(api: api, video: video,
-                         positionMs: target, reusing: nil)
+                         positionMs: target, reusing: nil,
+                         initialBootstrap: reusableBootstrap(api: api, video: video))
         }
         prefersPause = wasPaused
     }
@@ -725,8 +744,10 @@ final class SabrPlayerController: ObservableObject {
             NSLog("TypeType SABR FAST-SEEK fallback targetMs=%lld", targetMs)
             // Session expiry/attestation remains handled by the known cold
             // path. Preserve the ORIGINAL target; never fall back to preroll.
+            let wasPaused = prefersPause
             prepareStart(api: api, video: video,
                          positionMs: targetMs, reusing: nil)
+            prefersPause = wasPaused
         }
     }
 
@@ -776,7 +797,7 @@ final class SabrPlayerController: ObservableObject {
     }
 
     func togglePause() {
-        guard isInitialized else { return }
+        // Preserve user intent even while startup/seek awaits first media.
         _ = setPaused(!prefersPause)
     }
 
@@ -991,6 +1012,31 @@ final class SabrPlayerController: ObservableObject {
         try Task.checkCancellation()
     }
 
+    private func loadResumePosition(api: TypeTypeAPI, videoURL: String,
+                                    needed: Bool) async -> Int64? {
+        guard needed, !api.isGuestSession else { return nil }
+        return try? await api.savedPosition(videoURL: videoURL)
+    }
+
+    private func loadBootstrap(service: SabrService, api: TypeTypeAPI,
+                               videoURL: String,
+                               initialBootstrap: SabrBootstrap?) async throws -> SabrBootstrap {
+        if let initialBootstrap { return initialBootstrap }
+        return try await retryTransient {
+            do {
+                return try await service.bootstrap(videoURL: videoURL)
+            } catch SabrFailure.server(let code, _) where
+                SabrGuestAuthPolicy.shouldAttemptGuest(
+                    responseCode: code,
+                    existingToken: TypeTypeCredentials.shared.token(for: api.origin)
+                ) {
+                try Task.checkCancellation()
+                try await service.guestLogin()
+                return try await service.bootstrap(videoURL: videoURL)
+            }
+        }
+    }
+
     private func run(api: TypeTypeAPI, video: VideoItem,
                      explicitPositionMs: Int64?, buffer: SabrBufferSettings,
                      epoch: UInt64, reusing: SabrSeekReuse?,
@@ -1003,11 +1049,36 @@ final class SabrPlayerController: ObservableObject {
         // be able to release the reused session if the user leaves meanwhile.
         if let reusing { sessionId = reusing.sessionId }
         do {
-            // Respect the server's privacy flag before reading/writing history.
-            // If settings cannot be loaded, do not silently record history.
-            let settings = try? await api.accountSettings()
+            guard let id = VideoAddress.youtubeID(video.url) else {
+                throw SabrFailure.unsupported(TVL10n.value("player.notYoutube"))
+            }
+            let scoped = currentAPI ?? api.boundToCurrentAccount()
+            guard scoped.isCurrentAccount else { return }
+            let requiresCurrentAccount = !scoped.isGuestSession
+            // The Go bootstrap prepares the default session. Overlap it with
+            // independent account I/O, only after confirmed playback intent.
+            async let bootstrapResult: SabrBootstrap = loadBootstrap(
+                service: service, api: api, videoURL: video.url,
+                initialBootstrap: initialBootstrap
+            )
+            async let settingsResult: TVServerSettings? = try? scoped.accountSettings()
+            await lastProgressSubmission?.value
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
-            let historyAllowed = !api.isGuestSession && settings != nil &&
+            let needsResume = !live && explicitPositionMs == nil && !video.isShort
+            // Only a resume read needs older writes to reach the database.
+            // Explicit starts/seeks retain FIFO writes without waiting on HTTP.
+            if needsResume && !scoped.isGuestSession {
+                await progressWriter.flush()
+            }
+            guard playbackEpoch == epoch, !Task.isCancelled else { return }
+            async let positionResult: Int64? = loadResumePosition(
+                api: scoped, videoURL: video.url, needed: needsResume
+            )
+            // Fail closed on missing account settings, as before.
+            let settings = await settingsResult
+            guard playbackEpoch == epoch, !Task.isCancelled,
+                  !requiresCurrentAccount || scoped.isCurrentAccount else { return }
+            let historyAllowed = !scoped.isGuestSession && settings != nil &&
                 settings?.disableWatchHistory != true && !TVLiveStreamDisplayPolicy.isOngoing(video)
             historyEnabled = historyAllowed
             sponsorSettings = settings
@@ -1015,15 +1086,10 @@ final class SabrPlayerController: ObservableObject {
                reusing == nil && !TVLiveStreamDisplayPolicy.isOngoing(video) {
                 postPlayerNotice(TVL10n.value("player.historyRecordingDisabled"))
             }
-            await lastProgressSubmission?.value
-            guard playbackEpoch == epoch, !Task.isCancelled else { return }
-            await progressWriter.flush()
             await progressWriter.enable(historyAllowed)
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
-            // Previously saved positions remain readable when NEW history
-            // recording has been disabled; only future writes are suppressed.
-            let recordedPosition = !live && explicitPositionMs == nil && !video.isShort
-                ? (try? await api.savedPosition(videoURL: video.url)) : nil
+            // Saved positions remain readable even when new history is disabled.
+            let recordedPosition = await positionResult
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
             var positionMs = TVShortsPolicy.startPositionMs(
                 video: video, explicitPositionMs: explicitPositionMs,
@@ -1047,25 +1113,10 @@ final class SabrPlayerController: ObservableObject {
                 0, time: CMTime(value: positionMs, timescale: 1_000)
             )
             try Task.checkCancellation()
-            guard let id = VideoAddress.youtubeID(video.url) else {
-                throw SabrFailure.unsupported(TVL10n.value("player.notYoutube"))
-            }
-            let bootstrap: SabrBootstrap = try await retryTransient {
-                if let initialBootstrap { return initialBootstrap }
-                do {
-                    return try await service.bootstrap(videoURL: video.url)
-                } catch SabrFailure.server(let code, _) where
-                    SabrGuestAuthPolicy.shouldAttemptGuest(
-                        responseCode: code,
-                        existingToken: TypeTypeCredentials.shared.token(for: api.origin)
-                    ) {
-                    // Never replace an authenticated user's Keychain token
-                    // with a guest token after a permission/expiry failure.
-                    try await service.guestLogin()
-                    return try await service.bootstrap(videoURL: video.url)
-                }
-            }
-            guard playbackEpoch == epoch, !Task.isCancelled else { return }
+            let bootstrap = try await bootstrapResult
+            guard playbackEpoch == epoch, !Task.isCancelled,
+                  !requiresCurrentAccount || scoped.isCurrentAccount else { return }
+            currentBootstrap = bootstrap
             #if DEBUG
             noteStartup(.bootstrap)
             #endif
@@ -1078,7 +1129,7 @@ final class SabrPlayerController: ObservableObject {
                 // the dedicated server endpoint asynchronously, not directly
                 // from SponsorBlock, and never delay playback.
                 sponsorLookupTask = Task { [weak self] in
-                    guard let reply = try? await api.sponsorBlockSegments(videoID: id),
+                    guard let reply = try? await scoped.sponsorBlockSegments(videoID: id),
                           reply.available, !Task.isCancelled,
                           self?.playbackEpoch == epoch else { return }
                     self?.sponsorSegments = reply.segments
@@ -1681,14 +1732,14 @@ final class SabrPlayerController: ObservableObject {
 
         let sid = reply.sessionId
         let gen = reply.generation
-        let audioInit = try await service.fragmentData(
-            audio.initUrl, sessionId: sid,
-            itag: selection.audio.itag, generation: gen
+        let initializations = try await service.initializationData(
+            audioURL: audio.initUrl, videoURL: video.initUrl,
+            sessionId: sid, selection: selection, generation: gen
         )
-        let videoInit = try await service.fragmentData(
-            video.initUrl, sessionId: sid,
-            itag: selection.video.itag, generation: gen
-        )
+        guard let audioInit = initializations.audio,
+              let videoInit = initializations.video else {
+            throw SabrFailure.invalidResponse("missing initialization")
+        }
         var audioFirstMs: Int64?
         var audioEndMs: Int64?
         var videoRAPMs: Int64?
@@ -1931,6 +1982,7 @@ final class SabrPlayerController: ObservableObject {
             let currentSession = sessionId
             let currentGeneration = generation
             let producerStart = restartPosition
+            let startupPresentation: Int64? = isLivePlayback ? nil : presentationStart
             let producer = Task { [weak self] in
                 guard let self else {
                     await mailbox.finish(error: CancellationError())
@@ -1941,8 +1993,8 @@ final class SabrPlayerController: ObservableObject {
                         service: service, videoId: videoId,
                         sessionId: currentSession,
                         generation: currentGeneration, choice: choice,
-                        start: producerStart, buffer: buffer,
-                        cache: cache, mailbox: mailbox
+                        start: producerStart, startupPresentationMs: startupPresentation,
+                        buffer: buffer, cache: cache, mailbox: mailbox
                     )
                     await mailbox.finish()
                 } catch {
@@ -2232,8 +2284,8 @@ final class SabrPlayerController: ObservableObject {
     private func downloadWindows(service: SabrService, videoId: String,
                                  sessionId: String, generation: Int64,
                                  choice: SabrSelection,
-                                 start: Int64, buffer: SabrBufferSettings,
-                                 cache: SabrFragmentCache,
+                                 start: Int64, startupPresentationMs: Int64? = nil,
+                                 buffer: SabrBufferSettings, cache: SabrFragmentCache,
                                  mailbox: SabrWindowMailbox) async throws {
         var coverage = SabrPlaybackCoverage(audioItag: choice.audio.itag,
                                             videoItag: choice.video.itag,
@@ -2249,6 +2301,11 @@ final class SabrPlayerController: ObservableObject {
         let target = SabrLookaheadPolicy.targetMilliseconds(
             buffer, videoBitrate: choice.video.bitrate
         )
+        let firstGoal = startupPresentationMs.map {
+            SabrLookaheadPolicy.startupMilliseconds(
+                normalGoalMs: target, transportStartMs: start, presentationStartMs: $0
+            )
+        } ?? target
         while !Task.isCancelled {
             let seconds = playbackSeconds()
             let playhead = seconds.isFinite ? max(start, Int64(max(0, seconds) * 1_000)) : start
@@ -2309,11 +2366,15 @@ final class SabrPlayerController: ObservableObject {
             #if DEBUG
             let windowRequestStarted = Date()
             #endif
+            // Go returns whole fragments only up to the requested goal.
+            // Keep the first VOD window small so initial audio demux cannot
+            // hold up the first video frame. Subsequent windows fill normally.
+            let windowGoal = first ? firstGoal : target
             let original = try await service.window(
                 sessionId: sessionId, selection: choice, generation: generation,
                 positionMs: requestPosition,
                 ranges: SabrSequentialWindowPolicy.advertisedRanges,
-                buffer: buffer, requestedBufferGoalMs: Int(target)
+                buffer: buffer, requestedBufferGoalMs: Int(windowGoal)
             )
             #if DEBUG
             let windowElapsedMs = Int(Date().timeIntervalSince(windowRequestStarted) * 1_000)
@@ -2340,7 +2401,7 @@ final class SabrPlayerController: ObservableObject {
                     originalVideo.segments, after: lastVideoSequence
                 )
             )
-            // The server may omit sessionId in /segments. The decoder
+            // Keep explicit session provenance in queued windows. The decoder
             // must nevertheless know which generation authorized each
             // queued window after a producer-only session switch.
             let requested = SabrWindow(
@@ -2391,7 +2452,7 @@ final class SabrPlayerController: ObservableObject {
             #if DEBUG
             let prefetchStarted = Date()
             #endif
-            // /segments can report a ready window containing progressive
+            // /window can report a ready window containing progressive
             // fragments that still return HTTP 202 on GET. The ordinary
             // window prefetch loop is already finished at this point. Nudge
             // the server's targeted-demand builder every 5 seconds while
@@ -2417,7 +2478,7 @@ final class SabrPlayerController: ObservableObject {
                         try await service.refreshMediaPrefetch(
                             sessionId: sessionId, selection: choice,
                             generation: generation, positionMs: requestPosition,
-                            buffer: buffer, requestedBufferGoalMs: Int(target)
+                            buffer: buffer, requestedBufferGoalMs: Int(windowGoal)
                         )
                     } catch is CancellationError {
                         return
@@ -2644,23 +2705,26 @@ final class SabrPlayerController: ObservableObject {
             guard let audio = response.audio, let video = response.video else {
                 throw SabrFailure.invalidResponse("SABR audio/video missing")
             }
-            if audioInitLocation != audio.initUrl {
-                audioInit = try await service.fragmentData(
-                    audio.initUrl, sessionId: responseSession,
-                    itag: choice.audio.itag, generation: responseGeneration
+            if audioInitLocation != audio.initUrl || videoInitLocation != video.initUrl {
+                let initializations = try await service.initializationData(
+                    audioURL: audioInitLocation != audio.initUrl ? audio.initUrl : nil,
+                    videoURL: videoInitLocation != video.initUrl ? video.initUrl : nil,
+                    sessionId: responseSession, selection: choice,
+                    generation: responseGeneration
                 )
-                audioInitLocation = audio.initUrl
-                audioTimeline = SabrNativeTimelineResolver()
-                previousAACSequence = nil
-            }
-            if videoInitLocation != video.initUrl {
-                videoInit = try await service.fragmentData(
-                    video.initUrl, sessionId: responseSession,
-                    itag: choice.video.itag, generation: responseGeneration
-                )
-                videoInitLocation = video.initUrl
-                videoTimeline = SabrNativeTimelineResolver()
-                previousVideoSequence = nil
+                try Task.checkCancellation()
+                if let data = initializations.audio {
+                    audioInit = data
+                    audioInitLocation = audio.initUrl
+                    audioTimeline = SabrNativeTimelineResolver()
+                    previousAACSequence = nil
+                }
+                if let data = initializations.video {
+                    videoInit = data
+                    videoInitLocation = video.initUrl
+                    videoTimeline = SabrNativeTimelineResolver()
+                    previousVideoSequence = nil
+                }
             }
 
             // Merge segments by media time, NEVER by array index. Index pairing

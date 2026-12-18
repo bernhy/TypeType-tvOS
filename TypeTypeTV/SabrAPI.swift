@@ -675,6 +675,29 @@ final class SabrService: @unchecked Sendable {
         )
     }
 
+    /// Independent initialization GETs overlap; nil means the decoder
+    /// already has that track's initialization.
+    func initializationData(audioURL: String?, videoURL: String?,
+                            sessionId: String, selection: SabrSelection,
+                            generation: Int64) async throws -> (audio: Data?, video: Data?) {
+        async let audio = optionalInitialization(
+            audioURL, sessionId: sessionId, itag: selection.audio.itag,
+            generation: generation
+        )
+        async let video = optionalInitialization(
+            videoURL, sessionId: sessionId, itag: selection.video.itag,
+            generation: generation
+        )
+        return try await (audio, video)
+    }
+
+    private func optionalInitialization(_ reference: String?, sessionId: String,
+                                        itag: Int, generation: Int64) async throws -> Data? {
+        guard let reference else { return nil }
+        return try await fragmentData(reference, sessionId: sessionId,
+                                      itag: itag, generation: generation)
+    }
+
     func fragmentData(_ reference: String, sessionId: String, itag: Int, generation: Int64) async throws -> Data {
         guard let address = URL(string: reference, relativeTo: base)?.absoluteURL,
               address.scheme == origin.scheme, address.host == origin.host, address.port == origin.port,
