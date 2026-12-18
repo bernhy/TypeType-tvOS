@@ -61,7 +61,7 @@ private struct TVSharedVideoGridTile: View {
         } label: {
             VideoCard(
                 api: api, video: video,
-                lookupMissingMetadata: lookupMissingMetadata, focused: active == focusID
+                lookupMissingMetadata: lookupMissingMetadata
             )
         }
         .buttonStyle(TVRailButtonStyle())

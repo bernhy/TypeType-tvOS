@@ -54,7 +54,7 @@ private struct TVHomeResumeTile: View {
         Button {
             onOpen(video, false)
         } label: {
-            VideoCard(api: api, video: video, focused: activeFocusID == id)
+            VideoCard(api: api, video: video)
         }
         .buttonStyle(TVRailButtonStyle())
         .focusEffectDisabled(true)
