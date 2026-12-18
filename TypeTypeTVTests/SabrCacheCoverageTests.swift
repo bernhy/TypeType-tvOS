@@ -25,6 +25,15 @@ final class SabrCacheCoverageTests: XCTestCase {
         let wrongGeneration = await cache.replay(sessionId: "session", generation: 2,
                                         audioItag: 140, videoItag: 137, targetMs: 5_000)
         XCTAssertNil(wrongGeneration)
+        let unrelated = await cache.replay(sessionId: "replacement", generation: 1,
+            audioItag: 140, videoItag: 137, targetMs: 5_000)
+        XCTAssertNil(unrelated)
+        await cache.registerVerifiedSplice(from: "session", generation: 1,
+                                          to: "replacement", generation: 1)
+        let afterSplice = await cache.replay(sessionId: "replacement", generation: 1,
+            audioItag: 140, videoItag: 137, targetMs: 5_000)
+        XCTAssertEqual(afterSplice?.windows.first?.sessionId, "session")
+        XCTAssertEqual(afterSplice?.throughMs, 10_000)
         await cache.discard(video.url)
         let missing = await cache.replay(sessionId: "session", generation: 1,
                                         audioItag: 140, videoItag: 137, targetMs: 5_000)

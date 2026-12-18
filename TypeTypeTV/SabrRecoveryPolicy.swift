@@ -237,6 +237,15 @@ enum SabrSplicePreflightPolicy {
     // The producer must have enough verified frames for the native renderer
     // to survive the first new-session window and its keyframe preroll.
     static let minimumNewMediaMs: Int64 = 4_000
+    // Go's ready flag promises only one second of media. Allow the same
+    // session to deliver the longer verified splice prefix asynchronously.
+    static let maximumWarmupPolls = 24
+    static let warmupPollNanoseconds: UInt64 = 350_000_000
+
+    static func warmupPosition(startMs: Int64, boundaryMs: Int64?) -> Int64 {
+        // Ask for media covering the actual join, not an earlier ready GOP.
+        max(0, boundaryMs ?? startMs)
+    }
     static let maximumFirstGapMs: Int64 = 250
     static let maximumInterFragmentGapMs: Int64 = 120
     static let maximumMetadataFragments = 6

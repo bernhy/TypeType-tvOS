@@ -1974,6 +1974,13 @@ final class SabrPlayerController: ObservableObject {
                     await mailbox.finish(error: CancellationError())
                     return
                 }
+                await cache.registerVerifiedSplice(from: current.reply.sessionId,
+                    generation: current.reply.generation, to: next.reply.sessionId,
+                    generation: next.reply.generation)
+                guard !Task.isCancelled, playbackEpoch == epoch else {
+                    Task.detached(priority: .utility) { try? await service.release(sessionId: next.reply.sessionId) }
+                    return
+                }
                 retiredSabrSessions.append(current.reply.sessionId)
                 sessionId = next.reply.sessionId
                 generation = next.reply.generation
@@ -2166,35 +2173,40 @@ final class SabrPlayerController: ObservableObject {
                         throw SabrFailure.invalidResponse("sessionId")
                     }
                     createdSessionID = reply.sessionId
-                    let firstWindow = try await service.window(
-                        sessionId: reply.sessionId, selection: selection,
-                        generation: reply.generation, positionMs: startMs,
-                        buffer: buffer,
-                        requestedBufferGoalMs: min(20_000, buffer.forwardMilliseconds)
+                    let warmupPosition = SabrSplicePreflightPolicy.warmupPosition(
+                        startMs: startMs, boundaryMs: forwardBoundaryMs
                     )
-                    // A ready server token is NOT a ready native decoder
-                    // splice. The fallback may still use metadata-only
-                    // sessions; the in-place producer may not.
-                    let verified: Bool
-                    do {
-                        if let forwardBoundaryMs {
-                            verified = try await self.verifyPrewarmedSplice(
-                                service: service, reply: reply,
-                                selection: selection, window: firstWindow,
-                                boundaryMs: forwardBoundaryMs
-                            )
-                        } else {
-                            // Proactive health checks do not prove an
-                            // upcoming decoder splice boundary. Keep their
-                            // session as a normal full-recovery fallback.
-                            verified = false
+                    var verified = false
+                    // A ready Go window can contain just one second ahead.
+                    // Keep the new session alive and poll the real splice
+                    // boundary until both tracks have a validated prefix.
+                    for poll in 1...SabrSplicePreflightPolicy.maximumWarmupPolls {
+                        try Task.checkCancellation()
+                        guard self.playbackEpoch == epoch else { throw CancellationError() }
+                        let window = try await service.window(
+                            sessionId: reply.sessionId, selection: selection,
+                            generation: reply.generation, positionMs: warmupPosition,
+                            buffer: buffer,
+                            requestedBufferGoalMs: min(20_000, buffer.forwardMilliseconds)
+                        )
+                        guard let boundary = forwardBoundaryMs else { break }
+                        verified = try await self.verifyPrewarmedSplice(
+                            service: service, reply: reply,
+                            selection: selection, window: window, boundaryMs: boundary
+                        )
+                        if verified { break }
+                        if window.endOfStream == true { break }
+                        if poll == SabrSplicePreflightPolicy.maximumWarmupPolls { break }
+                        if poll == 1 || poll.isMultiple(of: 5) {
+                            NSLog("TypeType SABR EARLY preflight-pending poll=%d boundaryMs=%lld",
+                                  poll, boundary)
                         }
-                    } catch is CancellationError {
-                        throw CancellationError()
-                    } catch {
-                        NSLog("TypeType SABR EARLY preflight result=0 kind=%@",
-                              SabrRecoverySplicePolicy.errorKind(error))
-                        verified = false
+                        try await Task.sleep(nanoseconds: SabrSplicePreflightPolicy.warmupPollNanoseconds)
+                    }
+                    if forwardBoundaryMs != nil, !verified {
+                        // Do not publish a metadata-only session as finished:
+                        // the awaiting producer would stop and drain the cache.
+                        throw SabrFailure.stalled("SABR splice media not ready")
                     }
                     guard !Task.isCancelled, self.playbackEpoch == epoch else {
                         let abandoned = reply.sessionId
@@ -2206,11 +2218,11 @@ final class SabrPlayerController: ObservableObject {
                         return
                     }
                     self.earlyRecoveryPrepared = SabrPrewarmedRecoverySession(
-                        reply: reply, startPositionMs: startMs,
+                        reply: reply, startPositionMs: warmupPosition,
                         verifiedForSplice: verified
                     )
                     NSLog("TypeType SABR EARLY session-ready attempt=%d targetMs=%lld spliceVerified=%d",
-                          attempt, startMs, verified ? 1 : 0)
+                          attempt, warmupPosition, verified ? 1 : 0)
                     return
                 } catch {
                     if let createdSessionID {
@@ -2400,6 +2412,13 @@ final class SabrPlayerController: ObservableObject {
                                     try? await service.release(sessionId: abandoned)
                                 }
                                 await mailbox.finish(error: error)
+                                return
+                            }
+                            await cache.registerVerifiedSplice(from: currentSession,
+                                generation: currentGeneration, to: prepared.reply.sessionId,
+                                generation: prepared.reply.generation)
+                            guard !Task.isCancelled, self.playbackEpoch == consumeEpoch else {
+                                Task.detached(priority: .utility) { try? await service.release(sessionId: prepared.reply.sessionId) }
                                 return
                             }
                             self.retiredSabrSessions.append(currentSession)

@@ -3,6 +3,13 @@ import XCTest
 @testable import TypeTypeTV
 
 final class SabrRecoveryPolicyTests: XCTestCase {
+    func testSpliceWarmupRequestsTheActualJoinRatherThanTheOldReadyWindow() {
+        XCTAssertEqual(SabrSplicePreflightPolicy.warmupPosition(
+            startMs: 936_066, boundaryMs: 938_066), 938_066)
+        XCTAssertEqual(SabrSplicePreflightPolicy.warmupPosition(
+            startMs: 936_066, boundaryMs: nil), 936_066)
+    }
+
     func testSessionLivenessDetectsFastRestartAndDebouncesTransportFailure() {
         var policy = SabrSessionLivenessPolicy()
         XCTAssertFalse(policy.observe(.unreachable))

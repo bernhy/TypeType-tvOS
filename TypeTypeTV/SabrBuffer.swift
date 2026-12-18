@@ -164,6 +164,22 @@ actor SabrFragmentCache {
     private var clock: UInt64 = 0
     private var invalidated = false
     private var replayWindows: [SabrWindow] = []
+    private struct ReplayIdentity: Hashable {
+        let session: String
+        let generation: Int64
+    }
+    private var replayAncestors: [ReplayIdentity: Set<ReplayIdentity>] = [:]
+
+    /// The caller verified a contiguous A/V splice for the same selected
+    /// tracks and account. Old cached windows remain eligible for offline
+    /// seeking with their original session and generation credentials.
+    func registerVerifiedSplice(from oldSession: String, generation old: Int64,
+                                to newSession: String, generation new: Int64) {
+        guard !invalidated, oldSession != newSession else { return }
+        let prior = ReplayIdentity(session: oldSession, generation: old)
+        let next = ReplayIdentity(session: newSession, generation: new)
+        replayAncestors[next] = (replayAncestors[prior] ?? []).union([prior])
+    }
     private var stagingSessions = Set<String>()
     private var videoReuse: SabrVideoReuseSource?
     private var evictionPlayheadMs: Int64 = 0
@@ -321,6 +337,7 @@ actor SabrFragmentCache {
         for (key, task) in pending where !keep(key) { task.cancel() }
         for key in Array(entries.keys) where !keep(key) { discard(key) }
         replayWindows.removeAll { $0.sessionId != sessionId || !hasReplayBytes($0) }
+        replayAncestors.removeAll()
     }
 
     private func isPast(_ entry: Entry) -> Bool {
@@ -378,6 +395,11 @@ actor SabrFragmentCache {
             source.targetGeneration = new
             videoReuse = source
         }
+        let prior = ReplayIdentity(session: sessionId, generation: old)
+        let next = ReplayIdentity(session: sessionId, generation: new)
+        if let ancestors = replayAncestors.removeValue(forKey: prior) {
+            replayAncestors[next] = ancestors
+        }
         replayWindows = replayWindows.compactMap { window in
             guard window.sessionId == sessionId, window.generation == old else { return window }
             return SabrRetainedGeneration.window(window, sessionId: sessionId, from: old, to: new)
@@ -398,8 +420,11 @@ actor SabrFragmentCache {
     func replay(sessionId: String, generation: Int64,
                 audioItag: Int, videoItag: Int, targetMs: Int64) -> SabrCachedReplay? {
         guard !invalidated, targetMs >= 0, targetMs < Int64.max - 1_000 else { return nil }
+        let current = ReplayIdentity(session: sessionId, generation: generation)
+        let allowed = (replayAncestors[current] ?? []).union([current])
         let windows = replayWindows.filter {
-            $0.sessionId == sessionId && $0.generation == generation && hasReplayBytes($0)
+            guard let sid = $0.sessionId, let gen = $0.generation else { return false }
+            return allowed.contains(ReplayIdentity(session: sid, generation: gen)) && hasReplayBytes($0)
         }.enumerated().sorted { left, right in
             func earliest(_ window: SabrWindow) -> Int64 {
                 ((window.audio?.segments ?? []) + (window.video?.segments ?? []))
@@ -578,6 +603,7 @@ actor SabrFragmentCache {
         pending.removeAll()
         entries.removeAll()
         replayWindows.removeAll()
+        replayAncestors.removeAll()
         stagingSessions.removeAll()
         videoReuse = nil
         used = 0
