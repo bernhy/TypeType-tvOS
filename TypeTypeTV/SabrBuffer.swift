@@ -51,6 +51,14 @@ struct SabrMediaReference: Sendable {
     let durationMs: Int64
 }
 
+/// A replay is tied to the exact session generation and selected tracks
+/// that supplied the bytes. A new generation is never inferred from an itag.
+struct SabrCachedReplay {
+    let startMs: Int64
+    let throughMs: Int64
+    let windows: [SabrWindow]
+}
+
 /// Bounded, session-local disk cache for *compressed* media only.
 /// Compressed-media files are cached, not decoded video renderer frames.
 /// Keys are kept in memory; disk filenames contain UUIDs, not bearer tokens or session IDs.
@@ -70,6 +78,7 @@ actor SabrFragmentCache {
     private var used = 0
     private var clock: UInt64 = 0
     private var invalidated = false
+    private var replayWindows: [SabrWindow] = []
     private var evictionPlayheadMs: Int64 = 0
     #if DEBUG
     private var verifiedDiskReads = 0
@@ -126,6 +135,70 @@ actor SabrFragmentCache {
         guard let media = entry.media, media.startMs >= 0, media.durationMs > 0,
               media.startMs <= Int64.max - media.durationMs else { return false }
         return media.startMs + media.durationMs <= evictionPlayheadMs
+    }
+
+    /// Keep a bounded archive of the descriptors that were actually committed
+    /// to disk, not just timestamps advertised by the server.
+    func recordReplayWindow(_ window: SabrWindow) {
+        guard !invalidated, window.live == nil, hasReplayBytes(window) else { return }
+        replayWindows.removeAll { !hasReplayBytes($0) }
+        replayWindows.append(window)
+        if replayWindows.count > 2048 {
+            replayWindows.removeFirst(replayWindows.count - 2048)
+        }
+    }
+
+    private func hasReplayBytes(_ window: SabrWindow) -> Bool {
+        guard let audio = window.audio, let video = window.video,
+              entries[audio.initUrl] != nil, entries[video.initUrl] != nil else { return false }
+        return (audio.segments + video.segments).allSatisfy {
+            entries[$0.url]?.media != nil
+        }
+    }
+
+    /// Replay only a contiguous prefix whose initialization and media bytes
+    /// still exist. Hash verification and native RAP selection happen in the
+    /// existing decoder. Missing/evicted fragments force the ordinary seek.
+    func replay(sessionId: String, generation: Int64,
+                audioItag: Int, videoItag: Int, targetMs: Int64) -> SabrCachedReplay? {
+        guard !invalidated, targetMs >= 0, targetMs < Int64.max - 1_000 else { return nil }
+        let windows = replayWindows.filter {
+            $0.sessionId == sessionId && $0.generation == generation
+        }
+        // Select the latest cached A/V window preceding the seek preroll.
+        // On the first cached window (e.g. at time zero), allow the target
+        // itself as long as a complete A/V prefix exists beyond it.
+        for index in windows.indices.reversed() {
+            let first = windows[index]
+            guard hasReplayBytes(first), let a = first.audio, let v = first.video,
+                  let aStart = a.segments.map(\.startMs).min(),
+                  let vStart = v.segments.map(\.startMs).min() else { continue }
+            let start = max(aStart, vStart)
+            guard start <= targetMs,
+                  start <= SabrSeekPreroll.requestStart(targetMs: targetMs, explicit: targetMs > 0) ||
+                    index == windows.startIndex else { continue }
+            var coverage = SabrPlaybackCoverage(audioItag: audioItag, videoItag: videoItag,
+                                                positionMs: start, stage: "cache-replay")
+            var selected: [SabrWindow] = []
+            for window in windows[index...] {
+                guard hasReplayBytes(window), let audio = window.audio,
+                      let video = window.video,
+                      audio.segments.allSatisfy({ entries[$0.url]?.media?.itag == audioItag }),
+                      video.segments.allSatisfy({ entries[$0.url]?.media?.itag == videoItag })
+                else { break }
+                var next = coverage
+                do {
+                    for part in SabrSequenceOrder.ordered(audio.segments) { try next.acceptAudio(part) }
+                    for part in SabrSequenceOrder.ordered(video.segments) { try next.acceptVideo(part) }
+                } catch { break }
+                coverage = next
+                selected.append(window)
+                if window.endOfStream == true { break }
+            }
+            guard coverage.safeEndMs >= targetMs + 1_000, !selected.isEmpty else { continue }
+            return SabrCachedReplay(startMs: start, throughMs: coverage.safeEndMs, windows: selected)
+        }
+        return nil
     }
 
     func recordCachedMedia(_ item: SabrMediaReference) {
@@ -253,6 +326,7 @@ actor SabrFragmentCache {
         for task in pending.values { task.cancel() }
         pending.removeAll()
         entries.removeAll()
+        replayWindows.removeAll()
         used = 0
         try? FileManager.default.removeItem(at: directory)
     }

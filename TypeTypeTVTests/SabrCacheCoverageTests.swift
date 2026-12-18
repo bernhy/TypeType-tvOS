@@ -2,6 +2,36 @@ import XCTest
 @testable import TypeTypeTV
 
 final class SabrCacheCoverageTests: XCTestCase {
+    func testLocalSeekReplayUsesOnlyCompleteSameGenerationWindows() async throws {
+        let cache = SabrFragmentCache(maxMiB: 64)
+        let audio = SabrFragment(url: "/audio/segment/1", startMs: 0, durationMs: 10_000)
+        let video = SabrFragment(url: "/video/segment/1", startMs: 0, durationMs: 10_000)
+        let window = SabrWindow(sessionId: "session", generation: 1, ready: true,
+            retryAfterMs: nil, status: nil, durationMs: 20_000, endOfStream: false,
+            startTimeMs: 0, audio: SabrTrack(mime: nil, initUrl: "/audio/init", segments: [audio]),
+            video: SabrTrack(mime: nil, initUrl: "/video/init", segments: [video]),
+            terminalError: nil, recoveryAction: nil, retryVideoItags: nil)
+        for key in ["/audio/init", "/video/init", audio.url, video.url] {
+            _ = try await cache.data(for: key) { Data([1, 2, 3]) }
+        }
+        await cache.recordCachedMedia(SabrMediaReference(url: audio.url, itag: 140,
+                                                         startMs: 0, durationMs: 10_000))
+        await cache.recordCachedMedia(SabrMediaReference(url: video.url, itag: 137,
+                                                         startMs: 0, durationMs: 10_000))
+        await cache.recordReplayWindow(window)
+        let replay = await cache.replay(sessionId: "session", generation: 1,
+                                        audioItag: 140, videoItag: 137, targetMs: 5_000)
+        XCTAssertEqual(replay?.throughMs, 10_000)
+        let wrongGeneration = await cache.replay(sessionId: "session", generation: 2,
+                                        audioItag: 140, videoItag: 137, targetMs: 5_000)
+        XCTAssertNil(wrongGeneration)
+        await cache.discard(video.url)
+        let missing = await cache.replay(sessionId: "session", generation: 1,
+                                        audioItag: 140, videoItag: 137, targetMs: 5_000)
+        XCTAssertNil(missing)
+        await cache.clear()
+    }
+
     func testMappedDiskCacheHitReturnsIdenticalVerifiedMedia() async throws {
         let cache = SabrFragmentCache(maxMiB: 64)
         let key = "https://example.invalid/media/test"

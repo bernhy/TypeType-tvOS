@@ -297,6 +297,13 @@ struct LibraryView: View {
         .onChange(of: focusedDestination) { previous, next in
             railBrowsingVertically = previous != nil && next != nil
         }
+        .onChange(of: loading) { _, isLoading in
+            guard !isLoading, focusContentAfterLoad else { return }
+            // Only transfer focus after the placeholder has been replaced
+            // by the native grid. Never address a hidden or unloaded tile.
+            focusContentAfterLoad = false
+            focusFirstContent()
+        }
         .task(id: focusRequest) {
             guard focusRequest >= 0, handledFocusRequest != focusRequest else { return }
             handledFocusRequest = focusRequest
@@ -552,10 +559,6 @@ struct LibraryView: View {
             detailReturnVideoID = nil
             focusContentAfterLoad = true
             selected = destination
-        } else if let preferredVideoID {
-            // Explicit OK/Right on the selected category transfers directly.
-            // Native defaultFocus owns the destination, not a delayed Task.
-            focusedVideoURL = preferredVideoID
         } else {
             focusFirstContent()
         }
@@ -563,15 +566,13 @@ struct LibraryView: View {
 
     @MainActor
     private func focusFirstContent() {
-        if let preferredVideoID {
-            focusedVideoURL = preferredVideoID
-            return
-        }
         guard !loading else {
             focusContentAfterLoad = true
             return
         }
-        if let first = videos.first {
+        if let preferredVideoID {
+            focusedVideoURL = preferredVideoID
+        } else if let first = visibleVideos.first {
             focusedVideoURL = first.url
         } else {
             focusedRefresh = true
@@ -688,17 +689,9 @@ struct LibraryView: View {
                   libraryRequestID == identifier else { return }
             title = heading
             videos = loaded
-            if focusContentAfterLoad {
-                focusContentAfterLoad = false
-                Task { @MainActor in
-                    await Task.yield()
-                    if let first = loaded.first {
-                        focusedVideoURL = first.url
-                    } else {
-                        focusedRefresh = true
-                    }
-                }
-            }
+            // Publish the loaded grid immediately; progress enrichment
+            // must not postpone focus or leave the placeholder in its place.
+            loading = false
             let enriched = await api.withProgress(loaded)
             guard !Task.isCancelled, requested == selected,
                   libraryRequestID == identifier else { return }

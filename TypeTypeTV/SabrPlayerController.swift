@@ -643,13 +643,12 @@ final class SabrPlayerController: ObservableObject {
             Task { await mailbox.finish(error: CancellationError()) }
         }
         activeMailbox = nil
-        if let previousCache = segmentCache {
-            Task { await previousCache.clear() }
-        }
+        // Keep the existing generation's compressed cache until we know
+        // whether this is a local seek or a new server generation.
         let buffer = SabrBufferSettings.preferences(live: TVLiveStreamDisplayPolicy.isOngoing(video))
-        segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
-        cachedThroughMs = targetMs
-        diskCacheBytes = 0
+        if segmentCache == nil {
+            segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
+        }
         playbackPositionMs = targetMs
         positionMs = targetMs
         failure = nil
@@ -701,6 +700,35 @@ final class SabrPlayerController: ObservableObject {
             targetMs: targetMs, explicit: targetMs > 0
         )
         do {
+            if let cache = segmentCache,
+               let replay = await cache.replay(
+                   sessionId: reusing.sessionId, generation: generation,
+                   audioItag: reusing.selection.audio.itag,
+                   videoItag: reusing.selection.video.itag, targetMs: targetMs
+               ) {
+                guard playbackEpoch == epoch, !Task.isCancelled else { return }
+                cachedThroughMs = replay.throughMs
+                let bytes = await cache.bytesInUse
+                guard playbackEpoch == epoch, !Task.isCancelled else { return }
+                diskCacheBytes = bytes
+                NSLog("TypeType SABR SEEK mode=local targetMs=%lld retainedThroughMs=%lld windows=%d",
+                      targetMs, replay.throughMs, replay.windows.count)
+                try await consume(
+                    service: reusing.service, videoId: id,
+                    choice: reusing.selection, positionMs: replay.startMs,
+                    presentationStartMs: targetMs, buffer: buffer, replay: replay
+                )
+                return
+            }
+            guard playbackEpoch == epoch, !Task.isCancelled else { return }
+            // A server seek changes generation and its media URLs. Do not
+            // substitute old-generation data for the newly authorized bytes.
+            let previousCache = segmentCache
+            segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
+            cachedThroughMs = targetMs
+            diskCacheBytes = 0
+            if let previousCache { await previousCache.clear() }
+            guard playbackEpoch == epoch, !Task.isCancelled else { return }
             let reply = try await retryTransient {
                 try await reusing.service.seek(
                     sessionId: reusing.sessionId, selection: reusing.selection,
@@ -1971,7 +1999,10 @@ final class SabrPlayerController: ObservableObject {
     private func consume(service: SabrService, videoId: String,
                          choice: SabrSelection, positionMs start: Int64,
                          presentationStartMs target: Int64,
-                         buffer: SabrBufferSettings) async throws {
+                         buffer: SabrBufferSettings,
+                         replay: SabrCachedReplay? = nil) async throws {
+        let consumeEpoch = playbackEpoch
+        var pendingReplay = replay
         var restartPosition = max(0, start)
         var presentationStart = max(restartPosition, target)
         let policy = SabrRecoveryPolicy()
@@ -1985,6 +2016,8 @@ final class SabrPlayerController: ObservableObject {
             let currentGeneration = generation
             let producerStart = restartPosition
             let startupPresentation: Int64? = isLivePlayback ? nil : presentationStart
+            let cachedReplay = pendingReplay
+            pendingReplay = nil
             let producer = Task { [weak self] in
                 guard let self else {
                     await mailbox.finish(error: CancellationError())
@@ -1996,10 +2029,15 @@ final class SabrPlayerController: ObservableObject {
                         sessionId: currentSession,
                         generation: currentGeneration, choice: choice,
                         start: producerStart, startupPresentationMs: startupPresentation,
-                        buffer: buffer, cache: cache, mailbox: mailbox
+                        buffer: buffer, cache: cache, mailbox: mailbox,
+                        replay: cachedReplay
                     )
                     await mailbox.finish()
                 } catch {
+                    guard !Task.isCancelled, self.playbackEpoch == consumeEpoch else {
+                        await mailbox.finish(error: CancellationError())
+                        return
+                    }
                     // This error can occur minutes before the renderer drains
                     // its already-queued data and discovers the closed mailbox.
                     // Log now, without the URL, session ID or bearer token.
@@ -2037,6 +2075,10 @@ final class SabrPlayerController: ObservableObject {
                             videoItag: choice.video.itag,
                             positionMs: playheadMs
                         ) : 0
+                    guard !Task.isCancelled, self.playbackEpoch == consumeEpoch else {
+                        await mailbox.finish(error: CancellationError())
+                        return
+                    }
                     let rendererEndMs = min(self.queuedAudioEndMs,
                                             self.queuedVideoEndMs)
                     let recoverable = SabrEarlySessionPrewarmPolicy.shouldPrepare(
@@ -2085,6 +2127,7 @@ final class SabrPlayerController: ObservableObject {
                             cache: cache, choice: choice
                         ) {
                             guard !Task.isCancelled,
+                                  self.playbackEpoch == consumeEpoch,
                                   self.sessionId == currentSession,
                                   prepared.reply.sessionId != currentSession else {
                                 let abandoned = prepared.reply.sessionId
@@ -2120,12 +2163,22 @@ final class SabrPlayerController: ObservableObject {
                                             presentationStartMs: presentationStart,
                                             cache: cache)
                 producer.cancel()
+                guard !Task.isCancelled, playbackEpoch == consumeEpoch else {
+                    throw CancellationError()
+                }
                 windowProducerTask = nil
                 activeMailbox = nil
                 releaseRetiredSabrSessions(using: service)
                 abandonEarlyRecovery()
                 return
             } catch {
+                // A superseded decoder must never clear the new producer,
+                // mailbox, session or recovery task after a seek/track switch.
+                guard !Task.isCancelled, playbackEpoch == consumeEpoch else {
+                    producer.cancel()
+                    await mailbox.finish(error: CancellationError())
+                    throw CancellationError()
+                }
                 let failedAtMs = max(0, Int64(playbackSeconds() * 1_000))
                 NSLog("TypeType SABR RECOVERY decoder-exit kind=%@ http=%d clockMs=%lld audioAheadMs=%lld videoAheadMs=%lld diskAheadMs=%lld",
                       SabrRecoverySplicePolicy.errorKind(error),
@@ -2135,6 +2188,9 @@ final class SabrPlayerController: ObservableObject {
                       cachedThroughMs - failedAtMs)
                 producer.cancel()
                 await mailbox.finish(error: CancellationError())
+                guard !Task.isCancelled, playbackEpoch == consumeEpoch else {
+                    throw CancellationError()
+                }
                 windowProducerTask = nil
                 activeMailbox = nil
                 releaseRetiredSabrSessions(using: service)
@@ -2265,6 +2321,9 @@ final class SabrPlayerController: ObservableObject {
                 // still retrying. The old samples are discarded; only the
                 // displayed still frame is retained until fresh video arrives.
                 await videoLayer.sampleBufferRenderer.flush(removingDisplayedImage: false)
+                guard !Task.isCancelled, playbackEpoch == consumeEpoch else {
+                    throw CancellationError()
+                }
                 audioRenderer.flush()
                 playbackPositionMs = restartPosition
                 isInitialized = false
@@ -2274,6 +2333,9 @@ final class SabrPlayerController: ObservableObject {
                 cachedThroughMs = restartPosition
                 diskCacheBytes = 0
                 await cache.clear()
+                guard !Task.isCancelled, playbackEpoch == consumeEpoch else {
+                    throw CancellationError()
+                }
                 segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
                 state = TVL10n.value("player.session")
             }
@@ -2287,7 +2349,8 @@ final class SabrPlayerController: ObservableObject {
                                  choice: SabrSelection,
                                  start: Int64, startupPresentationMs: Int64? = nil,
                                  buffer: SabrBufferSettings, cache: SabrFragmentCache,
-                                 mailbox: SabrWindowMailbox) async throws {
+                                 mailbox: SabrWindowMailbox,
+                                 replay: SabrCachedReplay? = nil) async throws {
         var coverage = SabrPlaybackCoverage(audioItag: choice.audio.itag,
                                             videoItag: choice.video.itag,
                                             positionMs: start,
@@ -2312,6 +2375,30 @@ final class SabrPlayerController: ObservableObject {
             )
         } ?? normalWindowGoal
         let capacityBytes = buffer.cacheMiB * 1_048_576
+        if let replay {
+            // Seed the sequential discovery frontier and the decoder's FIFO
+            // from retained descriptors before any new server request.
+            for window in replay.windows {
+                try Task.checkCancellation()
+                guard let audio = window.audio, let video = window.video else {
+                    throw SabrFailure.invalidResponse("cached SABR window missing tracks")
+                }
+                for part in SabrSequenceOrder.ordered(audio.segments) { try coverage.acceptAudio(part) }
+                for part in SabrSequenceOrder.ordered(video.segments) { try coverage.acceptVideo(part) }
+                if let maximum = audio.segments.compactMap({ SabrSequenceOrder.sequence($0.url) }).max() {
+                    lastAudioSequence = max(maximum, lastAudioSequence ?? 0)
+                }
+                if let maximum = video.segments.compactMap({ SabrSequenceOrder.sequence($0.url) }).max() {
+                    lastVideoSequence = max(maximum, lastVideoSequence ?? 0)
+                }
+                preparedAudioInit = audio.initUrl
+                preparedVideoInit = video.initUrl
+                try await mailbox.offer(window)
+                if window.endOfStream == true { return }
+            }
+            previousEnd = coverage.safeEndMs
+            first = false
+        }
         #if DEBUG
         NSLog("TypeType SABR BUFFER localGoalMs=%lld windowGoalMs=%lld firstGoalMs=%lld cacheMiB=%d mailboxCapacity=%d",
               target, normalWindowGoal, firstGoal, buffer.cacheMiB, mailbox.capacity)
@@ -2323,11 +2410,13 @@ final class SabrPlayerController: ObservableObject {
                 audioItag: choice.audio.itag, videoItag: choice.video.itag,
                 positionMs: playhead
             )
+            try Task.checkCancellation()
             let retainedEnd = snapshot.throughMs
             cachedThroughMs = retainedEnd
             diskCacheBytes = snapshot.bytesInUse
             if !first && !SabrLookaheadPolicy.shouldRequestMore(
-                cachedThroughMs: retainedEnd, playheadMs: playhead, targetMs: target,
+                cachedThroughMs: min(retainedEnd, coverage.safeEndMs),
+                playheadMs: playhead, targetMs: target,
                 forwardBytes: snapshot.forwardBytes, capacityBytes: capacityBytes
             ) {
                 // With enough compressed media on disk the producer issues
@@ -2520,6 +2609,7 @@ final class SabrPlayerController: ObservableObject {
                 audio: audio.segments, video: video.segments
             )
             let onBatch: @MainActor ([SabrMediaReference]) async throws -> Void = { batch in
+                try Task.checkCancellation()
                 guard !isFirstWindow else { return }
                 let next = delivery.completed(batch)
                 guard !next.audio.isEmpty || !next.video.isEmpty else { return }
@@ -2583,11 +2673,15 @@ final class SabrPlayerController: ObservableObject {
                 lastVideoSequence = max(maximum, lastVideoSequence ?? 0)
             }
             let downloadedEnd = coverage.safeEndMs
-            cachedThroughMs = await cache.cachedThroughMs(
+            if !isLivePlayback { await cache.recordReplayWindow(requested) }
+            let actualEnd = await cache.cachedThroughMs(
                 audioItag: choice.audio.itag, videoItag: choice.video.itag,
                 positionMs: playhead
             )
-            diskCacheBytes = await cache.bytesInUse
+            let bytes = await cache.bytesInUse
+            try Task.checkCancellation()
+            cachedThroughMs = actualEnd
+            diskCacheBytes = bytes
 
             // The server can finish with an empty or overlapping final window.
             // Always deliver EOS to the decoder instead of treating it as a
@@ -2625,8 +2719,11 @@ final class SabrPlayerController: ObservableObject {
                 url, sessionId: sessionId, itag: itag, generation: generation
             )
         }
+        try Task.checkCancellation()
         do {
-            return (first, try await decode(first))
+            let decoded = try await decode(first)
+            try Task.checkCancellation()
+            return (first, decoded)
         } catch is SabrMalformedCompressedMedia {
             let seq = SabrSequenceOrder.sequence(url) ?? -1
             NSLog("TypeType SABR MEDIA repair trackItag=%d seq=%d step=redownload",
@@ -2640,6 +2737,7 @@ final class SabrPlayerController: ObservableObject {
             }
             do {
                 let value = try await decode(second)
+                try Task.checkCancellation()
                 NSLog("TypeType SABR MEDIA repair trackItag=%d seq=%d outcome=verified",
                       itag, seq)
                 return (second, value)
@@ -3041,6 +3139,7 @@ final class SabrPlayerController: ObservableObject {
                 commonEndMs: coverage.safeEndMs, startMs: presentationStartMs
             )
 
+            try Task.checkCancellation()
             positionMs = coverage.safeEndMs
             if response.endOfStream == true {
                 guard isInitialized else {
@@ -3133,6 +3232,7 @@ final class SabrPlayerController: ObservableObject {
         for sample in buffers {
             try Task.checkCancellation()
             try await SabrNativeRendererReadiness.waitUntilReady(audioRenderer)
+            try Task.checkCancellation()
             guard audioRenderer.status != .failed else {
                 throw SabrFailure.stalled("native audio renderer failed")
             }
@@ -3165,6 +3265,7 @@ final class SabrPlayerController: ObservableObject {
             let waitingSince = spliceVideoEnqueueStart
             #endif
             try await SabrNativeRendererReadiness.waitUntilReady(renderer)
+            try Task.checkCancellation()
             guard renderer.status != .failed else {
                 throw SabrFailure.stalled("native video renderer failed")
             }
