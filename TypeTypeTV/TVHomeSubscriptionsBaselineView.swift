@@ -11,6 +11,19 @@ private struct TVHomeFocusTransfer: Equatable {
     let target: String
 }
 
+/// Navigation belongs to Home, not to the LazyHStack child which may be
+/// removed or reordered while its destination is visible.
+private struct TVHomeResumeRoute: Identifiable, Hashable {
+    let id = UUID()
+    let video: VideoItem
+    let play: Bool
+    let originalOrder: [String]
+    var focusID: String { "recent-" + video.url }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
 private struct TVHomeResumeGridEntry: Identifiable {
     let index: Int
     let video: VideoItem
@@ -28,11 +41,8 @@ private struct TVHomeResumeTile: View {
     let focus: FocusState<String?>.Binding
     let homeMenu: TVHomeMenuCoordinator
     let onRevealMenu: (String) -> Void
-    let onReturnToList: () -> Void
-    let onReturnedVideo: (VideoItem) -> Void
-    let onDetailOpened: () -> Void
+    let onOpen: (VideoItem, Bool) -> Void
     let onNavigation: () -> Void
-    @Environment(\.tvDirectPlayback) private var directPlayback
 
     private var focusID: String { "recent-" + entry.video.url }
 
@@ -41,13 +51,8 @@ private struct TVHomeResumeTile: View {
         let id = focusID
         // Keep focus isolation local to this tile, not in the Home parent.
         let activeFocusID = focus.wrappedValue
-        NavigationLink {
-            VideoDetailView(
-                api: api, video: video,
-                onReturnToList: onReturnToList,
-                onReturnedVideo: onReturnedVideo
-            )
-            .onAppear(perform: onDetailOpened)
+        Button {
+            onOpen(video, false)
         } label: {
             VideoCard(api: api, video: video, focused: activeFocusID == id)
         }
@@ -67,7 +72,7 @@ private struct TVHomeResumeTile: View {
         }
         .onPlayPauseCommand {
             guard focus.wrappedValue == id else { return }
-            directPlayback(video, onReturnedVideo: onReturnedVideo)
+            onOpen(video, true)
         }
         .accessibilityIdentifier("home-baseline-recent-\(entry.index)")
         .containerRelativeFrame(.horizontal, count: 4, spacing: 26)
@@ -100,7 +105,7 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
     let onApproachEnd: () -> Void
     let onResumeAppear: (Int, [VideoItem]) -> Void
     let onResumeDisappear: (VideoItem) -> Void
-    let onDetailOpened: (String) -> Void
+    let onOpenResume: (VideoItem, Bool) -> Void
     let onNavigation: () -> Void
     let transfer: TVHomeFocusTransfer?
     @Namespace private var resumeScope
@@ -147,7 +152,6 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     resetFocus(in: resumeScope)
-                    focus.wrappedValue = transfer.target
                 }
             }
         } else {
@@ -184,20 +188,11 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 api: api, entry: entry,
                 focus: focus, homeMenu: homeMenu,
                 onRevealMenu: onRevealMenu,
-                onReturnToList: { onReturnToList(id, railScroll) },
-                onReturnedVideo: onReturnedVideo,
-                onDetailOpened: { onDetailOpened(id) },
+                onOpen: onOpenResume,
                 onNavigation: onNavigation
             )
             .prefersDefaultFocus(transfer?.target == id, in: resumeScope)
             .onAppear {
-                // A lazy target may mount after the reader's scroll request.
-                // Its own appearance is the native lifecycle signal that
-                // the requested focus destination now actually exists.
-                if transfer?.target == id {
-                    resetFocus(in: resumeScope)
-                    focus.wrappedValue = id
-                }
                 onResumeAppear(entry.index, snapshot.items)
                 if snapshot.canLoadMore &&
                     entry.index >= snapshot.items.count - 2 {
@@ -310,6 +305,7 @@ struct TVHomeSubscriptionsBaselineView: View {
     @State private var resumeOrderBeforeRemoval: [String] = []
     @State private var focusTransfer: TVHomeFocusTransfer?
     @State private var resumeDetailID: String?
+    @State private var resumeRoute: TVHomeResumeRoute?
     @Namespace private var homeFocusScope
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focusedRefresh: Bool
@@ -548,7 +544,8 @@ struct TVHomeSubscriptionsBaselineView: View {
                     ? .userInitiated : .automatic
             )
             .task(id: focusTransfer?.id) {
-                guard let transfer = focusTransfer, focusRequest >= 0 else { return }
+                guard resumeRoute == nil, let transfer = focusTransfer,
+                      focusRequest >= 0 else { return }
                 if transfer.target.hasPrefix("recent-") {
                     scroll.scrollTo("home-continue-watching-row", anchor: .center)
                     // The horizontal reader owns the exact tile transfer.
@@ -558,7 +555,6 @@ struct TVHomeSubscriptionsBaselineView: View {
                     guard !Task.isCancelled, focusTransfer == transfer,
                           visibleCardIDs.contains(transfer.target) else { return }
                     resetFocus(in: homeFocusScope)
-                    focusedVideo = transfer.target
                 }
             }
             // Shared by BOTH sources. No per-card dialog or toast state.
@@ -679,6 +675,10 @@ struct TVHomeSubscriptionsBaselineView: View {
                     }
                 }
             }
+            .onChange(of: resumeRoute) { previous, current in
+                guard current == nil, let previous else { return }
+                finishResumeRoute(previous)
+            }
             .onChange(of: focusedVideo) { _, current in
                 guard let transfer = focusTransfer else { return }
                 let targetIndex = visibleCardIDs.firstIndex(of: transfer.target) ?? -1
@@ -693,6 +693,55 @@ struct TVHomeSubscriptionsBaselineView: View {
             .onDisappear { resumeMetadata.stop() }
         }
         } // GeometryReader: original ScrollView height; zoom its content only.
+        // Register on the stable screen outside both lazy collections.
+        .navigationDestination(item: $resumeRoute) { route in
+            if route.play {
+                TVDirectPlaybackDestination(api: api, video: route.video, playbackQueue: nil)
+            } else {
+                VideoDetailView(api: api, video: route.video,
+                    onReturnToList: { prepareResumeReturn(route) },
+                    onReturnedVideo: { updateResumeAfterDetail($0) })
+            }
+        }
+    }
+
+    private func openResume(_ video: VideoItem, play: Bool) {
+        guard resumeRoute == nil, !TVPlaybackVisibility.shared.isVisible,
+              TVPlaylistPopupPresenter.shared.request == nil else { return }
+        let route = TVHomeResumeRoute(video: video, play: play,
+            originalOrder: visibleRecent.map { cardID($0, resume: true) })
+        focusTransfer = nil
+        pendingResumeFocus = nil
+        resumeDetailID = route.focusID
+        detailReturnCardID = route.focusID
+        resumeRoute = route
+    }
+
+    private func resumeReturnTarget(_ route: TVHomeResumeRoute) -> String? {
+        let remaining = showRecent ? visibleRecent.map { cardID($0, resume: true) } : []
+        if remaining.contains(route.focusID) { return route.focusID }
+        return TVHomeReturnFocusPolicy.afterRemoving(route.focusID,
+            previous: route.originalOrder, remaining: remaining)
+            ?? remaining.first ?? firstCardID
+    }
+
+    private func prepareResumeReturn(_ route: TVHomeResumeRoute) {
+        guard resumeRoute?.id == route.id else { return }
+        // Only a native default preference while the destination is open.
+        // Never set the FocusState or reset the offscreen shelf here.
+        let target = resumeReturnTarget(route)
+        detailReturnCardID = target
+        railReturnCardID = target
+    }
+
+    private func finishResumeRoute(_ route: TVHomeResumeRoute) {
+        // The navigation binding is nil only after its destination is popped,
+        // not when the detail temporarily opens a player or another screen.
+        if route.play { updateResumeAfterDetail(route.video) }
+        let target = resumeReturnTarget(route)
+        resumeDetailID = nil
+        pendingResumeFocus = nil
+        requestHomeFocus(target)
     }
 
     /// The two Home video sources use different native layouts, but both
@@ -718,33 +767,12 @@ struct TVHomeSubscriptionsBaselineView: View {
                 railReturnCardID = id
                 onRevealMenu()
             },
-            onReturnToList: { id, railScroll in
-                // SwiftUI restores the native saved focus on detail pop.
-                // The mounted recommendation grid keeps its scroll offset;
-                // only a horizontal resume card needs its two rails revealed.
-                let target: String?
-                if visibleCardIDs.contains(id) {
-                    target = id
-                } else if resume {
-                    // The detail closure captures the original shelf order.
-                    // Mark-as-watched may have already removed the tile.
-                    target = TVHomeReturnFocusPolicy.afterRemoving(id,
-                        previous: items.map { cardID($0, resume: true) },
-                        remaining: visibleRecent.map { cardID($0, resume: true) })
-                        ?? visibleRecent.first.map { cardID($0, resume: true) }
-                        ?? firstCardID
-                } else {
-                    target = firstCardID
-                }
-                resumeDetailID = nil
-                pendingResumeFocus = nil
-                if resume {
-                    requestHomeFocus(target)
-                } else {
-                    detailReturnCardID = target
-                    railReturnCardID = target
-                    focusedVideo = target
-                }
+            onReturnToList: { id, _ in
+                // Recommendations keep their ordinary link/return path.
+                let target = visibleCardIDs.contains(id) ? id : firstCardID
+                detailReturnCardID = target
+                railReturnCardID = target
+                focusedVideo = target
             },
             onReturnedVideo: { updateResumeAfterDetail($0) },
             onApproachEnd: {
@@ -763,10 +791,7 @@ struct TVHomeSubscriptionsBaselineView: View {
             onResumeDisappear: { video in
                 resumeMetadata.disappear(video)
             },
-            onDetailOpened: { id in
-                resumeDetailID = id
-                focusTransfer = nil
-            },
+            onOpenResume: openResume,
             onNavigation: {
                 // Clear a completed explicit transfer on the next real move.
                 if focusTransfer != nil { focusTransfer = nil }
