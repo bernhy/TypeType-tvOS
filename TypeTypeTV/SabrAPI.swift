@@ -750,6 +750,19 @@ final class SabrService: @unchecked Sendable {
                       pathForError: String) async throws -> (data: Data, response: HTTPURLResponse) {
         var req = URLRequest(url: address)
         req.httpMethod = method
+        // Go window/segment waits are bounded (1.5s/4s). Do not inherit
+        // the general API's 45-second idle timeout for these recovery-critical
+        // routes. URLSession resets the idle timer as bytes arrive.
+        if pathForError == "segment" {
+            req.timeoutInterval = 12
+        } else if pathForError.hasPrefix("sabr/playback/"),
+                  ["/window", "/prefetch", "/segments", "/position"].contains(where: {
+                      pathForError.hasSuffix($0)
+                  }) {
+            req.timeoutInterval = 6
+        } else if pathForError.hasPrefix("sabr/playback") {
+            req.timeoutInterval = 20
+        }
         if method == "POST" {
             req.httpBody = body ?? Data("{}".utf8)
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -793,9 +806,17 @@ final class SabrService: @unchecked Sendable {
             do {
                 result = try await session.data(for: req)
             } catch {
+                // URLSession sometimes reports a cancelled transport even
+                // when this playback task is still current. Only actual task
+                // cancellation or an account change is a teardown.
+                try Task.checkCancellation()
+                guard boundAccount?.isCurrentAccount != false else { throw CancellationError() }
+                let transportError: Error =
+                    (error as? URLError)?.code == .cancelled
+                    ? URLError(.networkConnectionLost) : error
                 if let delay = transportRetry.delayNanoseconds(
                     method: method, path: pathForError,
-                    retries: transportRetries, error: error
+                    retries: transportRetries, error: transportError
                 ) {
                     transportRetries += 1
                     NSLog("TypeType SABR TRANSPORT retry route=%@ attempt=%d reason=connection",
@@ -810,7 +831,7 @@ final class SabrService: @unchecked Sendable {
                           endpointStage, method, segmentItag, segmentSequence,
                           transportRetries, segmentPolls)
                 }
-                throw error
+                throw transportError
             }
             guard boundAccount?.isCurrentAccount != false else { throw CancellationError() }
             let (data, response) = result

@@ -100,7 +100,7 @@ enum SabrEarlySessionPrewarmPolicy {
 /// keep waiting for a server that may still be booting/attesting.
 enum SabrEarlySpliceWaitPolicy {
     static let minimumCacheReserveMs: Int64 = 18_000
-    static let maximumWaitMs: Int64 = 45_000
+    static let maximumWaitMs: Int64 = 120_000
     static let pollMs: Int64 = 200
 
     static func mayContinue(elapsedMs: Int64, currentCacheAheadMs: Int64) -> Bool {

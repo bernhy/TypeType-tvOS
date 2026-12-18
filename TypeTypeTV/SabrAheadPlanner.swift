@@ -272,6 +272,9 @@ actor SabrWindowMailbox {
     }
 
     func finish(error: Error? = nil) {
+        // The producer's original network/media error must not be replaced
+        // by a late cancellation from another cleanup path.
+        guard !closed else { return }
         terminalError = error
         closed = true
     }

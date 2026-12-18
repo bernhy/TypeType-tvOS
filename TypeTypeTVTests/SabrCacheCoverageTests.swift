@@ -32,6 +32,49 @@ final class SabrCacheCoverageTests: XCTestCase {
         await cache.clear()
     }
 
+    func testSameSessionGoSeekRetainsVerifiedDiskBytesAndDescriptors() async throws {
+        let cache = SabrFragmentCache(maxMiB: 64)
+        let base = "/api/sabr/playback/abc/"
+        let a = SabrFragment(url: base + "140/segment/1?generation=1",
+                             startMs: 0, durationMs: 10_000)
+        let v = SabrFragment(url: base + "137/segment/1?generation=1",
+                             startMs: 0, durationMs: 10_000)
+        let ai = base + "140/init?generation=1", vi = base + "137/init?generation=1"
+        for key in [ai, vi, a.url, v.url] {
+            _ = try await cache.data(for: key) { Data([1, 2, 3]) }
+        }
+        await cache.recordCachedMedia(SabrMediaReference(url: a.url, itag: 140,
+            startMs: 0, durationMs: 10_000))
+        await cache.recordCachedMedia(SabrMediaReference(url: v.url, itag: 137,
+            startMs: 0, durationMs: 10_000))
+        let window = SabrWindow(sessionId: "abc", generation: 1, ready: true,
+            retryAfterMs: nil, status: nil, durationMs: 20_000, endOfStream: false,
+            startTimeMs: 0, audio: SabrTrack(mime: nil, initUrl: ai, segments: [a]),
+            video: SabrTrack(mime: nil, initUrl: vi, segments: [v]),
+            terminalError: nil, recoveryAction: nil, retryVideoItags: nil)
+        await cache.recordReplayWindow(window)
+        let before = await cache.bytesInUse
+        await cache.rebindGeneration(sessionId: "abc", from: 1, to: 2)
+        let after = await cache.bytesInUse
+        XCTAssertEqual(before, after)
+        let replay = await cache.replay(sessionId: "abc", generation: 2,
+            audioItag: 140, videoItag: 137, targetMs: 5_000)
+        XCTAssertEqual(replay?.throughMs, 10_000)
+        XCTAssertEqual(replay?.windows.first?.video?.segments.first?.url,
+                       base + "137/segment/1?generation=2")
+        let bytes = try await cache.data(for: base + "137/segment/1?generation=2") {
+            throw URLError(.notConnectedToInternet)
+        }
+        XCTAssertEqual(bytes, Data([1, 2, 3]))
+        XCTAssertNil(SabrRetainedGeneration.reference(
+            "https://other.invalid" + v.url, sessionId: "abc", from: 1, to: 2))
+        XCTAssertNil(SabrRetainedGeneration.reference(
+            v.url, sessionId: "other", from: 1, to: 2))
+        XCTAssertNil(SabrRetainedGeneration.reference(
+            v.url + "&extra=1", sessionId: "abc", from: 1, to: 2))
+        await cache.clear()
+    }
+
     func testMappedDiskCacheHitReturnsIdenticalVerifiedMedia() async throws {
         let cache = SabrFragmentCache(maxMiB: 64)
         let key = "https://example.invalid/media/test"

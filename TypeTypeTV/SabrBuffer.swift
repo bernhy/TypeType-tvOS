@@ -59,6 +59,60 @@ struct SabrCachedReplay {
     let windows: [SabrWindow]
 }
 
+/// The Go same-format /seek advances the generation but explicitly retains
+/// the session's media store. Reauthorize only these exact relative Go media
+/// paths, never another session, itag, external URL or arbitrary query.
+enum SabrRetainedGeneration {
+    static func reference(_ raw: String, sessionId: String,
+                          from old: Int64, to new: Int64) -> String? {
+        guard old >= 0, new >= old, !sessionId.isEmpty,
+              let source = URLComponents(string: raw),
+              source.scheme == nil, source.host == nil,
+              source.user == nil, source.password == nil, source.port == nil,
+              source.fragment == nil,
+              let query = source.queryItems, query.count == 1,
+              query[0].name == "generation", query[0].value == String(old) else { return nil }
+        let parts = source.path.split(separator: "/", omittingEmptySubsequences: true)
+        guard parts.count == 6 || parts.count == 7,
+              parts[0] == "api", parts[1] == "sabr", parts[2] == "playback",
+              parts[3] == sessionId, let itag = Int(parts[4]), itag > 0 else { return nil }
+        if parts.count == 6 {
+            guard parts[5] == "init" else { return nil }
+        } else {
+            guard parts[5] == "segment", let seq = Int(parts[6]), seq >= 0 else { return nil }
+        }
+        guard source.path == "/" + parts.joined(separator: "/") else { return nil }
+        var result = source
+        result.queryItems = [URLQueryItem(name: "generation", value: String(new))]
+        return result.string
+    }
+
+    static func window(_ window: SabrWindow, sessionId: String,
+                       from old: Int64, to new: Int64) -> SabrWindow? {
+        guard window.sessionId == sessionId, window.generation == old,
+              let audio = window.audio, let video = window.video else { return nil }
+        func map(_ track: SabrTrack) -> SabrTrack? {
+            guard let initialization = reference(track.initUrl, sessionId: sessionId,
+                                                 from: old, to: new) else { return nil }
+            let segments = track.segments.compactMap { part -> SabrFragment? in
+                guard let url = reference(part.url, sessionId: sessionId,
+                                          from: old, to: new) else { return nil }
+                return SabrFragment(url: url, startMs: part.startMs, durationMs: part.durationMs)
+            }
+            guard segments.count == track.segments.count else { return nil }
+            return SabrTrack(mime: track.mime, initUrl: initialization, segments: segments)
+        }
+        guard let a = map(audio), let v = map(video) else { return nil }
+        return SabrWindow(sessionId: sessionId, generation: new, ready: window.ready,
+            retryAfterMs: window.retryAfterMs, status: window.status,
+            durationMs: window.durationMs, endOfStream: window.endOfStream,
+            startTimeMs: window.startTimeMs, audio: a, video: v,
+            terminalError: window.terminalError, recoveryAction: window.recoveryAction,
+            retryVideoItags: window.retryVideoItags, blockedBy: window.blockedBy,
+            live: window.live)
+    }
+}
+
 /// Bounded, session-local disk cache for *compressed* media only.
 /// Compressed-media files are cached, not decoded video renderer frames.
 /// Keys are kept in memory; disk filenames contain UUIDs, not bearer tokens or session IDs.
@@ -140,12 +194,51 @@ actor SabrFragmentCache {
     /// Keep a bounded archive of the descriptors that were actually committed
     /// to disk, not just timestamps advertised by the server.
     func recordReplayWindow(_ window: SabrWindow) {
-        guard !invalidated, window.live == nil, hasReplayBytes(window) else { return }
-        replayWindows.removeAll { !hasReplayBytes($0) }
+        guard !invalidated, hasReplayBytes(window) else { return }
+        let members = Set((window.audio?.segments ?? []) + (window.video?.segments ?? []))
+        // A completed full window replaces its progressively committed
+        // subsets, but never removes the EOS marker or other track init.
+        replayWindows.removeAll { old in
+            if !hasReplayBytes(old) { return true }
+            guard old.sessionId == window.sessionId, old.generation == window.generation,
+                  old.audio?.initUrl == window.audio?.initUrl,
+                  old.video?.initUrl == window.video?.initUrl,
+                  old.endOfStream != true, !members.isEmpty else { return false }
+            return Set((old.audio?.segments ?? []) + (old.video?.segments ?? [])).isSubset(of: members)
+        }
         replayWindows.append(window)
         if replayWindows.count > 2048 {
             replayWindows.removeFirst(replayWindows.count - 2048)
         }
+    }
+
+    /// Called only after a successful same-session same-format Go /seek.
+    /// Move disk entries (not copy them), preserving the capacity budget and
+    /// hashes. Stale in-flight downloads cannot publish under the new keys.
+    func rebindGeneration(sessionId: String, from old: Int64, to new: Int64) {
+        guard !invalidated, new > old else { return }
+        for (key, task) in pending {
+            if SabrRetainedGeneration.reference(key, sessionId: sessionId,
+                                                 from: old, to: new) != nil {
+                task.cancel()
+            }
+        }
+        let previous = entries
+        for (key, var entry) in previous {
+            guard let replacement = SabrRetainedGeneration.reference(
+                key, sessionId: sessionId, from: old, to: new
+            ), entries[replacement] == nil else { continue }
+            if let media = entry.media {
+                entry.media = SabrMediaReference(url: replacement, itag: media.itag,
+                    startMs: media.startMs, durationMs: media.durationMs)
+            }
+            entries.removeValue(forKey: key)
+            entries[replacement] = entry
+        }
+        replayWindows = replayWindows.compactMap { window in
+            guard window.sessionId == sessionId, window.generation == old else { return window }
+            return SabrRetainedGeneration.window(window, sessionId: sessionId, from: old, to: new)
+        }.filter { hasReplayBytes($0) }
     }
 
     private func hasReplayBytes(_ window: SabrWindow) -> Bool {
@@ -163,8 +256,15 @@ actor SabrFragmentCache {
                 audioItag: Int, videoItag: Int, targetMs: Int64) -> SabrCachedReplay? {
         guard !invalidated, targetMs >= 0, targetMs < Int64.max - 1_000 else { return nil }
         let windows = replayWindows.filter {
-            $0.sessionId == sessionId && $0.generation == generation
-        }
+            $0.sessionId == sessionId && $0.generation == generation && hasReplayBytes($0)
+        }.enumerated().sorted { left, right in
+            func earliest(_ window: SabrWindow) -> Int64 {
+                ((window.audio?.segments ?? []) + (window.video?.segments ?? []))
+                    .map(\.startMs).min() ?? Int64.max
+            }
+            let a = earliest(left.element), b = earliest(right.element)
+            return a == b ? left.offset < right.offset : a < b
+        }.map(\.element)
         // Select the latest cached A/V window preceding the seek preroll.
         // On the first cached window (e.g. at time zero), allow the target
         // itself as long as a complete A/V prefix exists beyond it.
@@ -339,6 +439,11 @@ actor SabrFragmentCache {
                 let leftPast = isPast(lhs.value)
                 let rightPast = isPast(rhs.value)
                 if leftPast != rightPast { return leftPast }
+                // Initialization must survive with the compressed fragments,
+                // or an otherwise full buffer cannot be decoded offline.
+                let leftMedia = lhs.value.media != nil
+                let rightMedia = rhs.value.media != nil
+                if leftMedia != rightMedia { return leftMedia }
                 return lhs.value.access < rhs.value.access
             }) else { break }
             try? FileManager.default.removeItem(at: oldest.value.file)

@@ -48,7 +48,7 @@ final class SabrRecoveryPolicyTests: XCTestCase {
             elapsedMs: 20_000, currentCacheAheadMs: 18_000
         ))
         XCTAssertFalse(SabrEarlySpliceWaitPolicy.mayContinue(
-            elapsedMs: 45_000, currentCacheAheadMs: 100_000
+            elapsedMs: 120_000, currentCacheAheadMs: 100_000
         ), "Even huge caches must not permit an unbounded background wait")
         XCTAssertFalse(SabrEarlySpliceWaitPolicy.mayContinue(
             elapsedMs: -1, currentCacheAheadMs: 100_000

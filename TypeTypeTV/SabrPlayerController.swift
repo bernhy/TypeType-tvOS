@@ -640,7 +640,9 @@ final class SabrPlayerController: ObservableObject {
                              anchor: Int64, target: Int64) {
         let wasPaused = prefersPause
         let reuse: SabrSeekReuse?
-        if !isLivePlayback && isInitialized && !bufferingClockPaused,
+        if !isLivePlayback, currentAPI?.isCurrentAccount == true,
+           currentAPI?.accountIdentityScope == api.accountIdentityScope,
+           currentVideo?.url == video.url,
            !sessionId.isEmpty, let service = playbackService,
            let selection {
             reuse = SabrSeekReuse(
@@ -761,14 +763,10 @@ final class SabrPlayerController: ObservableObject {
                 return
             }
             guard playbackEpoch == epoch, !Task.isCancelled else { return }
-            // A server seek changes generation and its media URLs. Do not
-            // substitute old-generation data for the newly authorized bytes.
-            let previousCache = segmentCache
-            segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
-            cachedThroughMs = targetMs
-            diskCacheBytes = 0
-            if let previousCache { await previousCache.clear() }
-            guard playbackEpoch == epoch, !Task.isCancelled else { return }
+            // A same-format Go seek retains the server session's media
+            // store even when its generation increases. Keep the disk bytes
+            // until the successful reply establishes the new provenance.
+            let previousGeneration = generation
             let reply = try await retryTransient {
                 try await reusing.service.seek(
                     sessionId: reusing.sessionId, selection: reusing.selection,
@@ -794,6 +792,28 @@ final class SabrPlayerController: ObservableObject {
                 Task.detached(priority: .utility) {
                     try? await reusing.service.release(sessionId: stale)
                 }
+            }
+            if let cache = segmentCache, reply.sessionId == reusing.sessionId,
+               reply.generation >= previousGeneration {
+                await cache.rebindGeneration(sessionId: reply.sessionId,
+                    from: previousGeneration, to: reply.generation)
+                let end = await cache.cachedThroughMs(
+                    audioItag: reusing.selection.audio.itag,
+                    videoItag: reusing.selection.video.itag, positionMs: targetMs
+                )
+                let bytes = await cache.bytesInUse
+                guard playbackEpoch == epoch, !Task.isCancelled else { return }
+                cachedThroughMs = end
+                diskCacheBytes = bytes
+                NSLog("TypeType SABR SEEK retained-generation bytes=%d throughMs=%lld",
+                      bytes, end)
+            } else {
+                let previousCache = segmentCache
+                segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
+                cachedThroughMs = targetMs
+                diskCacheBytes = 0
+                if let previousCache { await previousCache.clear() }
+                guard playbackEpoch == epoch, !Task.isCancelled else { return }
             }
             sessionId = reply.sessionId
             generation = reply.generation
@@ -2149,7 +2169,8 @@ final class SabrPlayerController: ObservableObject {
                           httpCode, max(0, cacheEndMs - playheadMs),
                           max(0, rendererEndMs - playheadMs),
                           anchor == nil ? 0 : 1)
-                    if !Task.isCancelled, self.isInitialized, validClock,
+                    let hasLocalPlayback = self.isInitialized || cachedReplay != nil
+                    if !Task.isCancelled, hasLocalPlayback, validClock,
                        recoverable, let anchor {
                         NSLog("TypeType SABR EARLY producer-lost startMs=%lld",
                               anchor)
@@ -2162,7 +2183,7 @@ final class SabrPlayerController: ObservableObject {
                         // waiting for its last cached window to drain. No
                         // renderer flush, clock reset or cache clear occurs.
                         if SabrRecoverySplicePolicy.shouldSwitch(
-                            error: error, initialized: self.isInitialized,
+                            error: error, initialized: hasLocalPlayback,
                             playheadMs: playheadMs, cachedThroughMs: cacheEndMs
                         ), let prepared = try? await self.awaitEarlySessionForSplice(
                             cache: cache, choice: choice
@@ -2471,20 +2492,13 @@ final class SabrPlayerController: ObservableObject {
                         consecutiveHealthFailures = healthy ? 0
                             : consecutiveHealthFailures + 1
                         if consecutiveHealthFailures >= 2,
-                           isInitialized, earlyRecoveryTask == nil,
-                           let anchor = SabrEarlySessionPrewarmPolicy.startPosition(
-                               playheadMs: playhead,
-                               audioQueuedEndMs: queuedAudioEndMs,
-                               videoQueuedEndMs: queuedVideoEndMs,
-                               cachedThroughMs: retainedEnd
-                           ) {
+                           isInitialized || replay != nil {
                             NSLog("TypeType SABR EARLY health-outage detections=%d",
                                   consecutiveHealthFailures)
-                            beginEarlyRecovery(
-                                service: service, videoId: videoId,
-                                selection: choice, buffer: buffer, startMs: anchor,
-                                forwardBoundaryMs: retainedEnd
-                            )
+                            // Drive the normal producer-only handover now,
+                            // rather than waiting until the 10-minute cache
+                            // requests another window or the decoder stalls.
+                            throw URLError(.cannotConnectToHost)
                         }
                     }
                 }
@@ -2679,6 +2693,9 @@ final class SabrPlayerController: ObservableObject {
                 NSLog("TypeType SABR PRODUCER progressive-delivery requestMs=%lld audio=%d video=%d",
                       requestPosition, next.audio.count, next.video.count)
                 #endif
+                // Keep every committed prefix seekable even if a later GET
+                // fails or a remote seek cancels this window's producer.
+                if !self.isLivePlayback { await cache.recordReplayWindow(partial) }
                 try await mailbox.offer(partial)
             }
             do {
