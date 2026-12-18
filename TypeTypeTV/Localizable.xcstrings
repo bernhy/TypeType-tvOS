@@ -6441,6 +6441,62 @@
         }
       }
     },
+    "player.timelineHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeitleiste · Links / Rechts oder Wischen: Position wählen · OK: Springen · Zurück: Abbrechen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timeline · Left / right or swipe: choose position · Select: seek · Back: cancel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronologie · Gauche / droite ou balayage : choisir · Sélection : accéder · Retour : annuler"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cronología · Izquierda/derecha o deslizar: elegir posición · Selección: saltar · Atrás: cancelar"
+          }
+        }
+      }
+    },
+    "player.timelineEntryHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Links / Rechts: springen · Mitte: Pause / Start · Unten: Zeitleiste · Oben: Optionen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left / right: skip · Select: pause / play · Down: timeline · Up: options"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gauche / droite : sauter · Sélection : pause / lecture · Bas : chronologie · Haut : options"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izquierda/derecha: saltar · Selección: pausa/reproducir · Abajo: cronología · Arriba: opciones"
+          }
+        }
+      }
+    },
     "player.remoteHelp": {
       "localizations": {
         "de": {

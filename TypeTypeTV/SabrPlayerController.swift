@@ -803,6 +803,22 @@ final class SabrPlayerController: ObservableObject {
         }
     }
 
+    /// Absolute VOD seek from a confirmed timeline selection.
+    func seek(api: TypeTypeAPI, video: VideoItem, toMs: Int64) {
+        guard !isLivePlayback, durationMs > 0 else { return }
+        let seconds = playbackSeconds()
+        let anchor = seconds.isFinite && seconds >= 0 &&
+            seconds < Double(Int64.max) / 1_000
+            ? Int64(seconds * 1_000) : playbackPositionMs
+        let target = SabrSeekTargetPolicy.target(anchorMs: 0,
+            offsetMs: toMs, durationMs: durationMs)
+        pendingSeekTask?.cancel()
+        pendingSeekTask = nil
+        pendingSeekTargetMs = nil
+        guard target != anchor else { return }
+        performSeek(api: api, video: video, anchor: anchor, target: target)
+    }
+
     private func performSeek(api: TypeTypeAPI, video: VideoItem,
                              anchor: Int64, target: Int64) {
         let wasPaused = prefersPause

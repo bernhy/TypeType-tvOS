@@ -22,6 +22,16 @@ final class SabrSeekTargetPolicyTests: XCTestCase {
             durationMs: 0), Int64.max)
     }
 
+    func testTimelineSelectionClampsAndUsesLargeSteps() {
+        XCTAssertEqual(SabrSeekTargetPolicy.scrubStep(anchorMs: 100_000,
+            direction: 1, durationMs: 3_600_000), 136_000)
+        XCTAssertEqual(SabrSeekTargetPolicy.scrubStep(anchorMs: 5_000,
+            direction: -1, durationMs: 120_000), 0)
+        XCTAssertEqual(SabrSeekTargetPolicy.scrubFraction(1.2, durationMs: 120_000), 119_000)
+        XCTAssertEqual(SabrSeekTargetPolicy.scrubFraction(0.5, durationMs: 121_000), 60_000)
+        XCTAssertEqual(SabrSeekTargetPolicy.scrubFraction(.nan, durationMs: 120_000), 0)
+    }
+
     func testRecoveryNeverFallsBackToTransportBeforeFirstPicture() {
         XCTAssertEqual(SabrSeekTargetPolicy.recoveryPresentation(
             desiredMs: 56_243, transportMs: 51_243,

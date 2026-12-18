@@ -7,6 +7,7 @@ private final class TVRemoteCaptureView: UIView {
     var onTogglePlayback: (() -> Void)?
     var onSelect: (() -> Void)?
     var onOptions: (() -> Void)?
+    var onTimeline: (() -> Void)?
     var onExit: (() -> Void)?
 
     override var canBecomeFocused: Bool { true }
@@ -20,7 +21,9 @@ private final class TVRemoteCaptureView: UIView {
             case .playPause: onTogglePlayback?()
             case .select: onSelect?()
             case .menu: onExit?()
-            case .upArrow, .downArrow: onOptions?()
+            case .upArrow: onOptions?()
+            case .downArrow:
+                if let onTimeline { onTimeline() } else { onOptions?() }
             default: unhandled.insert(item)
             }
         }
@@ -41,13 +44,22 @@ struct SiriRemotePlayerInput: UIViewRepresentable {
     let onTogglePlayback: () -> Void
     let onSelect: () -> Void
     let onOptions: () -> Void
+    var onTimeline: (() -> Void)? = nil
+    var onTimelinePan: ((Double) -> Void)? = nil
     let onExit: () -> Void
 
     final class Coordinator: NSObject {
         var onTouch: () -> Void
+        var onTimelinePan: ((Double) -> Void)?
         init(_ onTouch: @escaping () -> Void) { self.onTouch = onTouch }
         @objc func moved(_ gesture: UIPanGestureRecognizer) {
-            if gesture.state == .began || gesture.state == .changed { onTouch() }
+            guard gesture.state == .began || gesture.state == .changed else { return }
+            onTouch()
+            guard let onTimelinePan, let view = gesture.view else { return }
+            let delta = gesture.translation(in: view)
+            gesture.setTranslation(.zero, in: view)
+            guard abs(delta.x) > abs(delta.y), view.bounds.width > 0 else { return }
+            onTimelinePan(Double(delta.x / view.bounds.width))
         }
     }
 
@@ -60,6 +72,8 @@ struct SiriRemotePlayerInput: UIViewRepresentable {
         view.onTogglePlayback = onTogglePlayback
         view.onSelect = onSelect
         view.onOptions = onOptions
+        view.onTimeline = onTimeline
+        context.coordinator.onTimelinePan = onTimelinePan
         view.onExit = onExit
         let pan = UIPanGestureRecognizer(
             target: context.coordinator, action: #selector(Coordinator.moved(_:))
@@ -76,6 +90,8 @@ struct SiriRemotePlayerInput: UIViewRepresentable {
         view.onTogglePlayback = onTogglePlayback
         view.onSelect = onSelect
         view.onOptions = onOptions
+        view.onTimeline = onTimeline
+        context.coordinator.onTimelinePan = onTimelinePan
         view.onExit = onExit
         context.coordinator.onTouch = onTouch
     }

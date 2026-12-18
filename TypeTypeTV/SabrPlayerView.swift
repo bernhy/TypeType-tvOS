@@ -15,6 +15,7 @@ struct SabrPlayerView: View {
     @State private var controlsVisible = true
     @State private var revealIndex = 0
     @State private var optionsVisible = false
+    @State private var timelineTargetMs: Int64?
     @State private var channelArtwork: TVChannelArtwork?
     @State private var showingStartupPoster = true
     @State private var retainsStartupPosterImage = true
@@ -76,7 +77,7 @@ struct SabrPlayerView: View {
         let candidates = all.filter { $0.visible(at: at) }
         if candidates.isEmpty { dismissedEndScreens = false }
         let enabled = engine.sponsorSettings?.hideEndScreens != true &&
-            !optionsVisible && engine.failure == nil && !dismissedEndScreens
+            !optionsVisible && timelineTargetMs == nil && engine.failure == nil && !dismissedEndScreens
         let next = enabled ? Array(candidates.prefix(8)) : []
         if next != visibleEndScreens {
             visibleEndScreens = next
@@ -131,6 +132,56 @@ struct SabrPlayerView: View {
         reveal()
     }
 
+    private func toggleTimeline() {
+        guard !engine.isLivePlayback, engine.durationMs > 0 else {
+            optionsVisible = true
+            return
+        }
+        if timelineTargetMs != nil {
+            timelineTargetMs = nil
+        } else {
+            let seconds = engine.playbackSeconds()
+            let position = seconds.isFinite && seconds >= 0 &&
+                seconds < Double(Int64.max) / 1_000 ? Int64(seconds * 1_000) : 0
+            timelineTargetMs = SabrSeekTargetPolicy.target(anchorMs: 0,
+                offsetMs: position, durationMs: engine.durationMs)
+        }
+        reveal()
+    }
+
+    private func moveTimelineOrSkip(_ direction: Int) {
+        if let target = timelineTargetMs {
+            timelineTargetMs = SabrSeekTargetPolicy.scrubStep(
+                anchorMs: target, direction: direction, durationMs: engine.durationMs)
+            reveal()
+        } else {
+            skip(direction)
+        }
+    }
+
+    private func panTimeline(_ fraction: Double) {
+        guard let target = timelineTargetMs, engine.durationMs > 0 else { return }
+        let next = Double(target) / Double(max(1, engine.durationMs - 1_000)) + fraction
+        timelineTargetMs = SabrSeekTargetPolicy.scrubFraction(next, durationMs: engine.durationMs)
+        reveal()
+    }
+
+    private func confirmTimeline() {
+        guard let target = timelineTargetMs else { return }
+        timelineTargetMs = nil
+        engine.seek(api: api, video: video, toMs: target)
+        reveal()
+    }
+
+    private func timelineTime(_ ms: Int64) -> String {
+        let seconds = max(0, ms / 1_000)
+        if seconds >= 3_600 {
+            return String(format: "%lld:%02lld:%02lld", seconds / 3_600,
+                          (seconds / 60) % 60, seconds % 60)
+        }
+        return String(format: "%lld:%02lld", seconds / 60, seconds % 60)
+    }
+
     private var videoLayerContent: some View {
         SabrVideoSurface(displayLayer: engine.videoLayer)
             .ignoresSafeArea()
@@ -174,14 +225,19 @@ struct SabrPlayerView: View {
            visibleEndScreens.isEmpty {
             SiriRemotePlayerInput(
                 onTouch: reveal,
-                onDirection: skip,
+                onDirection: moveTimelineOrSkip,
                 onTogglePlayback: {
-                    TVSabrNowPlayingCenter.shared.localToggle(for: engine)
-                    reveal()
+                    if timelineTargetMs != nil { confirmTimeline() }
+                    else {
+                        TVSabrNowPlayingCenter.shared.localToggle(for: engine)
+                        reveal()
+                    }
                 },
                 onSelect: {
                     // Fallback when the native remote capture retains focus.
-                    if let segment = currentSponsorSegment(),
+                    if timelineTargetMs != nil {
+                        confirmTimeline()
+                    } else if let segment = currentSponsorSegment(),
                        sponsorNoticeVisible(segment) {
                         skipSponsorNotice()
                     } else {
@@ -190,11 +246,17 @@ struct SabrPlayerView: View {
                     }
                 },
                 onOptions: {
+                    timelineTargetMs = nil
                     controlsVisible = true
                     optionsVisible = true
                 },
+                onTimeline: toggleTimeline,
+                onTimelinePan: panTimeline,
                 onExit: {
-                    if let segment = currentSponsorSegment(),
+                    if timelineTargetMs != nil {
+                        timelineTargetMs = nil
+                        reveal()
+                    } else if let segment = currentSponsorSegment(),
                        sponsorNoticeVisible(segment) {
                         dismissSponsorNotice()
                     } else {
@@ -271,14 +333,16 @@ struct SabrPlayerView: View {
                 }
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     HStack(spacing: 20) {
-                        Text(engine.timeLabel())
+                        Text(timelineTargetMs.map(timelineTime) ?? engine.timeLabel())
                             .monospacedDigit()
                             .frame(width: engine.durationMs >= 3_600_000 ? 140 : 105)
                         ProgressView(
                             value: SabrProgressDisplay.value(
-                                engine.playbackSeconds(), durationMs: engine.durationMs),
+                                timelineTargetMs.map { Double($0) / 1_000 }
+                                    ?? engine.playbackSeconds(), durationMs: engine.durationMs),
                             total: SabrProgressDisplay.total(durationMs: engine.durationMs)
                         )
+                        .tint(timelineTargetMs != nil ? TTTheme.accent : .white)
                         Text(engine.isLivePlayback ? TVL10n.value("video.liveBadge") : engine.totalTimeLabel())
                             .monospacedDigit()
                             .frame(width: engine.durationMs >= 3_600_000 ? 140 : 105)
@@ -295,7 +359,8 @@ struct SabrPlayerView: View {
                 }
                 .font(.callout.weight(.medium))
                 .foregroundStyle(.white.opacity(0.9))
-                Text("player.remoteHelp")
+                Text(TVL10n.value(timelineTargetMs != nil ? "player.timelineHelp" :
+                    (engine.isLivePlayback ? "player.remoteHelp" : "player.timelineEntryHelp")))
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.65))
             }
@@ -567,7 +632,8 @@ struct SabrPlayerView: View {
         }
         .task(id: revealIndex) {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
-            if !Task.isCancelled && !optionsVisible && engine.failure == nil && engine.isPlaying {
+            if !Task.isCancelled && !optionsVisible && timelineTargetMs == nil &&
+               engine.failure == nil && engine.isPlaying {
                 withAnimation(.easeOut(duration: 0.25)) { controlsVisible = false }
             }
         }
@@ -587,7 +653,10 @@ struct SabrPlayerView: View {
             // An error always takes precedence over the quality/options
             // overlay, so its Retry and Back buttons become the only active
             // controls and receive the Siri Remote focus.
-            if failure != nil { optionsVisible = false }
+            if failure != nil {
+                optionsVisible = false
+                timelineTargetMs = nil
+            }
         }
         .onChange(of: engine.playbackUnavailable) { _, unavailable in
             if unavailable { onPlaybackEvent?(.unavailable) }
@@ -613,7 +682,10 @@ struct SabrPlayerView: View {
     var body: some View {
         playerObservedContent
         .onExitCommand {
-            if let segment = currentSponsorSegment(),
+            if timelineTargetMs != nil {
+                timelineTargetMs = nil
+                reveal()
+            } else if let segment = currentSponsorSegment(),
                sponsorNoticeVisible(segment) {
                 dismissSponsorNotice()
             } else if !visibleEndScreens.isEmpty {
