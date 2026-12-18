@@ -2,6 +2,25 @@ import XCTest
 @testable import TypeTypeTV
 
 final class TVRailVisualFocusTests: XCTestCase {
+    func testResumeReplacementKeepsNativeButtonIdentityAndNeverDuplicatesKeys() {
+        var identity = TVHomeResumeFocusIdentity()
+        let origin = identity.id(for: "b")
+        let oldSuccessor = identity.id(for: "c")
+        XCTAssertEqual(identity.replaceOrigin("b", with: "c"), origin)
+        XCTAssertEqual(identity.id(for: "c"), origin)
+        XCTAssertNotEqual(identity.id(for: "c"), oldSuccessor)
+        // Undo or marking the old item unwatched can reintroduce it.
+        XCTAssertNotEqual(identity.id(for: "b"), origin)
+        let keys = ["a", "b", "c", "d"].map { identity.id(for: $0) }
+        XCTAssertEqual(Set(keys).count, keys.count)
+        // The same native slot can be reused again when the next item
+        // is removed, with no ambiguity if either old video reappears.
+        XCTAssertEqual(identity.replaceOrigin("c", with: "d"), origin)
+        XCTAssertEqual(identity.id(for: "d"), origin)
+        let repeated = ["a", "b", "c", "d"].map { identity.id(for: $0) }
+        XCTAssertEqual(Set(repeated).count, repeated.count)
+    }
+
     func testHeaderFocusMemoryRestoresOriginalCardAndRejectsRemovedOrOtherLists() {
         var memory = TVListHeaderFocusMemory()
         let ids = ["left", "middle", "right"]
