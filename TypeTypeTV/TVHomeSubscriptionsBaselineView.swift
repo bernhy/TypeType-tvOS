@@ -722,14 +722,13 @@ struct TVHomeSubscriptionsBaselineView: View {
             let removedTarget = focusedVideo ?? homeMenu.focusRestoreTarget
             recentVideos = updated
             let remaining = visibleRecent.map { cardID($0, resume: true) }
-            if let removedTarget, let index = previous.firstIndex(of: removedTarget),
+            if let removedTarget, previous.contains(removedTarget),
                !remaining.contains(removedTarget) {
                 // Choose the next surviving tile, or the previous tile at
                 // the end. Leave the resume rail only when it is empty.
-                let next = previous.dropFirst(index + 1).first(where: { remaining.contains($0) })
-                    ?? previous.prefix(index).reversed().first(where: { remaining.contains($0) })
-                    ?? remaining.first
-                let target = next ?? firstCardID
+                let target = TVHomeReturnFocusPolicy.afterRemoving(
+                    removedTarget, previous: previous, remaining: remaining
+                ) ?? firstCardID
                 detailReturnCardID = target
                 focusedVideo = target
             }

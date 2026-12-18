@@ -87,6 +87,17 @@ final class SabrCacheCoverageTests: XCTestCase {
         _ = try await cache.data(for: source.targetInit) { Data([1, 2, 3]) }
         let compatible = await cache.verifiedVideoReuse(source)
         XCTAssertNotNil(compatible)
+        let oldPart = "/api/sabr/playback/old/137/segment/2?generation=3"
+        _ = try await cache.data(for: oldPart) { Data([5, 6, 7]) }
+        await cache.recordCachedMedia(SabrMediaReference(url: oldPart, itag: 137,
+            startMs: 10_000, durationMs: 5_000))
+        let newPart = SabrMediaReference(
+            url: "/api/sabr/playback/new/137/segment/2?generation=1",
+            itag: 137, startMs: 10_000, durationMs: 5_000)
+        let match = await cache.videoProbeMatches(newPart, source: source, fresh: Data([5, 6, 7]))
+        let wrongBytes = await cache.videoProbeMatches(newPart, source: source, fresh: Data([5, 6, 8]))
+        XCTAssertTrue(match)
+        XCTAssertFalse(wrongBytes)
         XCTAssertEqual(source.sourceReference(
             "/api/sabr/playback/new/137/segment/2?generation=1"),
             "/api/sabr/playback/old/137/segment/2?generation=3")

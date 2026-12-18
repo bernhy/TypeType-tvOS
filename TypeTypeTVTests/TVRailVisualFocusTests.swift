@@ -120,6 +120,18 @@ final class TVRailVisualFocusTests: XCTestCase {
             saved: "recommendation-deleted", visibleIDs: visible, fallback: first), first)
     }
 
+    func testResumeRemovalKeepsFocusInSameRail() {
+        let before = ["recent-a", "recent-b", "recent-c"]
+        XCTAssertEqual(TVHomeReturnFocusPolicy.afterRemoving("recent-b",
+            previous: before, remaining: ["recent-a", "recent-c"]), "recent-c")
+        XCTAssertEqual(TVHomeReturnFocusPolicy.afterRemoving("recent-c",
+            previous: before, remaining: ["recent-a", "recent-b"]), "recent-b")
+        XCTAssertEqual(TVHomeReturnFocusPolicy.afterRemoving("recent-a",
+            previous: before, remaining: ["recent-b", "recent-c"]), "recent-b")
+        XCTAssertNil(TVHomeReturnFocusPolicy.afterRemoving("recent-a",
+            previous: ["recent-a"], remaining: []))
+    }
+
     func testNoWhitePillWhileFocusIsInContent() {
         XCTAssertFalse(TVRailVisualFocus.highlights(
             TVSection.settings, focused: nil, selected: .settings))

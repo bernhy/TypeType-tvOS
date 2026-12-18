@@ -659,7 +659,9 @@ final class SabrPlayerController: ObservableObject {
                 var coverage = SabrPlaybackCoverage(audioItag: audio.itag,
                     videoItag: old.video.itag, positionMs: start, stage: "audio-switch")
                 let began = ProcessInfo.processInfo.systemUptime
+                var candidate: SabrVideoReuseSource?
                 var source: SabrVideoReuseSource?
+                var reuseRejected = false
                 var preparedInit: (audio: String, video: String)?
                 // Leave the current playback untouched while the new
                 // language buffers. Bound preparation and keep old on error.
@@ -683,10 +685,11 @@ final class SabrPlayerController: ObservableObject {
                             sessionId: reply.sessionId, selection: choice,
                             generation: reply.generation, cache: cache)
                         preparedInit = (a.initUrl, v.initUrl)
-                        let candidate = SabrVideoReuseSource(sourceSession: oldSession,
+                        let possible = SabrVideoReuseSource(sourceSession: oldSession,
                             sourceGeneration: oldGeneration, targetSession: reply.sessionId,
                             targetGeneration: reply.generation, itag: old.video.itag)
-                        source = await cache.verifiedVideoReuse(candidate)
+                        candidate = await cache.verifiedVideoReuse(possible)
+                        source = nil
                     }
                     let refs = a.segments.map {
                         SabrMediaReference(url: $0.url, itag: audio.itag,
@@ -694,6 +697,22 @@ final class SabrPlayerController: ObservableObject {
                     } + v.segments.map {
                         SabrMediaReference(url: $0.url, itag: old.video.itag,
                             startMs: $0.startMs, durationMs: $0.durationMs)
+                    }
+                    if source == nil, !reuseRejected, let candidate {
+                        for part in refs where part.itag == old.video.itag {
+                            guard await cache.hasVideoProbe(part, source: candidate) else { continue }
+                            // The probe is a real GET, not a local cache alias.
+                            let fresh = try await service.fragmentData(part.url,
+                                sessionId: reply.sessionId, itag: part.itag,
+                                generation: reply.generation)
+                            let identical = await cache.videoProbeMatches(part,
+                                source: candidate, fresh: fresh)
+                            _ = try await cache.data(for: part.url) { fresh }
+                            if identical { source = candidate } else { reuseRejected = true }
+                            NSLog("TypeType SABR AUDIO-SWITCH video-probe identical=%d",
+                                  identical ? 1 : 0)
+                            break
+                        }
                     }
                     try await cache.preloadFully(refs, service: service, sessionId: reply.sessionId,
                         generation: reply.generation, stagingVideoReuse: source)
@@ -1794,7 +1813,7 @@ final class SabrPlayerController: ObservableObject {
     /// while playback continues from old compressed A/V. Re-evaluate the
     /// ACTUAL shared disk-cache coverage every 200ms, not a stale snapshot
     /// from the failure. Preserve eighteen seconds for the original fallback,
-    /// and cap any single wait at 45 seconds. No change to native renderers.
+    /// and cap any single wait at 120 seconds. No change to native renderers.
     private func awaitEarlySessionForSplice(cache: SabrFragmentCache,
                                              choice: SabrSelection) async throws
         -> SabrPrewarmedRecoverySession? {

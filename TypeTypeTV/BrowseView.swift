@@ -603,6 +603,15 @@ enum TVHomeReturnFocusPolicy {
         guard let saved, visibleIDs.contains(saved) else { return fallback }
         return saved
     }
+
+    static func afterRemoving(_ removed: String, previous: [String],
+                              remaining: [String]) -> String? {
+        guard let index = previous.firstIndex(of: removed),
+              !remaining.contains(removed) else { return nil }
+        return previous.dropFirst(index + 1).first(where: { remaining.contains($0) })
+            ?? previous.prefix(index).reversed().first(where: { remaining.contains($0) })
+            ?? remaining.first
+    }
 }
 
 /// A normal grid card has all data it needs from the feed. In that

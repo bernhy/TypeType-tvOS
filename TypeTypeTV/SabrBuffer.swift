@@ -266,6 +266,18 @@ actor SabrFragmentCache {
         return (key, old)
     }
 
+    /// Before adopting a different session, compare a freshly downloaded
+    /// overlapping video fragment as well as the initialization bytes.
+    func hasVideoProbe(_ item: SabrMediaReference, source: SabrVideoReuseSource) -> Bool {
+        matchingVideoEntry(item, source: source) != nil
+    }
+
+    func videoProbeMatches(_ item: SabrMediaReference, source: SabrVideoReuseSource,
+                           fresh: Data) -> Bool {
+        guard let (_, entry) = matchingVideoEntry(item, source: source) else { return false }
+        return SabrCachedPayloadIntegrity.matches(fresh, count: entry.count, sha256: entry.sha256)
+    }
+
     /// During preparation the old decoder may still need the same file.
     /// Copy only verified startup bytes, within the same disk budget.
     private func stagedVideoData(_ item: SabrMediaReference,
