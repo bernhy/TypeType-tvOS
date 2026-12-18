@@ -3,6 +3,16 @@ import XCTest
 @testable import TypeTypeTV
 
 final class SabrRecoveryPolicyTests: XCTestCase {
+    func testSessionLivenessDetectsFastRestartAndDebouncesTransportFailure() {
+        var policy = SabrSessionLivenessPolicy()
+        XCTAssertFalse(policy.observe(.unreachable))
+        XCTAssertFalse(policy.observe(.healthy))
+        XCTAssertFalse(policy.observe(.unreachable))
+        XCTAssertTrue(policy.observe(.unreachable))
+        XCTAssertFalse(policy.observe(.indeterminate))
+        XCTAssertTrue(policy.observe(.missing))
+    }
+
     func testEarlySessionPreparationUsesCommonAVBufferAndRetryableErrors() {
         XCTAssertEqual(SabrEarlySessionPrewarmPolicy.startPosition(
             playheadMs: 30_000, audioQueuedEndMs: 55_000,

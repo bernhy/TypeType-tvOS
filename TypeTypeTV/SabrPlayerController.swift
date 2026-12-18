@@ -2627,8 +2627,47 @@ final class SabrPlayerController: ObservableObject {
         var lastVideoSequence: Int?
         var preparedAudioInit: String?
         var preparedVideoInit: String?
-        var lastHealthCheck = Date.distantPast
-        var consecutiveHealthFailures = 0
+        let producerEpoch = playbackEpoch
+        // This task is independent of window/fragment requests and mailbox
+        // backpressure. It also detects a completed fast server restart,
+        // even if /health never became unavailable between requests.
+        let watchdog = Task { [weak self] in
+            var liveness = SabrSessionLivenessPolicy()
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 2_000_000_000) }
+                catch { return }
+                guard let self, self.playbackEpoch == producerEpoch,
+                      self.sessionId == sessionId, self.generation == generation else { return }
+                guard self.isInitialized || replay != nil else { continue }
+                let result = await service.sessionProbe(sessionId: sessionId, generation: generation)
+                guard !Task.isCancelled, self.playbackEpoch == producerEpoch,
+                      self.sessionId == sessionId, self.generation == generation else { return }
+                guard liveness.observe(result) else { continue }
+                NSLog("TypeType SABR WATCHDOG outage reason=%@",
+                      result == .missing ? "session-missing" : "transport")
+                // Prepare the replacement now, not when the cache drains.
+                // Pending old requests are canceled without touching the
+                // native decoder or its disk-backed FIFO.
+                service.invalidateMediaRequests(sessionId: sessionId)
+                let seconds = self.playbackSeconds()
+                guard seconds.isFinite, seconds >= 0,
+                      seconds < Double(Int64.max) / 1_000 else { return }
+                let position = Int64(seconds * 1_000)
+                let through = await cache.cachedThroughMs(audioItag: choice.audio.itag,
+                    videoItag: choice.video.itag, positionMs: position)
+                guard !Task.isCancelled, self.playbackEpoch == producerEpoch,
+                      self.sessionId == sessionId, self.generation == generation else { return }
+                if let anchor = SabrEarlySessionPrewarmPolicy.startPosition(
+                    playheadMs: position, audioQueuedEndMs: self.queuedAudioEndMs,
+                    videoQueuedEndMs: self.queuedVideoEndMs, cachedThroughMs: through) {
+                    self.beginEarlyRecovery(service: service, videoId: videoId,
+                        selection: choice, buffer: buffer, startMs: anchor,
+                        forwardBoundaryMs: through)
+                }
+                return
+            }
+        }
+        defer { watchdog.cancel() }
         let target = SabrLookaheadPolicy.targetMilliseconds(
             buffer, videoBitrate: choice.video.bitrate,
             audioBitrateKbps: choice.audio.bitrate
@@ -2676,6 +2715,7 @@ final class SabrPlayerController: ObservableObject {
                 positionMs: playhead
             )
             try Task.checkCancellation()
+            try service.checkSessionLiveness(sessionId)
             let retainedEnd = snapshot.throughMs
             cachedThroughMs = retainedEnd
             diskCacheBytes = snapshot.bytesInUse
@@ -2684,27 +2724,8 @@ final class SabrPlayerController: ObservableObject {
                 playheadMs: playhead, targetMs: target,
                 forwardBytes: snapshot.forwardBytes, capacityBytes: capacityBytes
             ) {
-                // With enough compressed media on disk the producer issues
-                // no SABR requests. Poll the public health endpoint at most
-                // every two seconds. Two failed checks detect a server restart
-                // well before the large compressed cache needs refilling.
-                // The health prewarm is speculative and never resets the decoder.
-                if Date().timeIntervalSince(lastHealthCheck) >= 2 {
-                    lastHealthCheck = Date()
-                    if let healthy = await service.serverHealth() {
-                        consecutiveHealthFailures = healthy ? 0
-                            : consecutiveHealthFailures + 1
-                        if consecutiveHealthFailures >= 2,
-                           isInitialized || replay != nil {
-                            NSLog("TypeType SABR EARLY health-outage detections=%d",
-                                  consecutiveHealthFailures)
-                            // Drive the normal producer-only handover now,
-                            // rather than waiting until the 10-minute cache
-                            // requests another window or the decoder stalls.
-                            throw URLError(.cannotConnectToHost)
-                        }
-                    }
-                }
+                // The independent session watchdog remains active even
+                // while the compressed-media lookahead is full.
                 try await Task.sleep(nanoseconds: 250_000_000)
                 continue
             }
@@ -2868,6 +2889,7 @@ final class SabrPlayerController: ObservableObject {
             )
             let onBatch: @MainActor ([SabrMediaReference]) async throws -> Void = { batch in
                 try Task.checkCancellation()
+                try service.checkSessionLiveness(sessionId)
                 guard !isFirstWindow else { return }
                 let next = delivery.completed(batch)
                 guard !next.audio.isEmpty || !next.video.isEmpty else { return }
@@ -2921,6 +2943,7 @@ final class SabrPlayerController: ObservableObject {
             }
             #endif
             try Task.checkCancellation()
+            try service.checkSessionLiveness(sessionId)
             for part in SabrSequenceOrder.ordered(audio.segments) {
                 try coverage.acceptAudio(part)
             }

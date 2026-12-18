@@ -495,6 +495,8 @@ final class SabrService: @unchecked Sendable {
     private let transportRetry: SabrEarlyTransportRetryPolicy
     private let json = JSONDecoder()
     private let encoder = JSONEncoder()
+    private let livenessLock = NSLock()
+    private var unavailableMediaSessions = Set<String>()
 
     init(api: TypeTypeAPI, session injectedSession: URLSession? = nil,
          transportRetry: SabrEarlyTransportRetryPolicy = SabrEarlyTransportRetryPolicy(),
@@ -529,6 +531,75 @@ final class SabrService: @unchecked Sendable {
         } catch {
             if Task.isCancelled || (error as? URLError)?.code == .cancelled { return nil }
             return false
+        }
+    }
+
+    /// The public health endpoint can already be healthy again after a
+    /// restart; validate the actual session and generation independently of
+    /// blocked media GETs and decoder/mailbox backpressure.
+    func sessionProbe(sessionId: String, generation: Int64) async -> SabrSessionProbeResult {
+        struct Reply: Decodable {
+            let sessionId: String
+            let generation: Int64
+            let state: String
+        }
+        do {
+            let result: Reply = try await request("sabr/playback/\(sessionId)/state")
+            guard !Task.isCancelled else { return .indeterminate }
+            guard result.sessionId == sessionId, result.generation == generation else {
+                return .missing
+            }
+            return result.state == "playing" ? .healthy : .indeterminate
+        } catch let failure as SabrFailure {
+            switch failure {
+            case .server(let code, _) where code == 404 || code == 410:
+                return .missing
+            case .server(let code, _) where [502, 503, 504].contains(code):
+                return .unreachable
+            default: return .indeterminate
+            }
+        } catch is URLError {
+            return Task.isCancelled ? .indeterminate : .unreachable
+        } catch {
+            return .indeterminate
+        }
+    }
+
+    private func mediaSession(_ address: URL) -> String? {
+        let prefix = base.path.hasSuffix("/") ? base.path : base.path + "/"
+        guard address.scheme == origin.scheme, address.host == origin.host,
+              address.port == origin.port, address.path.hasPrefix(prefix) else { return nil }
+        let parts = address.path.dropFirst(prefix.count).split(separator: "/")
+        guard parts.count >= 4, parts[0] == "sabr", parts[1] == "playback" else { return nil }
+        if parts.count == 4 && ["window", "prefetch", "segments", "position"].contains(String(parts[3])) {
+            return String(parts[2])
+        }
+        if parts.count >= 5, Int(parts[3]) != nil,
+           parts[4] == "init" || parts[4] == "segment" {
+            return String(parts[2])
+        }
+        return nil
+    }
+
+    func checkSessionLiveness(_ sessionId: String) throws {
+        if livenessLock.withLock({ unavailableMediaSessions.contains(sessionId) }) {
+            throw URLError(.networkConnectionLost)
+        }
+    }
+
+    /// Abort only obsolete network work. The cache and decoder are not
+    /// cancelled; already retained bytes remain readable without the server.
+    func invalidateMediaRequests(sessionId: String) {
+        livenessLock.withLock { _ = unavailableMediaSessions.insert(sessionId) }
+        session.getAllTasks { [weak self] tasks in
+            guard let self, self.livenessLock.withLock({
+                self.unavailableMediaSessions.contains(sessionId)
+            }) else { return }
+            for task in tasks {
+                if let url = task.originalRequest?.url, self.mediaSession(url) == sessionId {
+                    task.cancel()
+                }
+            }
         }
     }
 
@@ -587,9 +658,12 @@ final class SabrService: @unchecked Sendable {
     }
 
     func seek(sessionId: String, selection: SabrSelection, positionMs: Int64) async throws -> SabrSessionReply {
-        try await request("sabr/playback/\(sessionId)/seek", method: "POST",
+        let result: SabrSessionReply = try await request("sabr/playback/\(sessionId)/seek", method: "POST",
                           body: try encoder.encode(SabrSessionRequest(selection, positionMs: positionMs, live: live)),
                           allowedStatuses: [200, 202])
+        // A successful explicit seek establishes a valid new generation.
+        livenessLock.withLock { _ = unavailableMediaSessions.remove(result.sessionId) }
+        return result
     }
 
     /// Tell the unmodified TypeType server that the session is no longer used.
@@ -760,6 +834,8 @@ final class SabrService: @unchecked Sendable {
                       pathForError.hasSuffix($0)
                   }) {
             req.timeoutInterval = 6
+        } else if pathForError.hasPrefix("sabr/playback/"), pathForError.hasSuffix("/state") {
+            req.timeoutInterval = 3
         } else if pathForError.hasPrefix("sabr/playback") {
             req.timeoutInterval = 20
         }
@@ -799,9 +875,11 @@ final class SabrService: @unchecked Sendable {
         var segmentPolls = 0
         var transportRetries = 0
         var didRefreshAuth = false
+        let watchedSession = mediaSession(address)
         while true {
             try Task.checkCancellation()
             guard boundAccount?.isCurrentAccount != false else { throw CancellationError() }
+            if let watchedSession { try checkSessionLiveness(watchedSession) }
             let result: (Data, URLResponse)
             do {
                 result = try await session.data(for: req)
@@ -811,6 +889,7 @@ final class SabrService: @unchecked Sendable {
                 // cancellation or an account change is a teardown.
                 try Task.checkCancellation()
                 guard boundAccount?.isCurrentAccount != false else { throw CancellationError() }
+                if let watchedSession { try checkSessionLiveness(watchedSession) }
                 let transportError: Error =
                     (error as? URLError)?.code == .cancelled
                     ? URLError(.networkConnectionLost) : error
@@ -834,6 +913,7 @@ final class SabrService: @unchecked Sendable {
                 throw transportError
             }
             guard boundAccount?.isCurrentAccount != false else { throw CancellationError() }
+            if let watchedSession { try checkSessionLiveness(watchedSession) }
             let (data, response) = result
             guard let http = response as? HTTPURLResponse else {
                 throw SabrFailure.invalidResponse("HTTP response")

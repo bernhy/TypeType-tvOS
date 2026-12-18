@@ -63,6 +63,33 @@ struct SabrEarlyTransportRetryPolicy {
     }
 }
 
+/// Probe the actual playback session: a fast restart may never fail the
+/// public health endpoint, but its old SABR session is still gone.
+enum SabrSessionProbeResult: Equatable {
+    case healthy, missing, unreachable, indeterminate
+}
+
+struct SabrSessionLivenessPolicy {
+    private(set) var failures = 0
+    mutating func observe(_ result: SabrSessionProbeResult) -> Bool {
+        switch result {
+        case .healthy:
+            failures = 0
+            return false
+        case .missing:
+            return true
+        case .unreachable:
+            failures += 1
+            return failures >= 2
+        case .indeterminate:
+            // Authentication and upstream provider failures keep their
+            // existing specialized handling rather than forcing new sessions.
+            failures = 0
+            return false
+        }
+    }
+}
+
 /// The network producer can prepare a new SABR session while media from the
 /// old session is still playing. Only the common queued A/V time is safe to
 /// use as an approximate prewarm anchor, never one track's high-water mark.

@@ -67,6 +67,27 @@ final class SabrTransportTests: XCTestCase {
         )
     }
 
+    func testSessionStateProbeDetectsRestartEvenWhenServerResponds() async throws {
+        let svc = try fixtureService()
+        MockSabrProtocol.use { request in
+            XCTAssertEqual(request.url?.path, "/api/sabr/playback/old/state")
+            XCTAssertEqual(request.timeoutInterval, 3)
+            return (404, Data())
+        }
+        let missing = await svc.sessionProbe(sessionId: "old", generation: 1)
+        XCTAssertEqual(missing, .missing)
+        MockSabrProtocol.use { _ in
+            (200, Data(#"{"sessionId":"old","generation":1,"state":"playing"}"#.utf8))
+        }
+        let healthy = await svc.sessionProbe(sessionId: "old", generation: 1)
+        XCTAssertEqual(healthy, .healthy)
+        let stale = await svc.sessionProbe(sessionId: "old", generation: 2)
+        XCTAssertEqual(stale, .missing)
+        svc.invalidateMediaRequests(sessionId: "old")
+        XCTAssertThrowsError(try svc.checkSessionLiveness("old"))
+        XCTAssertNoThrow(try svc.checkSessionLiveness("fresh"))
+    }
+
     func testFreshSessionCanWarmMediaWindowThenSeekOnHandover() async throws {
         let lock = NSLock()
         var requests: [String] = []
