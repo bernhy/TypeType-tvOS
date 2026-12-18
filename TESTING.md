@@ -17,7 +17,7 @@ Simulator and wire-contract tests do **not** prove reliable playback on a physic
 2. Keep **Softwaredecoding erlauben** OFF; verify hardware codec indicators on the physical device (simulator values are not authoritative).
 3. Use a short YouTube VOD with SABR H.264/AAC. First check 720p/1080p picture and sound, then verify 4K where supported.
 4. Test multiple minutes uninterrupted, Play/Pause press, Siri Remote touchpad contact, left/right clicks at **5/10/15/20-second** intervals, focus navigation while controls are visible, and status bar hiding after five seconds.
-5. Confirm network caching: configure **180-second forward / 120-second back** target with 512 MiB cap, measure *actual* buffered media time and disk size, check requests under playback and pause, repeat with 600-second target. The server may deliver smaller windows; do not claim otherwise.
+5. Confirm network caching: verify the default **600-second forward / 120-second back** target with 1024 MiB cap, measure *actual* buffered media time and disk size, check requests under playback and pause, repeat with a smaller explicitly saved target. The server may deliver smaller windows; do not claim otherwise.
 6. Test stalled network, seek across window boundaries and resuming after idle.
 7. Test preferred audio language, HDR formats, video quality and eventually livestreams and alternative providers.
 8. Confirm VideoToolbox hardware decode, A/V lip sync, frame drops, CPU, memory, thermal behavior and correct HDR signalling.
@@ -162,7 +162,7 @@ CI runs the three independent focus regressions on fresh tvOS 26.2 simulator dev
 
 - During video playback inspect TypeType's server logs: `/position` should report the **current playback clock**, not the end of a prefetched window. `bufferedRanges` should indicate only downloaded audio/video intervals.
 - Confirm playback continues while the next server window is being fetched and its compressed fragments cached; compare the on-screen cached-ahead seconds to actual downloaded bytes.
-- Check 180-second lookahead for 1080p AVC/AAC, then progressively higher bitrates, pause and resume, seek and restart, session expiry, server stalls, cache eviction and disconnection. Limits are conservative for unknown bitrate. Verify the cache stays within its configured MiB ceiling.
+- Check the default 600-second lookahead for 1080p AVC/AAC, then progressively higher bitrates, pause and resume, seek and restart, session expiry, server stalls, cache eviction and disconnection. Actual forward-cache bytes also limit unknown/variable bitrate. Verify the cache stays within its configured MiB ceiling.
 - Verify the pipeline reports a network error after draining already downloaded windows rather than silently discarding them.
 
 ## DeArrow — device and performance checks

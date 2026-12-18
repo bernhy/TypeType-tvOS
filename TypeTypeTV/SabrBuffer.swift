@@ -4,11 +4,17 @@ import CryptoKit
 /// Local buffering preferences. Each stream still obeys the existing TypeType
 /// SABR window protocol and may be limited by server-side window ceilings.
 struct SabrBufferSettings: Equatable {
+    static let defaultForwardSeconds = 600
+    static let defaultBackSeconds = 120
+    static let defaultCacheMiB = 1024
+
     let forwardSeconds: Int
     let backSeconds: Int
     let cacheMiB: Int
 
-    init(forwardSeconds: Int = 180, backSeconds: Int = 120, cacheMiB: Int = 512,
+    init(forwardSeconds: Int = SabrBufferSettings.defaultForwardSeconds,
+         backSeconds: Int = SabrBufferSettings.defaultBackSeconds,
+         cacheMiB: Int = SabrBufferSettings.defaultCacheMiB,
          live: Bool = false) {
         self.forwardSeconds = live ? 12 : min(600, max(30, forwardSeconds))
         self.backSeconds = live ? 15 : min(300, max(30, backSeconds))
@@ -20,9 +26,9 @@ struct SabrBufferSettings: Equatable {
         let back = defaults.integer(forKey: "typetype.bufferBackSeconds")
         let memory = defaults.integer(forKey: "typetype.bufferCacheMiB")
         return SabrBufferSettings(
-            forwardSeconds: forward > 0 ? forward : 180,
-            backSeconds: back > 0 ? back : 120,
-            cacheMiB: memory > 0 ? memory : 512,
+            forwardSeconds: forward > 0 ? forward : defaultForwardSeconds,
+            backSeconds: back > 0 ? back : defaultBackSeconds,
+            cacheMiB: memory > 0 ? memory : defaultCacheMiB,
             live: live
         )
     }

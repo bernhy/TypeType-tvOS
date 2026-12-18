@@ -164,10 +164,10 @@ final class SabrWireContractTests: XCTestCase {
     }
     func testLargeBufferSettingsAndSabrPayload() throws {
         let defaults = SabrBufferSettings()
-        XCTAssertEqual(defaults.forwardSeconds, 180)
+        XCTAssertEqual(defaults.forwardSeconds, 600)
         XCTAssertEqual(defaults.backSeconds, 120)
-        XCTAssertEqual(defaults.cacheMiB, 512)
-        XCTAssertEqual(defaults.forwardMilliseconds, 180_000)
+        XCTAssertEqual(defaults.cacheMiB, 1024)
+        XCTAssertEqual(defaults.forwardMilliseconds, 600_000)
         XCTAssertEqual(defaults.backMilliseconds, 120_000)
 
         let maxed = SabrBufferSettings(forwardSeconds: 999, backSeconds: 999,
@@ -193,7 +193,7 @@ final class SabrWireContractTests: XCTestCase {
         )
         let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request))
             as? [String: Any]
-        XCTAssertEqual(json?["bufferGoalMs"] as? Int, 180_000)
+        XCTAssertEqual(json?["bufferGoalMs"] as? Int, 600_000)
         XCTAssertEqual(json?["backBufferMs"] as? Int, 120_000)
         XCTAssertEqual(json?["generation"] as? Int, 3)
         let bounded = SabrWindowRequest(
@@ -210,7 +210,30 @@ final class SabrWireContractTests: XCTestCase {
             positionMs: 2_000, ranges: [], buffer: defaults,
             requestedBufferGoalMs: 300_000
         )
-        XCTAssertEqual(excessive.bufferGoalMs, 180_000)
+        XCTAssertEqual(excessive.bufferGoalMs, 300_000)
+        let clamped = SabrWindowRequest(
+            SabrSelection(video: video, audio: audio), generation: 3,
+            positionMs: 2_000, ranges: [], buffer: defaults,
+            requestedBufferGoalMs: 900_000
+        )
+        XCTAssertEqual(clamped.bufferGoalMs, 600_000)
+    }
+
+    func testBufferPreferencesUseNewDefaultsWithoutReplacingStoredValues() throws {
+        let suite = "typetype.buffer.tests.\(UUID().uuidString)"
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { prefs.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(SabrBufferSettings.preferences(defaults: prefs), SabrBufferSettings())
+        XCTAssertEqual(SabrBufferSettings.preferences(live: true, defaults: prefs),
+                       SabrBufferSettings(live: true))
+        prefs.set(180, forKey: "typetype.bufferForwardSeconds")
+        prefs.set(60, forKey: "typetype.bufferBackSeconds")
+        prefs.set(512, forKey: "typetype.bufferCacheMiB")
+        XCTAssertEqual(SabrBufferSettings.preferences(defaults: prefs),
+                       SabrBufferSettings(forwardSeconds: 180, backSeconds: 60, cacheMiB: 512))
+        prefs.removeObject(forKey: "typetype.bufferForwardSeconds")
+        XCTAssertEqual(SabrBufferSettings.preferences(defaults: prefs),
+                       SabrBufferSettings(forwardSeconds: 600, backSeconds: 60, cacheMiB: 512))
     }
 
     func testDiskCacheReusesSegmentAndClearsTemporaryFiles() async throws {
@@ -461,10 +484,10 @@ final class SabrWireContractTests: XCTestCase {
         let defaults = SabrBufferSettings()
         XCTAssertEqual(SabrLookaheadPolicy.targetMilliseconds(
             defaults, videoBitrate: 6_000_000
-        ), 180_000, "The Go server's lead window must not cap local disk buffering")
+        ), 600_000, "The Go server's lead window must not cap local disk buffering")
         XCTAssertEqual(SabrLookaheadPolicy.targetMilliseconds(
             defaults, videoBitrate: nil
-        ), 180_000, "Actual byte pressure bounds an unknown bitrate")
+        ), 600_000, "Actual byte pressure bounds an unknown bitrate")
         let highRate = SabrLookaheadPolicy.targetMilliseconds(
             defaults, videoBitrate: 100_000_000
         )
@@ -481,7 +504,7 @@ final class SabrWireContractTests: XCTestCase {
         ), 600_000)
         XCTAssertEqual(SabrLookaheadPolicy.windowMilliseconds(normalGoalMs: 180_000), 20_000)
         XCTAssertEqual(SabrLookaheadPolicy.windowMilliseconds(normalGoalMs: 9_000), 9_000)
-        XCTAssertGreaterThanOrEqual(SabrLookaheadPolicy.mailboxCapacity(defaults), 180)
+        XCTAssertGreaterThanOrEqual(SabrLookaheadPolicy.mailboxCapacity(defaults), 600)
         XCTAssertEqual(SabrLookaheadPolicy.mailboxCapacity(SabrBufferSettings(live: true)), 12)
         XCTAssertTrue(SabrLookaheadPolicy.shouldRequestMore(
             cachedThroughMs: 42_000, playheadMs: 8_000, targetMs: 180_000

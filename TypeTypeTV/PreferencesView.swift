@@ -20,9 +20,9 @@ struct PreferencesView: View {
     @AppStorage("typetype.maxHeight") private var maxHeight = 2160
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
     @AppStorage("typetype.playerNoticeSeconds") private var playerNoticeSeconds = 10
-    @AppStorage("typetype.bufferForwardSeconds") private var bufferForwardSeconds = 180
-    @AppStorage("typetype.bufferBackSeconds") private var bufferBackSeconds = 120
-    @AppStorage("typetype.bufferCacheMiB") private var bufferCacheMiB = 512
+    @AppStorage("typetype.bufferForwardSeconds") private var bufferForwardSeconds = SabrBufferSettings.defaultForwardSeconds
+    @AppStorage("typetype.bufferBackSeconds") private var bufferBackSeconds = SabrBufferSettings.defaultBackSeconds
+    @AppStorage("typetype.bufferCacheMiB") private var bufferCacheMiB = SabrBufferSettings.defaultCacheMiB
     @AppStorage("typetype.navigationAnimations") private var navigationAnimations = true
     @AppStorage("typetype.thumbnailCacheMiB") private var thumbnailCacheMiB = 128
 
@@ -664,9 +664,9 @@ struct PreferencesView: View {
                 maxHeight = 2160
                 skipSeconds = 10
                 playerNoticeSeconds = TVPlayerNoticePolicy.defaultSeconds
-                bufferForwardSeconds = 180
-                bufferBackSeconds = 120
-                bufferCacheMiB = 512
+                bufferForwardSeconds = SabrBufferSettings.defaultForwardSeconds
+                bufferBackSeconds = SabrBufferSettings.defaultBackSeconds
+                bufferCacheMiB = SabrBufferSettings.defaultCacheMiB
                 navigationAnimations = true
                 thumbnailCacheMiB = 128
             }

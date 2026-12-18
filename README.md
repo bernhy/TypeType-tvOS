@@ -76,7 +76,7 @@ The application's own code is GNU GPL v3 (LICENSE). Direct fMP4 parser files ada
 
 ### SABR buffer boundaries and accurate reporting
 
-The Go server limits its SABR windows and internal cache; the client treats the returned window as authoritative. The client has a separately bounded disk cache. The requested 180-second forward goal does **not** automatically imply a filled 180-second buffer. Cached-through reporting uses the shorter of audio/video track coverage, and playback window reports clamp old ranges to the configured back-buffer horizon.
+The Go server limits its SABR windows and internal cache; the client treats the returned window as authoritative. VOD defaults to a 600-second local forward target, a 120-second back-buffer setting and a 1024 MiB disk cache cap. The target is not a guarantee of downloaded media. Cached-through reporting uses the shorter of contiguous audio/video track coverage. Existing saved preferences are preserved; live forward/back targets remain 12/15 seconds.
 
 These changes require no TypeType Server modifications. Multi-window ahead-of-playback scheduling remains to be validated separately on real SABR sessions.
 
@@ -86,7 +86,7 @@ Local HTTP is an explicit opt-in and unencrypted, including account traffic. The
 
 ### Two-stage SABR lookahead (experimental)
 
-The pipeline now separates a network/disk-cache producer from the audio/video decoder consumer. The producer uses the actual playback clock when sending the combined server `/window` request; per-track cached `bufferedRanges` let the server return later media windows **without falsely seeking the player's position**. Each new server window is fully downloaded before advancing to another, with at most two concurrent segment requests per prefetch batch. A bounded, ordered mailbox prevents window drops and unlimited metadata growth. The user-selected forward goal is additionally limited by an approximate video-bitrate/cache-capacity estimate (unknown bitrate: 60 s) so unusually high-bitrate 4K clips cannot prematurely evict too much active media. The first window remains available to the decoder immediately while its cache fills. This still requires real-server and real-device validation; an 180-second setting is a maximum target, not a measured guarantee.
+The pipeline separates the network/disk-cache producer from the audio/video decoder consumer. For sequential window discovery the producer uses the contiguous metadata frontier and empty advertised ranges, so a cache hit cannot suppress required descriptors. The first VOD window targets four seconds plus up to five seconds of seek preroll; subsequent requests target at most 20 seconds independently of the local lookahead. Media is downloaded with at most two concurrent segment requests per prefetch batch. A bounded metadata mailbox scales with the configured forward goal. Combined audio/video bitrate and actual forward-cache bytes limit the local target, reserving 35% of disk capacity for past media and bursts. Played fragments are preferred for eviction. Actual filled buffer depth and outage resilience still require real-device validation.
 
 ## App branding
 
