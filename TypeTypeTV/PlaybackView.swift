@@ -1,9 +1,11 @@
 import SwiftUI
 import AVKit
+import UIKit
 
 struct PlaybackView: View {
     let api: TypeTypeAPI
     let video: VideoItem
+    var playlist: TVPlaylistPlayerContext? = nil
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var hlsURL: URL?
@@ -15,13 +17,14 @@ struct PlaybackView: View {
     var body: some View {
         Group {
             if VideoAddress.youtubeID(video.url) != nil && !TVYouTubeStreamRouting.isLiveHLS(video) {
-                SabrPlayerView(api: api, video: video, onPlaybackEvent: onPlaybackEvent)
+                SabrPlayerView(api: api, video: video, playlist: playlist,
+                               onPlaybackEvent: onPlaybackEvent)
             } else if let liveBootstrap {
-                SabrPlayerView(api: api, video: video, onPlaybackEvent: onPlaybackEvent,
-                               initialBootstrap: liveBootstrap)
+                SabrPlayerView(api: api, video: video, playlist: playlist,
+                               onPlaybackEvent: onPlaybackEvent, initialBootstrap: liveBootstrap)
             } else if let hlsURL {
                 TVHLSPlaybackView(api: api, video: video, url: hlsURL,
-                                  streamMetadata: hlsMetadata,
+                                  streamMetadata: hlsMetadata, playlist: playlist,
                                   onPlaybackEvent: onPlaybackEvent)
                     .ignoresSafeArea()
             } else if let errorMessage {
@@ -122,19 +125,59 @@ struct PlaybackView: View {
 /// Playback state and account progress are managed by TVHLSPlaybackController.
 struct SystemVideoPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
+    var playlist: TVPlaylistPlayerContext? = nil
+
+    final class Coordinator {
+        var playlist: TVPlaylistPlayerContext?
+        var menuKey: String?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    // AVKit owns visibility and focus for the remaining native HLS route.
+    // Avoid rebuilding its menu during periodic playback state updates.
+    private func updatePlaylistMenu(_ controller: AVPlayerViewController, coordinator: Coordinator) {
+        coordinator.playlist = playlist
+        let key = playlist.map { "\($0.index)|\($0.count)|\($0.onPrevious != nil)|\($0.onNext != nil)" }
+        guard key != coordinator.menuKey else { return }
+        coordinator.menuKey = key
+        guard let playlist else {
+            controller.transportBarCustomMenuItems = []
+            return
+        }
+        var actions: [UIMenuElement] = []
+        if playlist.onPrevious != nil {
+            actions.append(UIAction(title: TVL10n.value("playlist.previous"),
+                image: UIImage(systemName: "backward.end.fill")) { [weak coordinator] _ in
+                    coordinator?.playlist?.onPrevious?()
+                })
+        }
+        if playlist.onNext != nil {
+            actions.append(UIAction(title: TVL10n.value("playlist.next"),
+                image: UIImage(systemName: "forward.end.fill")) { [weak coordinator] _ in
+                    coordinator?.playlist?.onNext?()
+                })
+        }
+        controller.transportBarCustomMenuItems = [
+            UIMenu(title: playlist.progressLabel, image: UIImage(systemName: "list.bullet"),
+                   children: actions)
+        ]
+    }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = player
+        updatePlaylistMenu(controller, coordinator: context.coordinator)
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
         if controller.player !== player { controller.player = player }
+        updatePlaylistMenu(controller, coordinator: context.coordinator)
     }
 
     static func dismantleUIViewController(_ controller: AVPlayerViewController,
-                                         coordinator: ()) {
+                                         coordinator: Coordinator) {
         controller.player = nil
     }
 }

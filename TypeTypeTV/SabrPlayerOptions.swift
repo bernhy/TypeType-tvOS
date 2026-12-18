@@ -4,6 +4,7 @@ import SwiftUI
 /// The remote capture layer is hidden while this sheet is presented.
 struct SabrPlayerOptions: View {
     @ObservedObject var engine: SabrPlayerController
+    var playlist: TVPlaylistPlayerContext? = nil
     let onQuality: (Int?) -> Void
     let onAudio: (SabrBootstrap.Audio) -> Void
     let onSubtitle: (SabrBootstrap.Subtitle?) -> Void
@@ -25,6 +26,29 @@ struct SabrPlayerOptions: View {
                 Button("player.optionsClose", action: onClose)
                     .buttonStyle(.bordered)
             }
+            if let playlist {
+                HStack(spacing: 14) {
+                    Text(playlist.progressLabel)
+                        .font(.callout.weight(.medium))
+                    Spacer(minLength: 0)
+                    if let previous = playlist.onPrevious {
+                        Button(action: previous) {
+                            Label("playlist.previous", systemImage: "backward.end.fill")
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("player-playlist-previous")
+                    }
+                    if let next = playlist.onNext {
+                        Button(action: next) {
+                            Label("playlist.next", systemImage: "forward.end.fill")
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("player-playlist-next")
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
+            }
             HStack(spacing: 14) {
                 Button("player.optionsQuality") { section = .quality }
                     .buttonStyle(.bordered)
@@ -39,6 +63,8 @@ struct SabrPlayerOptions: View {
                     .tint(section == .subtitles ? TTTheme.accent : TTTheme.muted)
                     .focused($focusedSection, equals: .subtitles)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .focusSection()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if section == .quality {

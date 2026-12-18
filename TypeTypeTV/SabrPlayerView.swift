@@ -8,6 +8,7 @@ struct SabrPlayerView: View {
     @Environment(\.scenePhase) private var scenePhase
     let api: TypeTypeAPI
     let video: VideoItem
+    var playlist: TVPlaylistPlayerContext? = nil
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     var initialBootstrap: SabrBootstrap? = nil
     @StateObject private var engine = SabrPlayerController()
@@ -427,6 +428,25 @@ struct SabrPlayerView: View {
             }
             Spacer()
             VStack(spacing: 20) {
+                if let playlist {
+                    HStack(spacing: 20) {
+                        Spacer()
+                        Text(playlist.progressLabel)
+                            .font(.callout.weight(.medium))
+                        if playlist.onPrevious != nil {
+                            Label("playlist.previous", systemImage: "backward.end.fill")
+                        }
+                        if playlist.onNext != nil {
+                            Label("playlist.next", systemImage: "forward.end.fill")
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.9))
+                    // Passive transport status: native actions live in the
+                    // options sheet, with the full-screen capture removed.
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
                 HStack(spacing: 18) {
                     Text(engine.state).font(.callout)
                     Spacer()
@@ -646,6 +666,7 @@ struct SabrPlayerView: View {
             if optionsVisible {
                 SabrPlayerOptions(
                     engine: engine,
+                    playlist: playlist,
                     onQuality: { itag in
                         engine.selectQuality(api: api, video: video, itag: itag)
                         optionsVisible = false

@@ -8,6 +8,15 @@ final class TVPlaylistAdvanceTests: XCTestCase {
         XCTAssertNil(TVPlaylistAdvancePolicy.nextIndex(after: 2, count: 3))
         XCTAssertNil(TVPlaylistAdvancePolicy.nextIndex(after: 0, count: 1))
     }
+    func testPreviousAndQueueBoundaries() {
+        XCTAssertNil(TVPlaylistAdvancePolicy.previousIndex(before: 0, count: 3))
+        XCTAssertEqual(TVPlaylistAdvancePolicy.previousIndex(before: 1, count: 3), 0)
+        XCTAssertEqual(TVPlaylistAdvancePolicy.previousIndex(before: 2, count: 3), 1)
+        XCTAssertNil(TVPlaylistAdvancePolicy.previousIndex(before: 3, count: 3))
+        XCTAssertNil(TVPlaylistAdvancePolicy.previousIndex(before: -1, count: 3))
+        XCTAssertNil(TVPlaylistAdvancePolicy.previousIndex(before: 1, count: 0))
+    }
+
     func testInvalidIndicesAndEmptyList() {
         XCTAssertNil(TVPlaylistAdvancePolicy.validIndex(0, count: 0))
         XCTAssertNil(TVPlaylistAdvancePolicy.validIndex(-1, count: 4))

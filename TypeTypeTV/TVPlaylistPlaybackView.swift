@@ -13,8 +13,26 @@ enum TVPlaylistAdvancePolicy {
         return index + 1
     }
 
+    static func previousIndex(before index: Int, count: Int) -> Int? {
+        guard count > 0, index > 0, index < count else { return nil }
+        return index - 1
+    }
+
     static func validIndex(_ index: Int, count: Int) -> Int? {
         (0..<count).contains(index) ? index : nil
+    }
+}
+
+/// The player owns transport UI; the queue owns only the selection and
+/// advancement. No competing focusable overlay above the player.
+struct TVPlaylistPlayerContext {
+    let index: Int
+    let count: Int
+    var onPrevious: (() -> Void)? = nil
+    var onNext: (() -> Void)? = nil
+
+    var progressLabel: String {
+        TVL10n.formatted("playlist.progress", index + 1, count)
     }
 }
 
@@ -28,10 +46,31 @@ struct TVPlaylistPlaybackView: View {
     var startIndex = 0
 
     @Environment(\.dismiss) private var dismiss
-    @State private var index = 0
-    @State private var finished = false
+    @State private var index: Int
+    @State private var finished: Bool
     @State private var skipNotice = false
     @State private var skipTask: Task<Void, Never>?
+
+    init(api: TypeTypeAPI, videos: [VideoItem], startIndex: Int = 0) {
+        self.api = api
+        self.videos = videos
+        self.startIndex = startIndex
+        _index = State(initialValue: TVPlaylistAdvancePolicy.validIndex(startIndex,
+            count: videos.count) ?? 0)
+        _finished = State(initialValue: videos.isEmpty)
+    }
+
+    private func playlistContext(for playingIndex: Int) -> TVPlaylistPlayerContext {
+        let previous = TVPlaylistAdvancePolicy.previousIndex(before: playingIndex, count: videos.count)
+        let next = TVPlaylistAdvancePolicy.nextIndex(after: playingIndex, count: videos.count)
+        return TVPlaylistPlayerContext(index: playingIndex, count: videos.count,
+            onPrevious: previous.map { target in
+                { if index == playingIndex && !finished { go(to: target) } }
+            },
+            onNext: next.map { target in
+                { if index == playingIndex && !finished { go(to: target) } }
+            })
+    }
 
     private var active: VideoItem? {
         guard !finished, videos.indices.contains(index) else { return nil }
@@ -43,48 +82,25 @@ struct TVPlaylistPlaybackView: View {
             Color.black.ignoresSafeArea()
             if let active {
                 let playingIndex = index
-                PlaybackView(api: api, video: active) { event in
+                PlaybackView(api: api, video: active,
+                             playlist: playlistContext(for: playingIndex)) { event in
                     handle(event, from: playingIndex)
                 }
                 .id("\(playingIndex)|\(active.url)")
                 .ignoresSafeArea()
 
-                VStack(spacing: 12) {
-                    HStack(spacing: 22) {
-                        Text(TVL10n.formatted(
-                            "playlist.progress", playingIndex + 1, videos.count
-                        ))
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(.white)
-                        Spacer()
-                        if playingIndex > 0 {
-                            Button { go(to: playingIndex - 1) } label: {
-                                Label("playlist.previous", systemImage: "backward.end.fill")
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                        if playingIndex + 1 < videos.count {
-                            Button { advance() } label: {
-                                Label("playlist.next", systemImage: "forward.end.fill")
-                            }
-                            .buttonStyle(.bordered)
-                        }
-                    }
-                    if skipNotice {
-                        Text("playlist.skippingUnavailable")
-                            .font(.callout.bold())
-                            .foregroundStyle(.orange)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
+                // Only an actual unavailable-item notification can appear
+                // outside the normal playback HUD, never transport buttons.
+                if skipNotice {
+                    Text("playlist.skippingUnavailable")
+                        .font(.callout.bold())
+                        .foregroundStyle(.orange)
+                        .padding(18)
+                        .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 12))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .padding(30)
+                        .allowsHitTesting(false)
                 }
-                .padding(30)
-                .background(
-                    LinearGradient(
-                        colors: [.black.opacity(0.75), .clear],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
-                .frame(maxHeight: .infinity, alignment: .top)
             } else {
                 VStack(spacing: 18) {
                     Image(systemName: "checkmark.circle")
@@ -96,10 +112,6 @@ struct TVPlaylistPlaybackView: View {
         }
         .onAppear {
             TVPlaybackVisibility.shared.enter()
-            index = TVPlaylistAdvancePolicy.validIndex(
-                startIndex, count: videos.count
-            ) ?? 0
-            finished = videos.isEmpty
         }
         .onDisappear {
             TVPlaybackVisibility.shared.leave()

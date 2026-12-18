@@ -10,6 +10,7 @@ struct TVHLSPlaybackView: View {
     let video: VideoItem
     let url: URL
     var streamMetadata: StreamInfo? = nil
+    var playlist: TVPlaylistPlayerContext? = nil
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -72,7 +73,7 @@ struct TVHLSPlaybackView: View {
 
     private var playerContent: some View {
         ZStack {
-            SystemVideoPlayer(player: playback.player)
+            SystemVideoPlayer(player: playback.player, playlist: playlist)
             if !playback.hasStarted {
                 TVPlaybackStartupPoster(api: api, video: video)
                     .allowsHitTesting(false)
