@@ -57,6 +57,10 @@ struct TVSubscriptionsView: View {
     @FocusState private var subscriptionButtonFocused: Bool
     @FocusState private var focusedChannelTab: ChannelTab?
     @FocusState private var focusedAction: String?
+    @State private var listHeaderFocus = TVListHeaderFocusMemory()
+    private var headerReturnVideoID: String? {
+        listHeaderFocus.target(in: visibleVideos.map(\.url))
+    }
 
     private enum ChannelTab: Hashable {
         case videos, shorts
@@ -72,7 +76,7 @@ struct TVSubscriptionsView: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 22), count: 3)
     private var visibleVideos: [VideoItem] { contentPreferences.displayed(videos) }
     private var preferredVideoID: String? {
-        guard let target = detailReturnVideoID ?? railReturnVideoID,
+        guard let target = headerReturnVideoID ?? detailReturnVideoID ?? railReturnVideoID,
               visibleVideos.contains(where: { $0.url == target }) else { return nil }
         return target
     }
@@ -281,6 +285,7 @@ struct TVSubscriptionsView: View {
                                 playbackQueue: nil
                             ),
                             api: api, focus: $focusedVideo, menu: videoMenu,
+                            headerReturnID: headerReturnVideoID,
                             onReturnToList: { id in
                                 detailReturnVideoID = id
                                 focusedVideo = id
@@ -340,6 +345,12 @@ struct TVSubscriptionsView: View {
             priority: preferredVideoID == nil ? .automatic : .userInitiated
         )
         .background(TTTheme.ink)
+        .rememberListHeaderFocus($listHeaderFocus,
+            context: api.metadataCacheScope + "|channel|" + (selectedChannelURL ?? "") +
+                (showingShorts ? "|shorts" : "|videos"),
+            focusedID: focusedVideo,
+            headerFocused: subscriptionButtonFocused || focusedChannelTab != nil || focusedAction != nil,
+            visibleIDs: visibleVideos.map(\.url))
         .modifier(TVHomeMenuPresentation(model: videoMenu))
         .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
         .onAppear { reconcileMutations(TVVideoMutationCenter.shared.events) }
@@ -421,6 +432,7 @@ struct TVSubscriptionsView: View {
         }
         .onChange(of: focusedSubscription) { previous, next in
             railBrowsingVertically = previous != nil && next != nil
+            if next != nil { listHeaderFocus = TVListHeaderFocusMemory() }
         }
         .onChange(of: focusedVideo) { _, next in
             if next != nil {

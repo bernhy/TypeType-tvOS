@@ -9,6 +9,11 @@ struct TVPublicPlaylistView: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedBack: Bool
     @FocusState private var focusedRefresh: Bool
+    @FocusState private var focusedPlayAll: Bool
+    @State private var listHeaderFocus = TVListHeaderFocusMemory()
+    private var headerReturnVideoID: String? {
+        listHeaderFocus.target(in: visibleVideos.map(\.url))
+    }
     @State private var videos: [VideoItem] = []
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
     private var visibleVideos: [VideoItem] {
@@ -60,6 +65,7 @@ struct TVPublicPlaylistView: View {
                                 Label("playlist.playAll", systemImage: "play.fill")
                             }
                             .buttonStyle(.borderedProminent)
+                            .focused($focusedPlayAll)
                             Spacer()
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,6 +90,7 @@ struct TVPublicPlaylistView: View {
                             isWatchLaterEntry: false, playbackQueue: visibleVideos
                         ),
                         api: api, focus: $focusedVideo, menu: videoMenu,
+                        headerReturnID: headerReturnVideoID,
                         onReturnToList: { id in
                             detailReturnVideoID = id
                             focusedVideo = id
@@ -106,9 +113,14 @@ struct TVPublicPlaylistView: View {
             }
             .background(TTTheme.ink)
             .defaultFocus(
-                $focusedVideo, detailReturnVideoID,
-                priority: detailReturnVideoID == nil ? .automatic : .userInitiated
+                $focusedVideo, headerReturnVideoID ?? detailReturnVideoID,
+                priority: (headerReturnVideoID ?? detailReturnVideoID) == nil ? .automatic : .userInitiated
             )
+            .rememberListHeaderFocus($listHeaderFocus,
+                context: api.metadataCacheScope + "|public-playlist|" + playlistURL,
+                focusedID: focusedVideo,
+                headerFocused: focusedBack || focusedRefresh || focusedPlayAll,
+                visibleIDs: visibleVideos.map(\.url))
             .modifier(TVHomeMenuPresentation(model: videoMenu))
             .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
             .onAppear { reconcileMutations(TVVideoMutationCenter.shared.events) }

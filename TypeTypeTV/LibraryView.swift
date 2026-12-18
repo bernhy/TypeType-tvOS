@@ -34,8 +34,10 @@ struct LibraryView: View {
     @FocusState private var focusedVideoURL: String?
     @FocusState private var focusedRefresh: Bool
     @FocusState private var focusedPlayAll: Bool
-    @State private var lastFocusedVideoID: String?
-    @State private var headerReturnVideoID: String?
+    @State private var listHeaderFocus = TVListHeaderFocusMemory()
+    private var headerReturnVideoID: String? {
+        listHeaderFocus.target(in: visibleVideos.map(\.url))
+    }
     private var headerHasFocus: Bool {
         focusedPlayAll || focusedRefresh || focusedEditPlaylist || focusedDeletePlaylist
     }
@@ -185,6 +187,7 @@ struct LibraryView: View {
                                 playbackQueue: playbackQueue
                             ),
                             api: api, focus: $focusedVideoURL, menu: videoMenu,
+                            headerReturnID: headerReturnVideoID,
                             onReturnToList: { id in
                                 // The ScrollView and its LazyVGrid are still
                                 // mounted. Preserve their natural scroll
@@ -210,11 +213,6 @@ struct LibraryView: View {
                             onRemoveFromPlaylist: { removalAction(for: $0) }
                         )
                         .equatable()
-                        // The native focus engine chooses the header button
-                        // geometrically on Up. Only entry back into this grid
-                        // prefers the last tile; no direction handler/reset.
-                        .defaultFocus($focusedVideoURL, headerReturnVideoID,
-                                      priority: headerReturnVideoID == nil ? .automatic : .userInitiated)
                         if selected == .standard(.history) && historyHasMore {
                             HStack(spacing: 16) {
                                 if historyLoadingMore { ProgressView() }
@@ -326,25 +324,12 @@ struct LibraryView: View {
         }
         .onChange(of: focusedDestination) { previous, next in
             railBrowsingVertically = previous != nil && next != nil
-            if next != nil { headerReturnVideoID = nil }
+            if next != nil { listHeaderFocus = TVListHeaderFocusMemory() }
         }
-        .onChange(of: focusedVideoURL) { _, next in
-            if let next {
-                lastFocusedVideoID = next
-                headerReturnVideoID = nil
-            }
-        }
-        .onChange(of: headerHasFocus) { _, active in
-            if active, let lastFocusedVideoID,
-               visibleVideos.contains(where: { $0.url == lastFocusedVideoID }) {
-                // Register the original tile before the next Down event.
-                headerReturnVideoID = lastFocusedVideoID
-            }
-        }
-        .onChange(of: selected) { _, _ in
-            lastFocusedVideoID = nil
-            headerReturnVideoID = nil
-        }
+        .rememberListHeaderFocus($listHeaderFocus,
+            context: api.metadataCacheScope + "|library|" + String(describing: selected),
+            focusedID: focusedVideoURL, headerFocused: headerHasFocus,
+            visibleIDs: visibleVideos.map(\.url))
         .onChange(of: loading) { _, isLoading in
             guard !isLoading, focusContentAfterLoad else { return }
             // Only transfer focus after the placeholder has been replaced
@@ -607,6 +592,7 @@ struct LibraryView: View {
     private func enterDestination(_ destination: TVLibraryDestination) {
         railBrowsingVertically = false
         if destination != selected {
+            listHeaderFocus = TVListHeaderFocusMemory()
             railReturnVideoID = nil
             detailReturnVideoID = nil
             focusContentAfterLoad = true

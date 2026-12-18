@@ -83,6 +83,10 @@ struct TVSubscriptionFeedView: View {
     @State private var initialGridFocusPending = true
     @FocusState private var focusedVideo: String?
     @FocusState private var focusedHeader: HeaderControl?
+    @State private var listHeaderFocus = TVListHeaderFocusMemory()
+    private var headerReturnVideoID: String? {
+        listHeaderFocus.target(in: visibleVideos.map(\.url))
+    }
     private enum HeaderControl: Hashable {
         case group, watched, order, date, refresh
     }
@@ -203,6 +207,7 @@ struct TVSubscriptionFeedView: View {
                             isWatchLaterEntry: false, playbackQueue: nil
                         ),
                         api: api, focus: $focusedVideo, menu: videoMenu,
+                        headerReturnID: headerReturnVideoID,
                         onReturnToList: { id in
                             // No post-pop timer or scrollTo when the existing
                             // lazy grid remains mounted at its current offset.
@@ -253,9 +258,13 @@ struct TVSubscriptionFeedView: View {
         .background(TTTheme.ink)
         .defaultFocus(
             $focusedVideo,
-            detailReturnVideoID ?? railReturnVideoID ?? visibleVideos.first?.url,
+            headerReturnVideoID ?? detailReturnVideoID ?? railReturnVideoID ?? visibleVideos.first?.url,
             priority: .userInitiated
         )
+        .rememberListHeaderFocus($listHeaderFocus,
+            context: api.metadataCacheScope + "|subscriptions|" + String(describing: groupFilter),
+            focusedID: focusedVideo, headerFocused: focusedHeader != nil,
+            visibleIDs: visibleVideos.map(\.url))
         .modifier(TVHomeMenuPresentation(model: videoMenu))
         .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
         .onReceive(TVLocalProgress.shared.$positions) { _ in

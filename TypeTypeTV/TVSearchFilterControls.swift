@@ -8,6 +8,16 @@ struct TVSearchFilterControls: View {
     @Binding var contentFilter: String
     @Binding var sortFilter: String
     @Binding var selectedGroups: [String: Set<String>]
+    var focus: FocusState<String?>.Binding? = nil
+
+    private struct HeaderFocus: ViewModifier {
+        let focus: FocusState<String?>.Binding?
+        let id: String
+        @ViewBuilder func body(content: Content) -> some View {
+            if let focus { content.focused(focus, equals: id) }
+            else { content }
+        }
+    }
 
     private var serverHasSortGroup: Bool {
         capabilities.filterGroups.contains { TVSearchFilterTexts.groupID($0.key) == "sortby" }
@@ -32,6 +42,7 @@ struct TVSearchFilterControls: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)
+                        .modifier(HeaderFocus(focus: focus, id: "content"))
                     }
                 }
                 // The server exposes the very same sort choices in BOTH
@@ -50,6 +61,7 @@ struct TVSearchFilterControls: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)
+                        .modifier(HeaderFocus(focus: focus, id: "sort"))
                     }
                 }
                 ForEach(capabilities.filterGroups) { group in
@@ -81,6 +93,7 @@ struct TVSearchFilterControls: View {
                                     systemImage: "line.3.horizontal.decrease.circle"
                                 )
                             }
+                            .modifier(HeaderFocus(focus: focus, id: "group-" + group.key))
                         } else {
                             Picker(group.label, selection: Binding<String>(
                                 get: { selectedGroups[group.key]?.first ?? "" },
@@ -97,6 +110,7 @@ struct TVSearchFilterControls: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.menu)
+                            .modifier(HeaderFocus(focus: focus, id: "group-" + group.key))
                         }
                     }
                 }

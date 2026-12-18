@@ -2,6 +2,25 @@ import XCTest
 @testable import TypeTypeTV
 
 final class TVRailVisualFocusTests: XCTestCase {
+    func testHeaderFocusMemoryRestoresOriginalCardAndRejectsRemovedOrOtherLists() {
+        var memory = TVListHeaderFocusMemory()
+        let ids = ["left", "middle", "right"]
+        memory.update(context: "list-a", focusedID: "left", headerFocused: false, visibleIDs: ids)
+        XCTAssertNil(memory.returnID)
+        memory.update(context: "list-a", focusedID: nil, headerFocused: true, visibleIDs: ids)
+        XCTAssertEqual(memory.target(in: ids), "left")
+        // Moving between controls must not replace the origin.
+        memory.update(context: "list-a", focusedID: nil, headerFocused: true, visibleIDs: ids)
+        XCTAssertEqual(memory.returnID, "left")
+        memory.update(context: "list-a", focusedID: "left", headerFocused: false, visibleIDs: ids)
+        XCTAssertNil(memory.returnID)
+        memory.update(context: "list-a", focusedID: nil, headerFocused: true, visibleIDs: ["middle", "right"])
+        XCTAssertNil(memory.returnID)
+        memory.update(context: "list-a", focusedID: "right", headerFocused: false, visibleIDs: ids)
+        memory.update(context: "list-b", focusedID: nil, headerFocused: true, visibleIDs: ids)
+        XCTAssertNil(memory.returnID)
+    }
+
     func testMainNavigationSharesOneWidthTransitionAcrossAllSections() {
         // The rail's width is the only layout input. The adjacent page
         // receives its remaining width in the same animated HStack pass,

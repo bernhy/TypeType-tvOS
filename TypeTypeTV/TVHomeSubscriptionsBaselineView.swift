@@ -150,12 +150,17 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
     let onOpenResume: (VideoItem, Bool) -> Void
     let onNavigation: () -> Void
     let transfer: TVHomeFocusTransfer?
+    let headerReturnID: String?
+    private var resumeFocusTarget: String? {
+        if let target = transfer?.target, target.hasPrefix("recent-") { return target }
+        return headerReturnID
+    }
     @Namespace private var resumeScope
     @Environment(\.resetFocus) private var resetFocus
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.snapshot == rhs.snapshot && lhs.homeMenu === rhs.homeMenu &&
-            lhs.transfer == rhs.transfer
+            lhs.transfer == rhs.transfer && lhs.headerReturnID == rhs.headerReturnID
     }
 
     @ViewBuilder
@@ -176,8 +181,8 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 .id("home-continue-watching-row")
                 .focusSection()
                 .focusScope(resumeScope)
-                .defaultFocus(focus, transfer?.target,
-                              priority: transfer == nil ? .automatic : .userInitiated)
+                .defaultFocus(focus, resumeFocusTarget,
+                              priority: resumeFocusTarget == nil ? .automatic : .userInitiated)
                 .task(id: transfer?.id) {
                     guard let transfer,
                           snapshot.items.contains(where: {
@@ -211,6 +216,7 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                     playbackQueue: nil
                 ),
                 api: api, focus: focus, menu: homeMenu,
+                headerReturnID: headerReturnID,
                 onReturnToList: { onReturnToList($0, nil) },
                 onReturnedVideo: onReturnedVideo,
                 onLeftEdge: onRevealMenu,
@@ -233,7 +239,7 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 onOpen: onOpenResume,
                 onNavigation: onNavigation
             )
-            .prefersDefaultFocus(transfer?.target == id, in: resumeScope)
+            .prefersDefaultFocus(resumeFocusTarget == id, in: resumeScope)
             .onAppear {
                 onResumeAppear(entry.index, snapshot.items)
                 if snapshot.canLoadMore &&
@@ -356,6 +362,8 @@ struct TVHomeSubscriptionsBaselineView: View {
     @Namespace private var homeFocusScope
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focusedRefresh: Bool
+    @State private var listHeaderFocus = TVListHeaderFocusMemory()
+    private var headerReturnCardID: String? { listHeaderFocus.target(in: visibleCardIDs) }
     @State private var recommendationsLoaded = false
     @State private var handledFocusRequest: Int?
     @State private var initialFocusPending = false
@@ -586,8 +594,8 @@ struct TVHomeSubscriptionsBaselineView: View {
             .focusScope(homeFocusScope)
             .defaultFocus(
                 $focusedVideo,
-                detailReturnCardID ?? railReturnCardID ?? firstCardID,
-                priority: (detailReturnCardID ?? railReturnCardID ?? firstCardID) != nil
+                headerReturnCardID ?? detailReturnCardID ?? railReturnCardID ?? firstCardID,
+                priority: (headerReturnCardID ?? detailReturnCardID ?? railReturnCardID ?? firstCardID) != nil
                     ? .userInitiated : .automatic
             )
             .task(id: focusTransfer?.id) {
@@ -604,6 +612,9 @@ struct TVHomeSubscriptionsBaselineView: View {
                     resetFocus(in: homeFocusScope)
                 }
             }
+            .rememberListHeaderFocus($listHeaderFocus,
+                context: api.metadataCacheScope + "|home", focusedID: focusedVideo,
+                headerFocused: focusedRefresh, visibleIDs: visibleCardIDs)
             // Shared by BOTH sources. No per-card dialog or toast state.
             .modifier(TVHomeMenuPresentation(model: homeMenu))
             .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
@@ -913,7 +924,8 @@ struct TVHomeSubscriptionsBaselineView: View {
                 if focusTransfer != nil { focusTransfer = nil }
                 if resume { resumeMetadata.noteNavigation() }
             },
-            transfer: focusTransfer
+            transfer: focusTransfer,
+            headerReturnID: listHeaderFocus.target(in: items.map { cardID($0, resume: resume) })
         )
         .equatable()
     }

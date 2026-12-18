@@ -182,9 +182,8 @@ final class TypeTypeTVUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.35)
         XCTAssertTrue(refresh.hasFocus, "No delayed correction after native navigation")
         XCUIRemote.shared.press(.down)
-        let shelf = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-baseline-recent-"))
-        XCTAssertTrue(waitForAnyFocus({ shelf.allElementsBoundByIndex }),
-                      "Down must enter the shelf without forcing the old column")
+        XCTAssertTrue(waitForFocus(app.buttons["home-baseline-recent-0"]),
+                      "Down must restore the exact original shelf item through native preference")
     }
 
     func testMarkResumeWatchedThenSelectSuccessorWithoutAnotherMove() throws {

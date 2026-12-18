@@ -1,5 +1,61 @@
 import SwiftUI
 
+/// Shared memory for a native header-to-list round trip. It never writes
+/// FocusState, intercepts a direction or schedules a delayed focus update.
+/// Only the preferred destination INSIDE a list changes while its header
+/// owns focus. List identity and current membership prevent stale targets.
+struct TVListHeaderFocusMemory: Equatable {
+    private var context: String?
+    private(set) var lastCardID: String?
+    private(set) var returnID: String?
+
+    mutating func update(context: String, focusedID: String?,
+                         headerFocused: Bool, visibleIDs: [String]) {
+        if self.context != context {
+            self.context = context
+            lastCardID = nil
+            returnID = nil
+        }
+        if let lastCardID, !visibleIDs.contains(lastCardID) {
+            self.lastCardID = nil
+        }
+        if let focusedID, visibleIDs.contains(focusedID) {
+            lastCardID = focusedID
+            returnID = nil
+        } else {
+            returnID = headerFocused ? lastCardID : nil
+        }
+    }
+
+    func target(in visibleIDs: [String]) -> String? {
+        guard let returnID, visibleIDs.contains(returnID) else { return nil }
+        return returnID
+    }
+}
+
+private struct TVListHeaderFocusInput: Equatable {
+    let context: String
+    let focusedID: String?
+    let headerFocused: Bool
+    let visibleIDs: [String]
+}
+
+extension View {
+    /// Observe the screen's real native focus bindings at their owner, not
+    /// inside an Equatable lazy grid that intentionally skips focus renders.
+    func rememberListHeaderFocus(_ memory: Binding<TVListHeaderFocusMemory>,
+                                 context: String, focusedID: String?,
+                                 headerFocused: Bool, visibleIDs: [String]) -> some View {
+        onChange(of: TVListHeaderFocusInput(context: context, focusedID: focusedID,
+            headerFocused: headerFocused, visibleIDs: visibleIDs), initial: true) { _, value in
+            var next = memory.wrappedValue
+            next.update(context: value.context, focusedID: value.focusedID,
+                        headerFocused: value.headerFocused, visibleIDs: value.visibleIDs)
+            if next != memory.wrappedValue { memory.wrappedValue = next }
+        }
+    }
+}
+
 /// A single immutable collection snapshot for all four-column video grids.
 /// Focus is intentionally NOT part of equality: one Siri Remote move must
 /// never rebuild every tile, its context menu or its thumbnail requests.
@@ -103,6 +159,7 @@ struct TVSharedVideoGrid: View, Equatable {
     let api: TypeTypeAPI
     let focus: FocusState<String?>.Binding
     let menu: TVHomeMenuCoordinator
+    var headerReturnID: String? = nil
     let onReturnToList: (String) -> Void
     var onReturnedVideo: ((VideoItem) -> Void)? = nil
     let onLeftEdge: (String) -> Void
@@ -111,7 +168,8 @@ struct TVSharedVideoGrid: View, Equatable {
     var onRemoveFromPlaylist: ((VideoItem) -> (() async throws -> Void)?)? = nil
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.snapshot == rhs.snapshot && lhs.menu === rhs.menu
+        lhs.snapshot == rhs.snapshot && lhs.menu === rhs.menu &&
+            lhs.headerReturnID == rhs.headerReturnID
     }
 
     var body: some View {
@@ -148,6 +206,8 @@ struct TVSharedVideoGrid: View, Equatable {
             }
         }
         .focusSection()
+        .defaultFocus(focus, headerReturnID,
+                      priority: headerReturnID == nil ? .automatic : .userInitiated)
     }
 }
 

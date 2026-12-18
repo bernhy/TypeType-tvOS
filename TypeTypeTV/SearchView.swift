@@ -47,6 +47,22 @@ struct SearchView: View {
     @FocusState private var focusedResultsRefresh: Bool
     @FocusState private var focusedRecent: String?
     @FocusState private var clearHistoryFocused: Bool
+    @FocusState private var searchSubmitFocused: Bool
+    @FocusState private var searchFilterFocused: String?
+    @FocusState private var suggestionFocused: Bool
+    @State private var listHeaderFocus = TVListHeaderFocusMemory()
+    private var channelResultIDs: [String] { channels.map { "channel-" + $0.url } }
+    private var playlistResultIDs: [String] { playlists.map { "playlist-" + $0.url } }
+    private var resultIDs: [String] {
+        visibleVideos.map(\.url) + channelResultIDs + playlistResultIDs
+    }
+    private var headerReturnVideoID: String? {
+        listHeaderFocus.target(in: visibleVideos.map(\.url))
+    }
+    private var headerControlsFocused: Bool {
+        searchFieldFocused || searchSubmitFocused || searchFilterFocused != nil ||
+            focusedResultsRefresh || clearHistoryFocused || focusedRecent != nil || suggestionFocused
+    }
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 30), count: 4)
     private var history: [TVSearchHistoryItem] {
@@ -54,7 +70,7 @@ struct SearchView: View {
     }
     private var visibleVideos: [VideoItem] { contentPreferences.displayed(videos) }
     private var preferredVideoID: String? {
-        guard let target = detailReturnVideoID ?? railReturnVideoID,
+        guard let target = headerReturnVideoID ?? detailReturnVideoID ?? railReturnVideoID,
               visibleVideos.contains(where: { $0.url == target }) else { return nil }
         return target
     }
@@ -109,6 +125,7 @@ struct SearchView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(TTTheme.accent)
+                        .focused($searchSubmitFocused)
                         .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || searching)
                     }
                     .focusSection()
@@ -127,7 +144,8 @@ struct SearchView: View {
                             capabilities: capabilities,
                             contentFilter: $contentFilter,
                             sortFilter: $sortFilter,
-                            selectedGroups: $groupSelections
+                            selectedGroups: $groupSelections,
+                            focus: $searchFilterFocused
                         )
                         .focusSection()
                     }
@@ -213,6 +231,7 @@ struct SearchView: View {
                                     )
                                 }
                                 .buttonStyle(.bordered)
+                                .focused($suggestionFocused)
                             } else if corrected {
                                 Text("search.corrected")
                                     .font(.callout).foregroundStyle(TTTheme.muted)
@@ -254,8 +273,9 @@ struct SearchView: View {
                                 }
                                 .focusSection()
                                 .defaultFocus(
-                                    $focusedNamedResult, preferredNamedResultID,
-                                    priority: preferredNamedResultID == nil
+                                    $focusedNamedResult,
+                                    listHeaderFocus.target(in: channelResultIDs) ?? preferredNamedResultID,
+                                    priority: (listHeaderFocus.target(in: channelResultIDs) ?? preferredNamedResultID) == nil
                                         ? .automatic : .userInitiated
                                 )
                             }
@@ -295,8 +315,9 @@ struct SearchView: View {
                                 }
                                 .focusSection()
                                 .defaultFocus(
-                                    $focusedNamedResult, preferredNamedResultID,
-                                    priority: preferredNamedResultID == nil
+                                    $focusedNamedResult,
+                                    listHeaderFocus.target(in: playlistResultIDs) ?? preferredNamedResultID,
+                                    priority: (listHeaderFocus.target(in: playlistResultIDs) ?? preferredNamedResultID) == nil
                                         ? .automatic : .userInitiated
                                 )
                             }
@@ -334,6 +355,7 @@ struct SearchView: View {
                                         isWatchLaterEntry: false, playbackQueue: nil
                                     ),
                                     api: api, focus: $focusedVideoURL, menu: videoMenu,
+                                    headerReturnID: headerReturnVideoID,
                                     onReturnToList: { id in
                                         detailReturnVideoID = id
                                         focusedVideoURL = id
@@ -392,6 +414,10 @@ struct SearchView: View {
                 $focusedVideoURL, preferredVideoID,
                 priority: preferredVideoID == nil ? .automatic : .userInitiated
             )
+            .rememberListHeaderFocus($listHeaderFocus,
+                context: api.metadataCacheScope + "|search|" + searchedTerm,
+                focusedID: focusedVideoURL ?? focusedNamedResult,
+                headerFocused: headerControlsFocused, visibleIDs: resultIDs)
             .onExitCommand {
                 if let target = TVVideoGridBackPolicy.firstTarget(
                     focused: focusedVideoURL, first: visibleVideos.first?.url

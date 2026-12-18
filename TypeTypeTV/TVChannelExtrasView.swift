@@ -15,6 +15,11 @@ struct TVChannelExtrasView: View {
     @FocusState private var focusedCard: String?
     @FocusState private var focusedEpisode: String?
     @FocusState private var focusedRefresh: Bool
+    @State private var listHeaderFocus = TVListHeaderFocusMemory()
+    private var playlistCardIDs: [String] { playlists.map(\.url) }
+    private var episodeCardIDs: [String] { visibleEpisodes.map(\.url) }
+    private var headerReturnEpisodeID: String? { listHeaderFocus.target(in: episodeCardIDs) }
+    private var headerReturnPlaylistID: String? { listHeaderFocus.target(in: playlistCardIDs) }
     @State private var detailReturnVideoID: String?
     @State private var mutationCursor = TVVideoMutationCursor()
     @StateObject private var videoMenu = TVHomeMenuCoordinator()
@@ -84,6 +89,8 @@ struct TVChannelExtrasView: View {
                         }
                     }
                     .focusSection()
+                    .defaultFocus($focusedCard, headerReturnPlaylistID,
+                        priority: headerReturnPlaylistID == nil ? .automatic : .userInitiated)
                 }
                 if !visibleEpisodes.isEmpty {
                     TVSharedVideoGrid(
@@ -98,6 +105,7 @@ struct TVChannelExtrasView: View {
                             isWatchLaterEntry: false, playbackQueue: nil
                         ),
                         api: api, focus: $focusedEpisode, menu: videoMenu,
+                        headerReturnID: headerReturnEpisodeID,
                         onReturnToList: { id in
                             detailReturnVideoID = id
                             focusedEpisode = id
@@ -124,9 +132,13 @@ struct TVChannelExtrasView: View {
         }
         .background(TTTheme.ink)
         .defaultFocus(
-            $focusedEpisode, detailReturnVideoID,
-            priority: detailReturnVideoID == nil ? .automatic : .userInitiated
+            $focusedEpisode, headerReturnEpisodeID ?? detailReturnVideoID,
+            priority: (headerReturnEpisodeID ?? detailReturnVideoID) == nil ? .automatic : .userInitiated
         )
+        .rememberListHeaderFocus($listHeaderFocus,
+            context: api.metadataCacheScope + "|channel-extra|" + channelURL + "|" + kind.rawValue,
+            focusedID: focusedEpisode ?? focusedCard, headerFocused: focusedBack || focusedRefresh,
+            visibleIDs: playlistCardIDs + episodeCardIDs)
         .modifier(TVHomeMenuPresentation(model: videoMenu))
         .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
         .onAppear { reconcileMutations(TVVideoMutationCenter.shared.events) }
