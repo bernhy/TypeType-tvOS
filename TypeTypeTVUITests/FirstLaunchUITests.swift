@@ -20,6 +20,16 @@ final class TypeTypeTVUITests: XCTestCase {
         return target.exists && target.hasFocus
     }
 
+    private func waitForAnyFocus(_ candidates: () -> [XCUIElement],
+                                 timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if candidates().contains(where: { $0.exists && $0.hasFocus }) { return true }
+            Thread.sleep(forTimeInterval: 0.15)
+        } while Date() < deadline
+        return candidates().contains(where: { $0.exists && $0.hasFocus })
+    }
+
     /// Poll a debug-only, noninteractive FocusState probe when UIKit Pickers
     /// or UIViewRepresentable wrappers do not expose .hasFocus to XCTest.
     private func waitForLabel(_ target: XCUIElement, expected: String,
@@ -173,7 +183,7 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(refresh.hasFocus, "No delayed correction after native navigation")
         XCUIRemote.shared.press(.down)
         let shelf = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-baseline-recent-"))
-        XCTAssertTrue(waitForFocus(shelf.matching(NSPredicate(format: "hasFocus == true")).firstMatch),
+        XCTAssertTrue(waitForAnyFocus({ shelf.allElementsBoundByIndex }),
                       "Down must enter the shelf without forcing the old column")
     }
 
@@ -845,8 +855,8 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForFocus(subscribe, timeout: 5),
                       "Up from Videos must reach the subscription button")
         XCUIRemote.shared.press(.down)
-        let nativeTab = app.buttons.matching(NSPredicate(format: "label IN %@ AND hasFocus == true", ["Videos", "Shorts"])).firstMatch
-        XCTAssertTrue(waitForFocus(nativeTab), "Down must reach the native tab row")
+        XCTAssertTrue(waitForAnyFocus({ [videosTab, shortsTab] }),
+                      "Down must reach the native tab row")
         if shortsTab.hasFocus { XCUIRemote.shared.press(.left) }
         XCTAssertTrue(waitForFocus(videosTab))
         XCUIRemote.shared.press(.right)

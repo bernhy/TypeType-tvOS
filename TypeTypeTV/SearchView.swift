@@ -145,11 +145,13 @@ struct SearchView: View {
                                     .disabled(clearingHistory || searching || savingHistoryCount > 0)
                                     .focused($clearHistoryFocused)
                                     .onMoveCommand { direction in
-                                        if direction == .down || direction == .left {
+                                        if direction == .left {
                                             focusedRecent = history.first?.term
                                         }
                                     }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .focusSection()
                             ScrollView(.horizontal) {
                                 LazyHStack(spacing: 20) {
                                     ForEach(history) { entry in
@@ -162,11 +164,6 @@ struct SearchView: View {
                                         }
                                         .buttonStyle(.bordered)
                                         .focused($focusedRecent, equals: entry.term)
-                                        .onMoveCommand { direction in
-                                            if direction == .up {
-                                                clearHistoryFocused = true
-                                            }
-                                        }
                                     }
                                 }
                                 .padding(.vertical, 12)
