@@ -31,6 +31,8 @@ final class TopShelfProvider: TVTopShelfContentProvider {
             poster.setImageURL(url, for: .screenScale2x)
             poster.displayAction = TVTopShelfSnapshotStore.actionURL(for: saved.key)
                 .map { TVTopShelfAction(url: $0) }
+            poster.playAction = TVTopShelfSnapshotStore.actionURL(for: saved.key, play: true)
+                .map { TVTopShelfAction(url: $0) }
             // Sectioned content is one horizontal row across collections.
             // A single video per collection lets the label above the row
             // follow the focused video's channel without conflating it

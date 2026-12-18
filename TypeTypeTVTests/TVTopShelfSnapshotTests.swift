@@ -59,6 +59,19 @@ final class TVTopShelfSnapshotTests: XCTestCase {
         ))
     }
 
+    func testPlayActionUsesSameValidatedOpaqueSnapshotKey() throws {
+        let video = entry("abc123def45")
+        let snapshot = TVTopShelfSnapshotStore.make(
+            origin: "https://example.invalid", scopeFingerprint: "account", items: [video]
+        )
+        let action = try XCTUnwrap(TVTopShelfSnapshotStore.actionURL(for: video.key, play: true))
+        XCTAssertEqual(action.host, "play")
+        XCTAssertEqual(TVTopShelfSnapshotStore.item(for: action, in: snapshot,
+            origin: snapshot.origin, scopeFingerprint: "account"), video)
+        XCTAssertNil(TVTopShelfSnapshotStore.item(for: action, in: snapshot,
+            origin: snapshot.origin, scopeFingerprint: "another-account"))
+    }
+
     func testProgressIsClampedAndNoCredentialsStoredInSnapshot() throws {
         let video = entry("abc123def45", positionMs: 150_000)
         XCTAssertEqual(video.playbackFraction, 0.5, accuracy: 0.001)

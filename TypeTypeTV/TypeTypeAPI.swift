@@ -168,6 +168,7 @@ struct StreamInfo: Decodable {
     let uploadDate: String?
     var duration: Int? = nil
     var isShortFormContent: Bool? = nil
+    var subtitles: [SabrBootstrap.Subtitle]? = nil
 }
 
 enum TypeTypeError: LocalizedError {

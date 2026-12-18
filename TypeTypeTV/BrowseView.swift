@@ -290,7 +290,17 @@ struct BrowseView: View {
                     #endif
                     return
                 }
-                topShelfSelection = item
+                if url.host == "play" {
+                    guard !playbackVisibility.isVisible,
+                          playlistPopup.request == nil,
+                          directPlaybackSelection == nil else { return }
+                    directPlaybackSelection = TVDirectPlaybackRequest(
+                        video: topShelfVideo(item), playbackQueue: nil,
+                        onReturnedVideo: nil
+                    )
+                } else {
+                    topShelfSelection = item
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: .typeTypeSessionRevoked)) { notice in
                 guard notice.object as? URL == api.origin, !recoveringSession,
@@ -333,15 +343,19 @@ struct BrowseView: View {
         }
     }
 
-    private func varVideoDetail(api: TypeTypeAPI,
-                                item: TVTopShelfSnapshotStore.Item) -> some View {
+    private func topShelfVideo(_ item: TVTopShelfSnapshotStore.Item) -> VideoItem {
         var video = VideoItem(
             id: item.videoID, title: item.title, url: item.videoURL,
             thumbnailUrl: item.thumbnailURL, uploaderName: item.channelName,
             duration: item.duration, isLive: false
         )
         video.watchPositionMs = item.positionMs
-        return VideoDetailView(api: api, video: video)
+        return video
+    }
+
+    private func varVideoDetail(api: TypeTypeAPI,
+                                item: TVTopShelfSnapshotStore.Item) -> some View {
+        VideoDetailView(api: api, video: topShelfVideo(item))
     }
 
     private var sidebar: some View {

@@ -97,11 +97,11 @@ enum TVTopShelfSnapshotStore {
                  items: Array(items.prefix(maximumItems)))
     }
 
-    static func actionURL(for key: String) -> URL? {
+    static func actionURL(for key: String, play: Bool = false) -> URL? {
         guard key.count == 64, key.allSatisfy({ $0.isHexDigit }) else { return nil }
         var parts = URLComponents()
         parts.scheme = scheme
-        parts.host = "resume"
+        parts.host = play ? "play" : "resume"
         parts.queryItems = [URLQueryItem(name: "key", value: key)]
         return parts.url
     }
@@ -111,7 +111,7 @@ enum TVTopShelfSnapshotStore {
         guard snapshot.origin == origin,
               snapshot.scopeFingerprint == scopeFingerprint,
               let url = URLComponents(url: action, resolvingAgainstBaseURL: false),
-              url.scheme == scheme, url.host == "resume",
+              url.scheme == scheme, (url.host == "resume" || url.host == "play"),
               url.user == nil, url.password == nil, url.port == nil,
               url.fragment == nil, url.path.isEmpty,
               let query = url.queryItems, query.count == 1,
