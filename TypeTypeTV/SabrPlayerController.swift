@@ -1043,7 +1043,9 @@ final class SabrPlayerController: ObservableObject {
                      initialBootstrap: SabrBootstrap? = nil) async {
         guard playbackEpoch == epoch, !Task.isCancelled else { return }
         let live = TVLiveStreamDisplayPolicy.isOngoing(video)
-        let service = reusing?.service ?? SabrService(api: api, live: live)
+        let service = reusing?.service ?? SabrService(
+            api: currentAPI ?? api, live: live, bindAccount: true
+        )
         playbackService = service
         // Retain ownership while the bootstrap resolves; stop() must still
         // be able to release the reused session if the user leaves meanwhile.
@@ -1734,7 +1736,7 @@ final class SabrPlayerController: ObservableObject {
         let gen = reply.generation
         let initializations = try await service.initializationData(
             audioURL: audio.initUrl, videoURL: video.initUrl,
-            sessionId: sid, selection: selection, generation: gen
+            sessionId: sid, selection: selection, generation: gen, cache: cache
         )
         guard let audioInit = initializations.audio,
               let videoInit = initializations.video else {
@@ -2278,9 +2280,8 @@ final class SabrPlayerController: ObservableObject {
         }
     }
 
-    /// Uses the *actual playback clock* for the server's position updates.
-    /// The bufferedRanges fields, rather than a fake forward seek, tell the
-    /// server which completed audio/video intervals are already stored.
+    /// Discover Go windows in contiguous metadata order. The actual
+    /// playback clock governs the independent local disk lookahead.
     private func downloadWindows(service: SabrService, videoId: String,
                                  sessionId: String, generation: Int64,
                                  choice: SabrSelection,
@@ -2296,6 +2297,8 @@ final class SabrPlayerController: ObservableObject {
         var stalled = 0
         var lastAudioSequence: Int?
         var lastVideoSequence: Int?
+        var preparedAudioInit: String?
+        var preparedVideoInit: String?
         var lastHealthCheck = Date.distantPast
         var consecutiveHealthFailures = 0
         let target = SabrLookaheadPolicy.targetMilliseconds(
@@ -2450,6 +2453,19 @@ final class SabrPlayerController: ObservableObject {
             if first {
                 try await mailbox.offer(requested)
                 first = false
+            }
+            // A disk-backed window must also have its initialization data
+            // locally available before publishing later completed prefixes.
+            // On the first window the decoder can share these in-flight GETs.
+            if preparedAudioInit != audio.initUrl || preparedVideoInit != video.initUrl {
+                _ = try await service.initializationData(
+                    audioURL: preparedAudioInit != audio.initUrl ? audio.initUrl : nil,
+                    videoURL: preparedVideoInit != video.initUrl ? video.initUrl : nil,
+                    sessionId: sessionId, selection: choice, generation: generation,
+                    cache: cache
+                )
+                preparedAudioInit = audio.initUrl
+                preparedVideoInit = video.initUrl
             }
             let refs = audio.segments.map {
                 SabrMediaReference(url: $0.url, itag: choice.audio.itag,
@@ -2719,7 +2735,7 @@ final class SabrPlayerController: ObservableObject {
                     audioURL: audioInitLocation != audio.initUrl ? audio.initUrl : nil,
                     videoURL: videoInitLocation != video.initUrl ? video.initUrl : nil,
                     sessionId: responseSession, selection: choice,
-                    generation: responseGeneration
+                    generation: responseGeneration, cache: cache
                 )
                 try Task.checkCancellation()
                 if let data = initializations.audio {

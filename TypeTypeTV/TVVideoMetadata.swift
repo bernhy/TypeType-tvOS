@@ -128,18 +128,24 @@ actor TVStreamMetadataCache {
     }
 
     func details(for video: VideoItem, api: TypeTypeAPI) async -> StreamInfo? {
-        let key = api.metadataCacheScope + "|" + video.url
+        let scoped = api.boundToCurrentAccount()
+        guard scoped.isCurrentAccount else { return nil }
+        let key = scoped.metadataCacheScope + "|" + video.url
         if let value = completed[key] { return value }
         if let until = failedUntil[key] {
             if until > Date() { return nil }
             // Expired negative-cache entries should not accumulate forever.
             failedUntil[key] = nil
         }
-        if let task = pending[key] { return await task.value }
-        let task = Task<StreamInfo?, Never> { await fetch(video: video, api: api) }
+        if let task = pending[key] {
+            let value = await task.value
+            return scoped.isCurrentAccount && !Task.isCancelled ? value : nil
+        }
+        let task = Task<StreamInfo?, Never> { await fetch(video: video, api: scoped) }
         pending[key] = task
         let result = await task.value
         pending[key] = nil
+        guard scoped.isCurrentAccount else { return nil }
         if let result {
             if completed.count >= 128, let first = completed.keys.first {
                 completed.removeValue(forKey: first)
@@ -159,13 +165,13 @@ actor TVStreamMetadataCache {
             }
             failedUntil[key] = now.addingTimeInterval(120)
         }
-        return result
+        return Task.isCancelled ? nil : result
     }
 
     private func fetch(video: VideoItem, api: TypeTypeAPI) async -> StreamInfo? {
         await acquire()
         defer { release() }
-        guard !Task.isCancelled else { return nil }
+        guard !Task.isCancelled, api.isCurrentAccount else { return nil }
         return try? await api.stream(for: video)
     }
 

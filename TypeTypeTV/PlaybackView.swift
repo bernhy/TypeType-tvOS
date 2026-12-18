@@ -59,7 +59,7 @@ struct PlaybackView: View {
         if VideoAddress.youtubeID(video.url) != nil,
            TVLiveStreamDisplayPolicy.isLiveHLSCandidateForExperiment(video) {
             do {
-                let bootstrap = try await SabrService(api: api, live: true).bootstrap(videoURL: video.url)
+                let bootstrap = try await SabrService(api: api, live: true, bindAccount: true).bootstrap(videoURL: video.url)
                 try Task.checkCancellation()
                 let maximum = UserDefaults.standard.integer(forKey: "typetype.maxHeight")
                 let software = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")

@@ -307,6 +307,10 @@ struct TypeTypeAPI {
         return current
     }
 
+    /// Used by account-bound media transport without exposing credentials
+    /// in logs, cache filenames, or UI state.
+    var authorizationToken: String? { accountToken }
+
     var isCurrentAccount: Bool {
         guard let binding = accountBinding else { return true }
         if binding.isEmpty { return rawAccountToken?.isEmpty != false }

@@ -178,11 +178,13 @@ actor SabrFragmentCache {
             used = max(0, used - entry.count)
         }
         if let task = pending[key] { return try await task.value }
-        let task = Task { try await load() }
-        pending[key] = task
-        do {
-            let value = try await task.value
-            pending[key] = nil
+        // The shared task owns BOTH the download and its disk commit.
+        // Every waiter observes the completed entry before recording media
+        // coverage; no waiter can return the bytes ahead of the disk write.
+        let task = Task<Data, Error> {
+            defer { pending[key] = nil }
+            let value = try await load()
+            try Task.checkCancellation()
             guard !invalidated else { throw CancellationError() }
             if value.count > 0 && value.count <= capacityBytes && entries[key] == nil {
                 evictUntilAvailable(value.count)
@@ -201,10 +203,9 @@ actor SabrFragmentCache {
                 }
             }
             return value
-        } catch {
-            pending[key] = nil
-            throw error
         }
+        pending[key] = task
+        return try await task.value
     }
 
     /// A structurally malformed fragment must not be served again from the

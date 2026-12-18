@@ -491,15 +491,20 @@ final class SabrService: @unchecked Sendable {
     private let base: URL
     private let session: URLSession
     private let live: Bool
+    private let boundAccount: TypeTypeAPI?
     private let transportRetry: SabrEarlyTransportRetryPolicy
     private let json = JSONDecoder()
     private let encoder = JSONEncoder()
 
     init(api: TypeTypeAPI, session injectedSession: URLSession? = nil,
          transportRetry: SabrEarlyTransportRetryPolicy = SabrEarlyTransportRetryPolicy(),
-         live: Bool = false) {
+         live: Bool = false, bindAccount: Bool = false) {
         self.transportRetry = transportRetry
         self.live = live
+        // Login/setup services remain unbound. An established playback
+        // account may renew its token but must never adopt another profile.
+        boundAccount = bindAccount && api.authorizationToken != nil
+            ? api.boundToCurrentAccount() : nil
         origin = api.origin
         base = api.origin.appendingPathComponent("api", isDirectory: true)
         session = injectedSession ?? TVNetwork.session(for: origin)
@@ -679,26 +684,38 @@ final class SabrService: @unchecked Sendable {
     /// already has that track's initialization.
     func initializationData(audioURL: String?, videoURL: String?,
                             sessionId: String, selection: SabrSelection,
-                            generation: Int64) async throws -> (audio: Data?, video: Data?) {
+                            generation: Int64, cache: SabrFragmentCache? = nil)
+        async throws -> (audio: Data?, video: Data?) {
         async let audio = optionalInitialization(
             audioURL, sessionId: sessionId, itag: selection.audio.itag,
-            generation: generation
+            generation: generation, cache: cache
         )
         async let video = optionalInitialization(
             videoURL, sessionId: sessionId, itag: selection.video.itag,
-            generation: generation
+            generation: generation, cache: cache
         )
         return try await (audio, video)
     }
 
     private func optionalInitialization(_ reference: String?, sessionId: String,
-                                        itag: Int, generation: Int64) async throws -> Data? {
+                                        itag: Int, generation: Int64,
+                                        cache: SabrFragmentCache?) async throws -> Data? {
         guard let reference else { return nil }
-        return try await fragmentData(reference, sessionId: sessionId,
-                                      itag: itag, generation: generation)
+        // Validate provenance even on a disk hit.
+        let address = try validatedMediaAddress(reference, sessionId: sessionId,
+                                                itag: itag, generation: generation)
+        if let cache {
+            return try await cache.data(for: reference) {
+                try await self.read(address, method: "GET", body: nil,
+                                    allowedStatuses: [200], pathForError: "segment").data
+            }
+        }
+        return try await read(address, method: "GET", body: nil,
+                              allowedStatuses: [200], pathForError: "segment").data
     }
 
-    func fragmentData(_ reference: String, sessionId: String, itag: Int, generation: Int64) async throws -> Data {
+    private func validatedMediaAddress(_ reference: String, sessionId: String,
+                                       itag: Int, generation: Int64) throws -> URL {
         guard let address = URL(string: reference, relativeTo: base)?.absoluteURL,
               address.scheme == origin.scheme, address.host == origin.host, address.port == origin.port,
               address.path.hasPrefix(
@@ -708,6 +725,12 @@ final class SabrService: @unchecked Sendable {
               URLComponents(url: address, resolvingAgainstBaseURL: false)?
                 .queryItems?.first(where: { $0.name == "generation" })?.value == String(generation)
         else { throw SabrFailure.invalidResponse("media URL is outside TypeType session") }
+        return address
+    }
+
+    func fragmentData(_ reference: String, sessionId: String, itag: Int, generation: Int64) async throws -> Data {
+        let address = try validatedMediaAddress(reference, sessionId: sessionId,
+                                                itag: itag, generation: generation)
         return try await read(address, method: "GET", body: nil,
                               allowedStatuses: [200], pathForError: "segment").data
     }
@@ -733,7 +756,12 @@ final class SabrService: @unchecked Sendable {
         }
         req.setValue(pathForError == "segment" ? "*/*" : "application/json", forHTTPHeaderField: "Accept")
         req.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
-        if let token = TypeTypeCredentials.shared.token(for: origin) {
+        if let boundAccount {
+            guard let token = boundAccount.authorizationToken, boundAccount.isCurrentAccount else {
+                throw CancellationError()
+            }
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else if let token = TypeTypeCredentials.shared.token(for: origin) {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         // TypeType's segment endpoint uses HTTP 202 for a valid but not-yet
@@ -760,6 +788,7 @@ final class SabrService: @unchecked Sendable {
         var didRefreshAuth = false
         while true {
             try Task.checkCancellation()
+            guard boundAccount?.isCurrentAccount != false else { throw CancellationError() }
             let result: (Data, URLResponse)
             do {
                 result = try await session.data(for: req)
@@ -783,6 +812,7 @@ final class SabrService: @unchecked Sendable {
                 }
                 throw error
             }
+            guard boundAccount?.isCurrentAccount != false else { throw CancellationError() }
             let (data, response) = result
             guard let http = response as? HTTPURLResponse else {
                 throw SabrFailure.invalidResponse("HTTP response")

@@ -157,6 +157,84 @@ final class SabrTransportTests: XCTestCase {
         XCTAssertEqual(lock.withLock { paths.last }, "/api/sabr/playback/fresh/137/init")
     }
 
+    func testInitializationResourcesRemainAvailableWithoutNetwork() async throws {
+        let lock = NSLock()
+        var calls = 0
+        MockSabrProtocol.use { request in
+            lock.withLock { calls += 1 }
+            return (200, Data([1, 2, 3]))
+        }
+        let service = try fixtureService()
+        let cache = SabrFragmentCache(maxMiB: 64)
+        let audioURL = "sabr/playback/fresh/140/init?generation=8"
+        let videoURL = "sabr/playback/fresh/137/init?generation=8"
+        let initial = try await service.initializationData(
+            audioURL: audioURL, videoURL: videoURL, sessionId: "fresh",
+            selection: fixtureSelection(), generation: 8, cache: cache
+        )
+        XCTAssertEqual(lock.withLock { calls }, 2)
+        MockSabrProtocol.use { _ in
+            lock.withLock { calls += 1 }
+            return (503, Data())
+        }
+        let offline = try await service.initializationData(
+            audioURL: audioURL, videoURL: videoURL, sessionId: "fresh",
+            selection: fixtureSelection(), generation: 8, cache: cache
+        )
+        XCTAssertEqual(initial.audio, offline.audio)
+        XCTAssertEqual(initial.video, offline.video)
+        XCTAssertEqual(lock.withLock { calls }, 2)
+        do {
+            _ = try await service.initializationData(
+                audioURL: audioURL, videoURL: nil, sessionId: "wrong",
+                selection: fixtureSelection(), generation: 8, cache: cache
+            )
+            XCTFail("Cache hits must still validate session provenance")
+        } catch SabrFailure.invalidResponse {}
+        await cache.clear()
+    }
+
+    func testConcurrentCacheWaitersObserveCommittedBytes() async throws {
+        let cache = SabrFragmentCache(maxMiB: 64)
+        let payload = Data(repeating: 0xAB, count: 32_768)
+        let lock = NSLock()
+        var loads = 0
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<12 {
+                group.addTask {
+                    let bytes = try await cache.data(for: "shared") {
+                        lock.withLock { loads += 1 }
+                        try await Task.sleep(nanoseconds: 20_000_000)
+                        return payload
+                    }
+                    XCTAssertEqual(bytes, payload)
+                    let count = await cache.itemCount
+                    XCTAssertEqual(count, 1, "The shared task must commit before any waiter returns")
+                }
+            }
+            try await group.waitForAll()
+        }
+        XCTAssertEqual(lock.withLock { loads }, 1)
+        await cache.clear()
+    }
+
+    func testBoundSabrTransportUsesInjectedAccountToken() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockSabrProtocol.self]
+        let api = try TypeTypeAPI(address: "https://mock.local", token: "fixture-account")
+        let service = SabrService(api: api, session: URLSession(configuration: configuration),
+                                  bindAccount: true)
+        MockSabrProtocol.use { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-account")
+            return (200, Data([1, 2]))
+        }
+        let bytes = try await service.fragmentData(
+            "sabr/playback/fresh/140/init?generation=8", sessionId: "fresh",
+            itag: 140, generation: 8
+        )
+        XCTAssertEqual(bytes, Data([1, 2]))
+    }
+
     func testHealthProbeRequiresRealServerJSONAndDetectsOutage() async throws {
         MockSabrProtocol.use { request in
             XCTAssertEqual(request.url?.path, "/api/health")
