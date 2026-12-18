@@ -803,14 +803,15 @@ struct TVHomeSubscriptionsBaselineView: View {
         pendingResumeFocus = nil
         detailReturnCardID = target
         railReturnCardID = target
-        if let target, target == route.focusID {
-            // The very same button is still registered in the native tree.
+        if let target, target == route.focusID,
+           resumeIdentities.id(for: route.video.url) != route.focusID {
+            // Only a replaced video uses the stable-button handover.
             // Do not reset focus or schedule a competing directional update.
             focusTransfer = nil
             NSLog("TypeType HOME FOCUS detail return preserved native button")
         } else {
-            // No surviving resume neighbor (e.g. the last video): choose
-            // the normal fallback using the existing explicit focus path.
+            // Ordinary detail returns and an empty shelf retain their
+            // existing explicit focus path.
             requestHomeFocus(target)
         }
     }

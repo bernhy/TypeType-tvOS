@@ -218,7 +218,7 @@ struct SabrPlayerView: View {
                     .frame(maxWidth: 1300)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
                            alignment: .bottom)
-                    .padding(.bottom, controlsVisible ? 150 : 16)
+                    .padding(.bottom, controlsVisible ? (playlist == nil ? 150 : 195) : 16)
             }
         }
         .allowsHitTesting(false)
@@ -346,7 +346,7 @@ struct SabrPlayerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.7), lineWidth: 2))
                 .shadow(radius: 8)
-                .offset(x: x, y: -previewHeight - 62)
+                .offset(x: x, y: -previewHeight - (playlist == nil ? 62 : 105))
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }

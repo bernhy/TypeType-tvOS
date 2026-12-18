@@ -30,6 +30,8 @@ struct SabrPlayerOptions: View {
                 HStack(spacing: 14) {
                     Text(playlist.progressLabel)
                         .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Spacer(minLength: 0)
                     if let previous = playlist.onPrevious {
                         Button(action: previous) {
