@@ -558,10 +558,12 @@ struct VideoDetailView: View {
 
     @MainActor
     private func returnToList() {
-        dismiss()
+        // Publish the original tile's return preference before navigation
+        // pops, while the native focus engine is still on this detail page.
         // Visiting details without playback must not reorder history.
         if playbackOpened { onReturnedVideo?(detailedVideo) }
         onReturnToList?()
+        dismiss()
     }
 
     @MainActor

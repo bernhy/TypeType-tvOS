@@ -196,6 +196,13 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
             )
             .prefersDefaultFocus(transfer?.target == id, in: resumeScope)
             .onAppear {
+                // A lazy target may mount after the reader's scroll request.
+                // Its own appearance is the native lifecycle signal that
+                // the requested focus destination now actually exists.
+                if transfer?.target == id {
+                    resetFocus(in: resumeScope)
+                    focus.wrappedValue = id
+                }
                 onResumeAppear(entry.index, snapshot.items)
                 if snapshot.canLoadMore &&
                     entry.index >= snapshot.items.count - 2 {
@@ -427,6 +434,7 @@ struct TVHomeSubscriptionsBaselineView: View {
                             .disabled(loading || loadingMore || loadingRecent ||
                                       historyLoadingMore)
                             .focused($focusedRefresh)
+                            .accessibilityIdentifier("home-refresh")
                             .onMoveCommand { direction in
                                 guard direction == .down else { return }
                                 let target = headerReturnCardID.flatMap {
@@ -656,6 +664,12 @@ struct TVHomeSubscriptionsBaselineView: View {
                 // Detail pop owns its own original source/order. Do not let
                 // an offscreen progress mutation steal focus from the detail.
                 guard resumeDetailID == nil else { return }
+                if let transfer = focusTransfer, ids.contains(transfer.target),
+                   pendingResumeFocus == nil {
+                    // A detail callback has already selected the precise
+                    // successor. Do not recalculate with a stale menu ID.
+                    return
+                }
                 if pendingResumeFocus != nil {
                     restorePendingResumeFocus()
                 } else if initialFocusPending {
@@ -675,6 +689,13 @@ struct TVHomeSubscriptionsBaselineView: View {
                         requestHomeFocus(firstCardID)
                     }
                 }
+            }
+            .onChange(of: focusedVideo) { _, current in
+                guard let transfer = focusTransfer else { return }
+                let targetIndex = visibleCardIDs.firstIndex(of: transfer.target) ?? -1
+                let actualIndex = current.flatMap { visibleCardIDs.firstIndex(of: $0) } ?? -1
+                NSLog("TypeType HOME FOCUS transfer target=%d actual=%d matched=%d",
+                      targetIndex, actualIndex, current == transfer.target ? 1 : 0)
             }
             .onChange(of: loading) { _, _ in claimInitialFocus() }
             .onChange(of: loadingRecent) { _, _ in claimInitialFocus() }
@@ -871,7 +892,7 @@ struct TVHomeSubscriptionsBaselineView: View {
         resumeOrderBeforeRemoval = previous
         let remaining = visibleRecent.map { cardID($0, resume: true) }
         let target = TVHomeReturnFocusPolicy.afterRemoving(id,
-            previous: previous, remaining: remaining) ?? firstCardID
+            previous: previous, remaining: remaining) ?? remaining.first ?? firstCardID
         // Native default focus must already point at the replacement when
         // the alert or pushed detail releases the focus engine.
         detailReturnCardID = target
@@ -885,7 +906,11 @@ struct TVHomeSubscriptionsBaselineView: View {
         let target = remaining.contains(id) ? id :
             TVHomeReturnFocusPolicy.afterRemoving(id, previous: resumeOrderBeforeRemoval,
                                                   remaining: remaining)
-            ?? firstCardID
+            ?? remaining.first ?? firstCardID
+        NSLog("TypeType HOME FOCUS removal oldIndex=%d targetIndex=%d remaining=%d",
+              resumeOrderBeforeRemoval.firstIndex(of: id) ?? -1,
+              target.flatMap { remaining.firstIndex(of: $0) } ?? -1,
+              remaining.count)
         pendingResumeFocus = nil
         requestHomeFocus(target)
     }

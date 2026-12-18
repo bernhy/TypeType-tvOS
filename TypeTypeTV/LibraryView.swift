@@ -118,6 +118,7 @@ struct LibraryView: View {
                         .buttonStyle(.bordered)
                         .disabled(loading)
                         .focused($focusedRefresh)
+                        .accessibilityIdentifier("library-refresh")
                         .onMoveCommand { direction in
                             if direction == .left { focusedDestination = selected }
                             else if direction == .down { focusFirstContent() }

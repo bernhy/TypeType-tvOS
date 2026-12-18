@@ -156,6 +156,24 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForFocus(app.buttons["home-baseline-recent-3"]))
     }
 
+    func testResumeShelfRefreshReturnsToOriginatingTile() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "home", "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        XCTAssertTrue(waitForFocus(app.buttons["home-baseline-video-0"], timeout: 10))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(app.buttons["home-baseline-recent-0"]))
+        XCUIRemote.shared.press(.right)
+        let second = app.buttons["home-baseline-recent-1"]
+        XCTAssertTrue(waitForFocus(second))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(app.buttons["home-refresh"]))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(second), "Refresh Down must restore the exact shelf tile")
+    }
+
     func testBackFromDistantResumeVideoRestoresHorizontalShelfPosition() throws {
         let app = XCUIApplication()
         app.launchArguments = [
@@ -800,15 +818,19 @@ final class TypeTypeTVUITests: XCTestCase {
         let subscribe = app.buttons["channel-subscription-toggle"]
         let videosTab = app.buttons["Videos"]
         let shortsTab = app.buttons["Shorts"]
-        let actions = app.buttons["channel-action-playlists"]
+        let refresh = app.buttons["channel-refresh"]
         XCTAssertTrue(waitForFocus(channel, timeout: 20))
         XCTAssertTrue(subscribe.waitForExistence(timeout: 12))
         XCUIRemote.shared.press(.right)
         let firstVideo = app.buttons["subscription-video-0"]
         XCTAssertTrue(waitForFocus(firstVideo, timeout: 10))
         XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(actions, timeout: 5),
-                      "Up from thumbnails must reach the channel action row")
+        XCTAssertTrue(waitForFocus(refresh, timeout: 5),
+                      "Up from thumbnails must reach channel refresh")
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(firstVideo), "Down must restore the originating tile")
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(refresh))
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(waitForFocus(videosTab, timeout: 5),
                       "Up from actions must reach the Videos/Shorts tabs")
@@ -1508,11 +1530,12 @@ final class TypeTypeTVUITests: XCTestCase {
             .matching(identifier: "subscriptions-feed-order").firstMatch.exists)
         XCTAssertTrue(app.descendants(matching: .any)
             .matching(identifier: "subscriptions-feed-date").firstMatch.exists)
-        XCTAssertTrue(app.buttons["subscriptions-feed-refresh"].exists)
+        let refresh = app.buttons["subscriptions-feed-refresh"]
+        XCTAssertTrue(refresh.exists)
 
         XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(watched),
-                      "Up from the first video should enter the native filter row")
+        XCTAssertTrue(waitForFocus(refresh),
+                      "Up from the first video should reach refresh consistently")
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForFocus(first),
                       "Down must return to the same grid tile without a timer")
