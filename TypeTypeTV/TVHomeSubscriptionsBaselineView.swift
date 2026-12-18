@@ -779,17 +779,19 @@ struct TVHomeSubscriptionsBaselineView: View {
             try Task.checkCancellation()
             videos = page.items
             nextCursor = TVHomePagingPolicy.nextCursor(page)
-            let enriched = await api.withProgress(page.items)
-            guard !Task.isCancelled else { return }
-            videos = enriched
-            // A feed can finish after history: enrich only on completed loads.
+            // Publication/view fields already arrived in the feed. Reuse
+            // them before progress/batch, so matching history cards can
+            // discard queued stream metadata lookups as early as possible.
             let updated = TVVideoMetadata.reusingRecommendationMetadata(
-                recentVideos, from: enriched
+                recentVideos, from: page.items
             )
             if updated != recentVideos {
                 recentVideos = updated
                 resumeMetadata.reconcile(with: updated)
             }
+            let enriched = await api.withProgress(page.items)
+            guard !Task.isCancelled else { return }
+            videos = enriched
         } catch is CancellationError {
             return
         } catch {

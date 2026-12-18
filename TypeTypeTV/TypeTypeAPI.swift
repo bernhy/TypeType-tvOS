@@ -943,6 +943,15 @@ struct TypeTypeAPI {
         }
     }
 
+    /// A badge/menu snapshot needs only exact stored URLs, not a fully
+    /// decoded VideoItem for every saved video. Keep the same list endpoint
+    /// and one request per account; optional metadata cannot break membership.
+    func watchLaterMembershipURLs(timeout: TimeInterval? = nil) async throws -> [String] {
+        struct Row: Decodable { let url: String }
+        let rows: [Row] = try await get("watch-later", timeout: timeout)
+        return rows.map(\.url)
+    }
+
     /// Mutate the same server-side library as the Android TV app. No
     /// tvOS-local shadow favorites and no optimistic write without rollback.
     /// Favorites and Watch Later are keyed by exact URL on TypeType.

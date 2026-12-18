@@ -23,7 +23,9 @@ final class TVWatchLaterMembership: ObservableObject {
     private var scope = ""
     @Published private(set) var loaded = false
     private var fetch: Task<Void, Never>?
-    private var lastFailure: Date?
+    // A failed request must update the menu even when URLs/loaded did not change.
+    @Published private var lastFailure: Date?
+    private var generation = 0
     // The initial GET may still be in flight when an action saves/removes a
     // video. Never let that older snapshot overwrite a successful mutation.
     private var pendingMutations: [String: (url: String, present: Bool)] = [:]
@@ -41,7 +43,9 @@ final class TVWatchLaterMembership: ObservableObject {
     }
 
     func menuStatus(for videoURL: String, api: TypeTypeAPI) -> TVWatchLaterMenuStatus {
-        guard scopeKey(for: api) == scope else { return .loading }
+        // No request for this scope can resolve the status; allow a retry
+        // rather than displaying a permanent loading placeholder after login.
+        guard scopeKey(for: api) == scope else { return .failed }
         if let pending = pendingMutations.values.first(where: {
             TVVideoIdentity.equivalent($0.url, videoURL)
         }) {
@@ -59,6 +63,7 @@ final class TVWatchLaterMembership: ObservableObject {
     func ensureLoaded(api: TypeTypeAPI) async {
         let key = scopeKey(for: api)
         if key != scope {
+            generation &+= 1
             fetch?.cancel()
             fetch = nil
             scope = key
@@ -74,11 +79,20 @@ final class TVWatchLaterMembership: ObservableObject {
             await fetch.value
             return
         }
+        if lastFailure != nil { lastFailure = nil }
+        let expected = generation
         let task = Task { @MainActor in
             do {
-                let rows = try await api.library(.watchLater)
-                guard !Task.isCancelled, key == scope else { return }
-                var snapshot = Set(rows.map(\.url))
+                // The Go server reads membership from its database. Use a
+                // shorter request timeout for this optional startup snapshot,
+                // without changing library browsing or playback timeouts.
+                let rows = try await api.watchLaterMembershipURLs(timeout: 12)
+                guard !Task.isCancelled, key == scope, generation == expected else { return }
+                guard key == scopeKey(for: api) else {
+                    lastFailure = Date()
+                    return
+                }
+                var snapshot = Set(rows)
                 for mutation in pendingMutations.values {
                     snapshot = Set(snapshot.filter {
                         !TVVideoIdentity.equivalent($0, mutation.url)
@@ -92,12 +106,14 @@ final class TVWatchLaterMembership: ObservableObject {
                 lastFailure = nil
                 pendingMutations.removeAll()
             } catch {
-                if key == scope { lastFailure = Date() }
+                if !Task.isCancelled, key == scope, generation == expected {
+                    lastFailure = Date()
+                }
             }
         }
         fetch = task
         await task.value
-        if key == scope {
+        if key == scope, generation == expected {
             fetch = nil
             if loaded { pendingMutations.removeAll() }
         }
@@ -118,6 +134,7 @@ final class TVWatchLaterMembership: ObservableObject {
     }
 
     func invalidate() {
+        generation &+= 1
         TVVideoCardStatusCenter.changedAll(scope: scope)
         fetch?.cancel()
         fetch = nil

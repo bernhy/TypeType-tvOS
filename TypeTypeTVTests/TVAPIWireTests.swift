@@ -950,6 +950,50 @@ final class TVAPIWireTests: XCTestCase {
         store.invalidate()
     }
 
+    func testHideVideoNeedsOnlyTheIndependentGoWriteRoute() async throws {
+        let host = "hide-video-wire.invalid"
+        let videoURL = "https://youtu.be/abc123def45"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.httpMethod, "PUT")
+            XCTAssertEqual(request.url?.path, "/api/hidden-videos")
+            let payload = try? JSONSerialization.jsonObject(with: request.httpBody ?? Data())
+            let body = payload as? [String: Any]
+            XCTAssertEqual(body?["url"] as? String, videoURL)
+            XCTAssertEqual(body?["place"] as? String, "continue")
+            XCTAssertEqual(body?["hidden"] as? Bool, true)
+            return (204, Data())
+        }
+        let api = try fixtureAPI(host: host)
+        try await api.setHidden(videoURL: videoURL, place: .continueWatching, hidden: true)
+    }
+
+    @MainActor
+    func testWatchLaterFailureBecomesRetryableAndOnlyURLsAreRequired() async throws {
+        let host = "watch-later-retry.invalid"
+        let api = try fixtureAPI(host: host)
+        let membership = TVWatchLaterMembership.shared
+        membership.invalidate()
+        defer { membership.invalidate() }
+        let video = "https://youtu.be/abc123def45"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/watch-later")
+            return (503, Data())
+        }
+        await membership.ensureLoaded(api: api)
+        XCTAssertEqual(membership.menuStatus(for: video, api: api), .failed)
+        XCTAssertFalse(membership.loaded)
+
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/watch-later")
+            // No display metadata is needed for an exact membership snapshot.
+            return (200, Data(#"[{"url":"https://www.youtube.com/watch?v=abc123def45"}]"#.utf8))
+        }
+        await membership.retryLoading(api: api)
+        XCTAssertEqual(membership.menuStatus(for: video, api: api), .saved)
+        XCTAssertEqual(membership.menuStatus(for: "https://youtu.be/def456ghi78", api: api),
+                       .notSaved)
+    }
+
     @MainActor
     func testWatchLaterInFlightSnapshotCannotUndoNewlySavedVideo() async throws {
         let lock = NSLock()
@@ -993,6 +1037,7 @@ final class TVAPIWireTests: XCTestCase {
         membership.invalidate()
         await membership.ensureLoaded(api: first)
         XCTAssertTrue(membership.contains("https://youtu.be/abc123def45"))
+        XCTAssertEqual(membership.menuStatus(for: "https://youtu.be/abc123def45", api: second), .failed)
         await membership.ensureLoaded(api: second)
         XCTAssertFalse(membership.contains("https://youtu.be/abc123def45"))
         XCTAssertTrue(membership.contains("https://youtu.be/def456ghi78"))

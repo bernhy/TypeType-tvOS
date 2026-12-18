@@ -70,6 +70,7 @@ The **main TypeType monorepo tag alone is not sufficient to identify submodule s
 
 - Native SwiftUI focus/defaultFocus with screen-local focus restoration, avoiding network requests triggered by every focus move; `TVVideoCardStatusCenter` and `TVVideoMutationCenter` make targeted status updates instead of invalidating whole grids.
 - `TVStreamMetadataCache` coalesces/bounds metadata fetches; Home resume metadata is deferred/batched and merges without overwriting account progress. Paginated feeds/history load on approach rather than eagerly fetching everything.
+- Home and subscription context menus offer hiding for signed-in accounts without waiting for favorites/dislikes, Watch Later or stream metadata. On the Go server the hide write is independent (`PUT /api/hidden-videos`). Older servers without this endpoint may reject the action. Watch Later membership uses one account-scoped URL-only decode of the existing list response with a short request timeout and explicit retry on failure; no per-card requests. Home reuses recommendation metadata before the progress batch finishes.
 - SABR network producer and renderer consumer are separated by a bounded ordered mailbox. Disk cache has a configured cap; reported coverage uses contiguous **both-track** availability. Parallel segment work is bounded. Early recovery cannot promise a gapless handoff.
 - No extra network or media work is introduced by the v1.19.1 audio-bitrate display fix (`main` `e4d44d46`).
 

@@ -468,22 +468,31 @@ struct TVHomeCardMenuState: Equatable {
     let positionMs: Int64?
     let watched: Bool
     let watchLater: TVWatchLaterMenuStatus
+    let hiddenPlace: TVHiddenVideoPlace?
+    let canMarkWatched: Bool
 
     init(video: VideoItem, positionMs: Int64?,
          watchLater: TVWatchLaterMenuStatus,
-         thresholdPercent: Int = TVWatchedThresholdPolicy.defaultPercent) {
+         thresholdPercent: Int = TVWatchedThresholdPolicy.defaultPercent,
+         hiddenPlace: TVHiddenVideoPlace? = nil, isGuest: Bool = false) {
         self.positionMs = positionMs
         self.watched = TVWatchedState.isWatched(
             video, positionMs: positionMs, thresholdPercent: thresholdPercent
         )
         self.watchLater = watchLater
+        // The Go server's hide endpoint is independent of reactions,
+        // saved-video membership and stream metadata. No capability probe
+        // or membership GET is needed before offering this account action.
+        self.hiddenPlace = isGuest ? nil : hiddenPlace
+        self.canMarkWatched = !TVLiveStreamDisplayPolicy.isOngoing(video) &&
+            ((video.duration ?? 0) > 0 || video.isShort)
     }
 }
 
 /// SwiftUI can cache a .contextMenu builder when its Home tile sits behind
 /// EquatableView. A menu-scoped ObservedObject makes that *menu* reactive
 /// without re-subscribing or refreshing every tile in the lazy grid.
-/// Both dependencies are existing shared in-memory caches: no GET here.
+/// Dependencies are existing shared in-memory caches: no GET here.
 private struct TVHomeCardMenuContents: View {
     let api: TypeTypeAPI
     let video: VideoItem
@@ -495,7 +504,6 @@ private struct TVHomeCardMenuContents: View {
 
     @ObservedObject private var localProgress = TVLocalProgress.shared
     @ObservedObject private var watchLaterMembership = TVWatchLaterMembership.shared
-    @ObservedObject private var reactions = TVFavoriteMembership.shared
     // Observed only while an action menu is open, not by each list tile.
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
 
@@ -513,7 +521,8 @@ private struct TVHomeCardMenuContents: View {
                         watchLaterMembership.menuStatus(
                             for: video.url, api: api
                         ),
-                    thresholdPercent: contentPreferences.watchedThresholdPercent
+                    thresholdPercent: contentPreferences.watchedThresholdPercent,
+                    hiddenPlace: hiddenPlace, isGuest: api.isGuestSession
                 )
                 let position = state.positionMs
                 let watched = state.watched
@@ -529,8 +538,7 @@ private struct TVHomeCardMenuContents: View {
                     }
                     .disabled(true)
                 }
-                if !TVLiveStreamDisplayPolicy.isOngoing(video) &&
-                   ((video.duration ?? 0) > 0 || video.isShort) {
+                if state.canMarkWatched {
                     Button {
                         model.markWatched(api: api, video: video,
                                           focusID: focusID)
@@ -583,7 +591,7 @@ private struct TVHomeCardMenuContents: View {
                         Label("action.removePlaylistVideo", systemImage: "minus.circle")
                     }
                 }
-                if let hiddenPlace, reactions.supportsDislikes, !api.isGuestSession {
+                if let hiddenPlace = state.hiddenPlace {
                     Button {
                         model.hide(api: api, video: video, focusID: focusID, place: hiddenPlace)
                     } label: {

@@ -298,6 +298,32 @@ final class TVHomeCardEqualityTests: XCTestCase {
     }
 
 
+    func testHideMenuDoesNotDependOnMembershipOrMetadata() {
+        let video = VideoItem(
+            id: "hide-a", title: "Example", url: "https://youtu.be/ABCDEFGHIJK",
+            thumbnailUrl: nil, uploaderName: nil, duration: nil, isLive: false
+        )
+        for status in [TVWatchLaterMenuStatus.loading, .failed, .saved, .notSaved] {
+            for place in [TVHiddenVideoPlace.continueWatching, .subscriptions] {
+                let state = TVHomeCardMenuState(
+                    video: video, positionMs: nil, watchLater: status,
+                    hiddenPlace: place, isGuest: false
+                )
+                XCTAssertEqual(state.hiddenPlace, place)
+                XCTAssertFalse(state.canMarkWatched)
+                let guest = TVHomeCardMenuState(
+                    video: video, positionMs: nil, watchLater: status,
+                    hiddenPlace: place, isGuest: true
+                )
+                XCTAssertNil(guest.hiddenPlace)
+            }
+        }
+        let elsewhere = TVHomeCardMenuState(
+            video: video, positionMs: nil, watchLater: .loading
+        )
+        XCTAssertNil(elsewhere.hiddenPlace)
+    }
+
     func testHomeCollectionSnapshotIgnoresFocusButTracksRealChanges() {
         let first = VideoItem(
             id: "focus-a", title: "Example", url: "https://youtu.be/ABCDEFGHIJK",
