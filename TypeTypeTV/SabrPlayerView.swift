@@ -524,7 +524,8 @@ struct SabrPlayerView: View {
         return Group {
             if action == .like || action == .dislike {
                 Image(systemName: symbol)
-                    .font(.title3.weight(.medium))
+                    .font(.system(size: 24, weight: .medium))
+                    .frame(minWidth: 32, minHeight: 36)
                     .accessibilityLabel(label)
             } else {
                 Label(label, systemImage: symbol)
@@ -640,7 +641,6 @@ struct SabrPlayerView: View {
             )
         )
         .ignoresSafeArea()
-        .transition(.opacity)
     }
 
     @ViewBuilder
@@ -671,8 +671,17 @@ struct SabrPlayerView: View {
                     dismiss()
                 }
             )
-        } else if controlsVisible {
+        } else {
+            // Keep the entire HUD in the same position in the ZStack.
+            // Removing a conditional child can put its outgoing transition
+            // behind the opaque video surface before the fade is drawn.
+            // Animate the mounted view's opacity instead; hideHUD's existing
+            // animation completion is also the Back exit authority.
             playbackHUDContent
+                .opacity(hudVisibility.opacity)
+                .zIndex(1)
+                .allowsHitTesting(false)
+                .accessibilityHidden(!controlsVisible)
         }
     }
 

@@ -65,6 +65,8 @@ struct TVPlayerHUDVisibility: Equatable {
     static let exitGrace: TimeInterval = 1
 
     var isVisible: Bool { phase == .visible }
+    // Target opacity of the permanently mounted HUD, not a removal transition.
+    var opacity: Double { isVisible ? 1 : 0 }
 
     mutating func show() {
         guard phase != .visible else { return }

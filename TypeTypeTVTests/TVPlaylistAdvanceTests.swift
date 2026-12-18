@@ -47,6 +47,20 @@ final class TVPlaylistAdvanceTests: XCTestCase {
             hasPrevious: false, hasNext: false, hasReactions: true))
     }
 
+    func testHUDOpacityTargetChangesWithoutCompletingFadeOrAllowingEarlyExit() {
+        var hud = TVPlayerHUDVisibility()
+        XCTAssertEqual(hud.opacity, 1)
+        hud.beginHide(manual: true)
+        XCTAssertEqual(hud.opacity, 0)
+        XCTAssertEqual(hud.phase, .fadingOut)
+        XCTAssertEqual(hud.back(now: 0.1), .wait)
+        XCTAssertTrue(hud.finishHide(revision: hud.revision, now: 0.28))
+        XCTAssertEqual(hud.opacity, 0)
+        hud.show()
+        XCTAssertEqual(hud.opacity, 1)
+        XCTAssertEqual(hud.phase, .visible)
+    }
+
     func testBackExitsOnlyAfterFadeCompletionAndExplicitSecondPress() {
         var hud = TVPlayerHUDVisibility()
         XCTAssertEqual(hud.back(now: 0), .hide)
