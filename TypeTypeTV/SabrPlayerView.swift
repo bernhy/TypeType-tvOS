@@ -434,7 +434,7 @@ struct SabrPlayerView: View {
 
     private func playlistHUDAction(_ action: TVPlaylistHUDSelection) -> some View {
         let selected = playlistSelection == action
-        return Label(action == .previous ? "playlist.previous" : "playlist.next",
+        return Label(TVL10n.value(action == .previous ? "playlist.previous" : "playlist.next"),
                      systemImage: action == .previous ? "backward.end.fill" : "forward.end.fill")
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
