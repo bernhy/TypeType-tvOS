@@ -457,29 +457,73 @@ final class SabrWireContractTests: XCTestCase {
             normalGoalMs: 30_000, transportStartMs: 0, presentationStartMs: Int64.max), 9_000)
     }
 
-    func testLookaheadPolicyRespectsBufferAndBitrate() {
-        let defaultSettings = SabrBufferSettings()
+    func testLookaheadPolicyRespectsLocalBufferAndBitrate() {
+        let defaults = SabrBufferSettings()
         XCTAssertEqual(SabrLookaheadPolicy.targetMilliseconds(
-            defaultSettings, videoBitrate: 6_000_000
-        ), 20_000, "Client must respect the 24 MiB server-side throttle")
+            defaults, videoBitrate: 6_000_000
+        ), 180_000, "The Go server's lead window must not cap local disk buffering")
         XCTAssertEqual(SabrLookaheadPolicy.targetMilliseconds(
-            defaultSettings, videoBitrate: nil
-        ), 12_000, "Unknown bitrate must not fill the server cache blindly")
-        let veryHighRate = SabrLookaheadPolicy.targetMilliseconds(
-            defaultSettings, videoBitrate: 100_000_000
+            defaults, videoBitrate: nil
+        ), 180_000, "Actual byte pressure bounds an unknown bitrate")
+        let highRate = SabrLookaheadPolicy.targetMilliseconds(
+            defaults, videoBitrate: 100_000_000
         )
-        XCTAssertGreaterThanOrEqual(veryHighRate, 10_000)
-        XCTAssertLessThan(veryHighRate, 180_000)
-        XCTAssertLessThanOrEqual(SabrLookaheadPolicy.targetMilliseconds(
+        XCTAssertGreaterThan(highRate, 20_000)
+        XCTAssertLessThan(highRate, 180_000)
+        let smallDisk = SabrLookaheadPolicy.targetMilliseconds(
+            SabrBufferSettings(cacheMiB: 64), videoBitrate: 6_000_000
+        )
+        XCTAssertGreaterThan(smallDisk, 50_000)
+        XCTAssertLessThan(smallDisk, 60_000)
+        XCTAssertEqual(SabrLookaheadPolicy.targetMilliseconds(
             SabrBufferSettings(forwardSeconds: 600, backSeconds: 300, cacheMiB: 1024),
             videoBitrate: 6_000_000
-        ), 20_000, "More local disk must not raise the server's memory limit")
+        ), 600_000)
+        XCTAssertEqual(SabrLookaheadPolicy.windowMilliseconds(normalGoalMs: 180_000), 20_000)
+        XCTAssertEqual(SabrLookaheadPolicy.windowMilliseconds(normalGoalMs: 9_000), 9_000)
+        XCTAssertGreaterThanOrEqual(SabrLookaheadPolicy.mailboxCapacity(defaults), 180)
+        XCTAssertEqual(SabrLookaheadPolicy.mailboxCapacity(SabrBufferSettings(live: true)), 12)
         XCTAssertTrue(SabrLookaheadPolicy.shouldRequestMore(
             cachedThroughMs: 42_000, playheadMs: 8_000, targetMs: 180_000
         ))
         XCTAssertFalse(SabrLookaheadPolicy.shouldRequestMore(
             cachedThroughMs: 198_000, playheadMs: 8_000, targetMs: 180_000
         ))
+        XCTAssertFalse(SabrLookaheadPolicy.shouldRequestMore(
+            cachedThroughMs: 42_000, playheadMs: 8_000, targetMs: 180_000,
+            forwardBytes: 66, capacityBytes: 100
+        ), "Stop at actual disk pressure even below the configured duration")
+        XCTAssertTrue(SabrLookaheadPolicy.shouldRequestMore(
+            cachedThroughMs: 8_000, playheadMs: 8_000, targetMs: 180_000,
+            forwardBytes: 66, capacityBytes: 100
+        ), "A discontinuous cache must not prevent the next playable window")
+    }
+
+    func testDiskPressurePrefersPastMediaOverUnreadFutureFragments() async throws {
+        let cache = SabrFragmentCache(maxMiB: 64)
+        let bytes = Data(repeating: 0xAB, count: 23 * 1_048_576)
+        _ = try await cache.data(for: "past") { bytes }
+        await cache.recordCachedMedia(SabrMediaReference(
+            url: "past", itag: 137, startMs: 0, durationMs: 4_000))
+        _ = try await cache.data(for: "futureAudio") { bytes }
+        await cache.recordCachedMedia(SabrMediaReference(
+            url: "futureAudio", itag: 140, startMs: 5_000, durationMs: 4_000))
+        // Touch the old fragment last: plain LRU would discard futureAudio.
+        _ = try await cache.data(for: "past") { throw URLError(.notConnectedToInternet) }
+        let before = await cache.prefetchSnapshot(audioItag: 140, videoItag: 137, positionMs: 5_000)
+        XCTAssertEqual(before.forwardBytes, bytes.count)
+        _ = try await cache.data(for: "futureVideo") { bytes }
+        await cache.recordCachedMedia(SabrMediaReference(
+            url: "futureVideo", itag: 137, startMs: 5_000, durationMs: 4_000))
+        let after = await cache.prefetchSnapshot(audioItag: 140, videoItag: 137, positionMs: 5_000)
+        XCTAssertEqual(after.throughMs, 9_000)
+        XCTAssertEqual(after.bytesInUse, 2 * bytes.count)
+        XCTAssertEqual(after.forwardBytes, 2 * bytes.count)
+        let offline = try await cache.data(for: "futureAudio") {
+            throw URLError(.notConnectedToInternet)
+        }
+        XCTAssertEqual(offline, bytes)
+        await cache.clear()
     }
 
     func testSabrMailboxIsOrderedAndDrainsBeforeFinishing() async throws {

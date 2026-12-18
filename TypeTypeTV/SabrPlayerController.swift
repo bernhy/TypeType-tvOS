@@ -1976,7 +1976,7 @@ final class SabrPlayerController: ObservableObject {
         var recoveryBudget = SabrRecoveryBudget()
         while true {
             try Task.checkCancellation()
-            let mailbox = SabrWindowMailbox()
+            let mailbox = SabrWindowMailbox(capacity: SabrLookaheadPolicy.mailboxCapacity(buffer))
             activeMailbox = mailbox
             guard let cache = segmentCache else { throw SabrFailure.stopped }
             let currentSession = sessionId
@@ -2299,24 +2299,33 @@ final class SabrPlayerController: ObservableObject {
         var lastHealthCheck = Date.distantPast
         var consecutiveHealthFailures = 0
         let target = SabrLookaheadPolicy.targetMilliseconds(
-            buffer, videoBitrate: choice.video.bitrate
+            buffer, videoBitrate: choice.video.bitrate,
+            audioBitrateKbps: choice.audio.bitrate
         )
+        let normalWindowGoal = SabrLookaheadPolicy.windowMilliseconds(normalGoalMs: target)
         let firstGoal = startupPresentationMs.map {
             SabrLookaheadPolicy.startupMilliseconds(
-                normalGoalMs: target, transportStartMs: start, presentationStartMs: $0
+                normalGoalMs: normalWindowGoal, transportStartMs: start, presentationStartMs: $0
             )
-        } ?? target
+        } ?? normalWindowGoal
+        let capacityBytes = buffer.cacheMiB * 1_048_576
+        #if DEBUG
+        NSLog("TypeType SABR BUFFER localGoalMs=%lld windowGoalMs=%lld firstGoalMs=%lld cacheMiB=%d mailboxCapacity=%d",
+              target, normalWindowGoal, firstGoal, buffer.cacheMiB, mailbox.capacity)
+        #endif
         while !Task.isCancelled {
             let seconds = playbackSeconds()
             let playhead = seconds.isFinite ? max(start, Int64(max(0, seconds) * 1_000)) : start
-            let retainedEnd = await cache.cachedThroughMs(
+            let snapshot = await cache.prefetchSnapshot(
                 audioItag: choice.audio.itag, videoItag: choice.video.itag,
                 positionMs: playhead
             )
+            let retainedEnd = snapshot.throughMs
             cachedThroughMs = retainedEnd
-            diskCacheBytes = await cache.bytesInUse
+            diskCacheBytes = snapshot.bytesInUse
             if !first && !SabrLookaheadPolicy.shouldRequestMore(
-                cachedThroughMs: retainedEnd, playheadMs: playhead, targetMs: target
+                cachedThroughMs: retainedEnd, playheadMs: playhead, targetMs: target,
+                forwardBytes: snapshot.forwardBytes, capacityBytes: capacityBytes
             ) {
                 // With enough compressed media on disk the producer issues
                 // no SABR requests. Poll the public health endpoint at most
@@ -2369,7 +2378,7 @@ final class SabrPlayerController: ObservableObject {
             // Go returns whole fragments only up to the requested goal.
             // Keep the first VOD window small so initial audio demux cannot
             // hold up the first video frame. Subsequent windows fill normally.
-            let windowGoal = first ? firstGoal : target
+            let windowGoal = first ? firstGoal : normalWindowGoal
             let original = try await service.window(
                 sessionId: sessionId, selection: choice, generation: generation,
                 positionMs: requestPosition,

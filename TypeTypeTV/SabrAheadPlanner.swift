@@ -34,24 +34,36 @@ struct SabrPrefetchDelivery {
 enum SabrLookaheadPolicy {
     static let maxQueuedWindows = 12
 
+    /// The Go server pumps sequentially and evicts old server media as the
+    /// discovery cursor advances. Local compressed media is independent of
+    /// the server's short lead window; budget it against the Apple TV disk.
     static func targetMilliseconds(_ settings: SabrBufferSettings,
-                                   videoBitrate: Int?) -> Int64 {
+                                   videoBitrate: Int?,
+                                   audioBitrateKbps: Int? = nil) -> Int64 {
         let goal = Int64(settings.forwardMilliseconds)
-        // The local disk cache may be 512 MiB, but the TypeType v1.17.1
-        // *server* throttles its pump above 24 MiB of unconsumed media.
-        // A 180s producer lookahead can therefore deadlock on a segment
-        // still pending upstream (observed on video itag 137, seq 13).
-        // Budget both audio and video within 65% of the smaller cache,
-        // leaving space for server back-buffer, bursts and MP4 overhead.
-        let serverBudgetBytes: Int64 = 24 * 1_048_576
-        let localBudgetBytes = Int64(settings.cacheMiB) * 1_048_576
-        let budgetBits = min(localBudgetBytes, serverBudgetBytes) * 8 * 65 / 100
-        guard let videoBitrate, videoBitrate > 0 else {
-            return min(goal, 12_000) // unknown bitrate: don't assume a low rate
-        }
-        let rate = Int64(videoBitrate) + 256_000
-        let safeMilliseconds = budgetBits / rate * 1_000
-        return min(goal, max(10_000, safeMilliseconds))
+        // Unknown bitrate is bounded by the actual forward-byte guard below,
+        // not an arbitrary twelve-second cap.
+        guard let videoBitrate, videoBitrate > 0 else { return goal }
+        let audioBits = Double(max(1, audioBitrateKbps ?? 256)) * 1_000
+        let rate = Double(videoBitrate) + audioBits
+        // Reserve space for retained past media, VBR bursts and whole fragments.
+        let budgetBits = Double(settings.cacheMiB) * 1_048_576 * 8 * 0.65
+        let estimatedMs = min(Double(goal), budgetBits / rate * 1_000)
+        return max(1_000, Int64(estimatedMs))
+    }
+
+    /// The local forward target is NOT the server's per-request window size.
+    /// Walk short windows sequentially; don't ask Go to retain minutes of media.
+    static func windowMilliseconds(normalGoalMs: Int64) -> Int64 {
+        min(20_000, max(1_000, normalGoalMs))
+    }
+
+    /// Progressive delivery may publish several metadata batches per window.
+    /// Twelve batches used to throttle a large disk cache behind the renderer.
+    /// Keep a finite metadata-only queue sized to the configured VOD duration.
+    static func mailboxCapacity(_ settings: SabrBufferSettings) -> Int {
+        settings.forwardSeconds < 30 ? maxQueuedWindows :
+            max(maxQueuedWindows, settings.forwardSeconds * 2 + maxQueuedWindows)
     }
 
     /// Ask for four seconds of presentation media, plus decoder preroll,
@@ -67,8 +79,18 @@ enum SabrLookaheadPolicy {
     }
 
     static func shouldRequestMore(cachedThroughMs: Int64, playheadMs: Int64,
-                                  targetMs: Int64) -> Bool {
-        max(0, cachedThroughMs - max(0, playheadMs)) < max(1_000, targetMs)
+                                  targetMs: Int64, forwardBytes: Int = 0,
+                                  capacityBytes: Int = 0) -> Bool {
+        let ahead = max(0, cachedThroughMs - max(0, playheadMs))
+        let goal = max(1_000, targetMs)
+        // VBR or missing bitrate: use actual retained bytes as a second limit.
+        // Leave headroom for the next whole fragment and the back cache.
+        // Do not suppress recovery of an empty/discontinuous playable prefix.
+        if capacityBytes > 0, forwardBytes >= capacityBytes * 65 / 100,
+           ahead >= min(goal, 10_000) {
+            return false
+        }
+        return ahead < goal
     }
 }
 

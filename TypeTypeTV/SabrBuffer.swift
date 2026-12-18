@@ -64,6 +64,7 @@ actor SabrFragmentCache {
     private var used = 0
     private var clock: UInt64 = 0
     private var invalidated = false
+    private var evictionPlayheadMs: Int64 = 0
     #if DEBUG
     private var verifiedDiskReads = 0
     private var verifiedDiskReadMilliseconds = 0.0
@@ -101,6 +102,24 @@ actor SabrFragmentCache {
             audioItag: audioItag, videoItag: videoItag,
             positionMs: positionMs
         )
+    }
+
+    /// A snapshot of actual retained bytes, not a server-advertised range.
+    /// Past fragments remain reusable until capacity pressure evicts them.
+    func prefetchSnapshot(audioItag: Int, videoItag: Int, positionMs: Int64)
+        -> (throughMs: Int64, bytesInUse: Int, forwardBytes: Int) {
+        evictionPlayheadMs = max(0, positionMs)
+        let aheadBytes = entries.values.reduce(0) { total, entry in
+            total + (isPast(entry) ? 0 : entry.count)
+        }
+        return (cachedThroughMs(audioItag: audioItag, videoItag: videoItag,
+                                positionMs: positionMs), used, aheadBytes)
+    }
+
+    private func isPast(_ entry: Entry) -> Bool {
+        guard let media = entry.media, media.startMs >= 0, media.durationMs > 0,
+              media.startMs <= Int64.max - media.durationMs else { return false }
+        return media.startMs + media.durationMs <= evictionPlayheadMs
     }
 
     func recordCachedMedia(_ item: SabrMediaReference) {
@@ -233,7 +252,14 @@ actor SabrFragmentCache {
 
     private func evictUntilAvailable(_ count: Int) {
         while used + count > capacityBytes {
-            guard let oldest = entries.min(by: { $0.value.access < $1.value.access }) else { break }
+            // A recently read past fragment must not evict an unread future
+            // fragment merely because the latter has an older LRU timestamp.
+            guard let oldest = entries.min(by: { lhs, rhs in
+                let leftPast = isPast(lhs.value)
+                let rightPast = isPast(rhs.value)
+                if leftPast != rightPast { return leftPast }
+                return lhs.value.access < rhs.value.access
+            }) else { break }
             try? FileManager.default.removeItem(at: oldest.value.file)
             used = max(0, used - oldest.value.count)
             entries[oldest.key] = nil
