@@ -9,7 +9,6 @@ struct TVPublicPlaylistView: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focusedBack: Bool
     @FocusState private var focusedRefresh: Bool
-    @State private var headerReturnVideoID: String?
     @State private var videos: [VideoItem] = []
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
     private var visibleVideos: [VideoItem] {
@@ -50,24 +49,21 @@ struct TVPublicPlaylistView: View {
                         .accessibilityIdentifier("public-playlist-refresh")
                         .focused($focusedRefresh)
                         .disabled(loading || loadingMore)
-                        .onMoveCommand { direction in
-                            guard direction == .down else { return }
-                            if let target = headerReturnVideoID.flatMap({ saved in
-                                visibleVideos.first(where: { $0.url == saved })?.url
-                            }) ?? visibleVideos.first?.url {
-                                focusedRefresh = false
-                                focusedVideo = target
-                            }
-                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .focusSection()
                     if !visibleVideos.isEmpty {
-                        NavigationLink {
-                            TVPlaylistPlaybackView(api: api, videos: visibleVideos)
-                        } label: {
-                            Label("playlist.playAll", systemImage: "play.fill")
+                        HStack {
+                            NavigationLink {
+                                TVPlaylistPlaybackView(api: api, videos: visibleVideos)
+                            } label: {
+                                Label("playlist.playAll", systemImage: "play.fill")
+                            }
+                            .buttonStyle(.borderedProminent)
+                            Spacer()
                         }
-                        .buttonStyle(.borderedProminent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .focusSection()
                     }
                     if loading && videos.isEmpty {
                         ProgressView("settings.remoteLoading")
@@ -93,13 +89,7 @@ struct TVPublicPlaylistView: View {
                             focusedVideo = id
                         },
                         onLeftEdge: { _ in },
-                        onApproachEnd: {},
-                        onTopEdge: { id in
-                            guard !loading, !loadingMore else { return }
-                            headerReturnVideoID = id
-                            focusedVideo = nil
-                            focusedRefresh = true
-                        }
+                        onApproachEnd: {}
                     )
                     .equatable()
                     if loadingMore {

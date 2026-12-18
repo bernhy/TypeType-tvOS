@@ -665,17 +665,20 @@ struct VideoCard: View {
     private let watchLaterMembership = TVWatchLaterMembership.shared
     private let playlistMembership = TVPlaylistMembership.shared
     private let favoriteMembership = TVFavoriteMembership.shared
-    @Environment(\.isFocused) private var isFocused
+    @Environment(\.isFocused) private var nativeIsFocused
+    private let focusOverride: Bool?
+    private var isFocused: Bool { focusOverride ?? nativeIsFocused }
     @State private var streamMetadata: StreamInfo?
     @State private var metadataVideoURL: String?
     @State private var deArrowKey: String?
     @State private var deArrowDisplay: TVDeArrowDisplay?
 
     init(api: TypeTypeAPI, video: VideoItem,
-         lookupMissingMetadata: Bool = false) {
+         lookupMissingMetadata: Bool = false, focused: Bool? = nil) {
         self.api = api
         self.video = video
         self.lookupMissingMetadata = lookupMissingMetadata
+        self.focusOverride = focused
         _cardStatus = ObservedObject(wrappedValue:
             TVVideoCardStatusCenter.signal(
                 url: video.url, scope: api.metadataCacheScope

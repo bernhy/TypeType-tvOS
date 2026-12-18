@@ -44,7 +44,6 @@ private struct TVSharedVideoGridTile: View {
     let onReturnedVideo: ((VideoItem) -> Void)?
     let onLeftEdge: (String) -> Void
     let onNavigation: () -> Void
-    let onTopEdge: (String) -> Void
     let onRemoveFromPlaylist: (() async throws -> Void)?
     @Environment(\.tvDirectPlayback) private var directPlayback
 
@@ -62,7 +61,7 @@ private struct TVSharedVideoGridTile: View {
         } label: {
             VideoCard(
                 api: api, video: video,
-                lookupMissingMetadata: lookupMissingMetadata
+                lookupMissingMetadata: lookupMissingMetadata, focused: active == focusID
             )
         }
         .buttonStyle(TVRailButtonStyle())
@@ -79,8 +78,6 @@ private struct TVSharedVideoGridTile: View {
             onNavigation()
             if direction == .left && entry.index % columns == 0 {
                 onLeftEdge(focusID)
-            } else if direction == .up && entry.index < columns {
-                onTopEdge(focusID)
             }
         }
         .onPlayPauseCommand {
@@ -111,7 +108,6 @@ struct TVSharedVideoGrid: View, Equatable {
     let onLeftEdge: (String) -> Void
     let onApproachEnd: () -> Void
     var onNavigation: () -> Void = {}
-    var onTopEdge: (String) -> Void = { _ in }
     var onRemoveFromPlaylist: ((VideoItem) -> (() async throws -> Void)?)? = nil
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -141,7 +137,6 @@ struct TVSharedVideoGrid: View, Equatable {
                     onReturnedVideo: onReturnedVideo,
                     onLeftEdge: onLeftEdge,
                     onNavigation: onNavigation,
-                    onTopEdge: onTopEdge,
                     onRemoveFromPlaylist: onRemoveFromPlaylist?(entry.video)
                 )
                 .onAppear {

@@ -45,7 +45,6 @@ struct SearchView: View {
     @FocusState private var focusedNamedResult: String?
     @FocusState private var searchFieldFocused: Bool
     @FocusState private var focusedResultsRefresh: Bool
-    @State private var headerReturnVideoID: String?
     @FocusState private var focusedRecent: String?
     @FocusState private var clearHistoryFocused: Bool
 
@@ -320,16 +319,9 @@ struct SearchView: View {
                                     .accessibilityIdentifier("search-results-refresh")
                                     .focused($focusedResultsRefresh)
                                     .disabled(searching || paging)
-                                    .onMoveCommand { direction in
-                                        guard direction == .down else { return }
-                                        if let target = headerReturnVideoID.flatMap({ saved in
-                                            visibleVideos.first(where: { $0.url == saved })?.url
-                                        }) ?? visibleVideos.first?.url {
-                                            focusedResultsRefresh = false
-                                            focusedVideoURL = target
-                                        }
-                                    }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .focusSection()
                                 TVSharedVideoGrid(
                                     snapshot: TVSharedVideoGridSnapshot(
                                         videos: visibleVideos,
@@ -358,13 +350,7 @@ struct SearchView: View {
                                     // Membership badges update in VideoCard.
                                     // Blocked rows are removed by the mutation
                                     // journal, never by clearing all search results.
-                                    onApproachEnd: {},
-                                    onTopEdge: { id in
-                                        guard !searching, !paging else { return }
-                                        headerReturnVideoID = id
-                                        focusedVideoURL = nil
-                                        focusedResultsRefresh = true
-                                    }
+                                    onApproachEnd: {}
                                 )
                                 .equatable()
                             }

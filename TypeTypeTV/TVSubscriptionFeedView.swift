@@ -46,7 +46,6 @@ struct TVSubscriptionFeedView: View {
         }
         .focused($focusedHeader, equals: .group)
         .accessibilityIdentifier("subscriptions-feed-group")
-        .onMoveCommand { if $0 == .down { returnToVideoFromHeader() } }
     }
     @State private var dateRange: TVSubscriptionFeedDateRange = .all
     @State private var watchedSettingSaving = false
@@ -84,7 +83,6 @@ struct TVSubscriptionFeedView: View {
     @State private var initialGridFocusPending = true
     @FocusState private var focusedVideo: String?
     @FocusState private var focusedHeader: HeaderControl?
-    @State private var headerReturnVideoID: String?
     private enum HeaderControl: Hashable {
         case group, watched, order, date, refresh
     }
@@ -107,9 +105,8 @@ struct TVSubscriptionFeedView: View {
                     Text("subscriptions.feedTitle")
                         .font(.system(size: 45, weight: .bold))
                 }
-                // Native focus controls stay mounted when the feed changes.
-                // Opening the feed focuses the first video. Only Up from a
-                // first-row tile enters this header; Down returns to that tile.
+                // The native focus engine chooses the closest control. The
+                // full-width section also covers any gap between controls.
                 HStack(spacing: 18) {
                     if groups != nil { groupMenu }
                     Button {
@@ -126,7 +123,6 @@ struct TVSubscriptionFeedView: View {
                     .disabled(watchedSettingSaving)
                     .focused($focusedHeader, equals: .watched)
                     .accessibilityIdentifier("subscriptions-feed-watched")
-                    .onMoveCommand { if $0 == .down { returnToVideoFromHeader() } }
 
                     Picker("subscriptions.feedOrder", selection: $feedOrder) {
                         Text("subscriptions.feedNewest").tag(TVSubscriptionFeedOrder.newest)
@@ -135,7 +131,6 @@ struct TVSubscriptionFeedView: View {
                     .pickerStyle(.menu)
                     .focused($focusedHeader, equals: .order)
                     .accessibilityIdentifier("subscriptions-feed-order")
-                    .onMoveCommand { if $0 == .down { returnToVideoFromHeader() } }
 
                     Picker("subscriptions.feedDate", selection: $dateRange) {
                         Text("subscriptions.feedAllDates").tag(TVSubscriptionFeedDateRange.all)
@@ -146,7 +141,6 @@ struct TVSubscriptionFeedView: View {
                     .pickerStyle(.menu)
                     .focused($focusedHeader, equals: .date)
                     .accessibilityIdentifier("subscriptions-feed-date")
-                    .onMoveCommand { if $0 == .down { returnToVideoFromHeader() } }
 
                     Spacer(minLength: 12)
                     Button("common.refresh") {
@@ -156,8 +150,8 @@ struct TVSubscriptionFeedView: View {
                     .disabled(loading || loadingMore || watchedSettingSaving)
                     .focused($focusedHeader, equals: .refresh)
                     .accessibilityIdentifier("subscriptions-feed-refresh")
-                    .onMoveCommand { if $0 == .down { returnToVideoFromHeader() } }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .focusSection()
                 if let watchedSettingError {
                     Text(watchedSettingError)
@@ -224,13 +218,7 @@ struct TVSubscriptionFeedView: View {
                             railReturnVideoID = id
                             onRevealMenu()
                         },
-                        onApproachEnd: { Task { await loadMore() } },
-                        onTopEdge: { id in
-                            headerReturnVideoID = id
-                            guard !loading, !loadingMore, !watchedSettingSaving else { return }
-                            focusedVideo = nil
-                            focusedHeader = .refresh
-                        }
+                        onApproachEnd: { Task { await loadMore() } }
                     )
                     .equatable()
                     if loadingMore {
@@ -410,17 +398,6 @@ struct TVSubscriptionFeedView: View {
         }
         }
         } // GeometryReader keeps the grid width constant across menu zoom.
-    }
-
-    @MainActor
-    private func returnToVideoFromHeader() {
-        let target = headerReturnVideoID.flatMap { saved in
-            visibleVideos.first(where: { $0.url == saved })?.url
-        } ?? visibleVideos.first?.url
-        if let target {
-            focusedHeader = nil
-            focusedVideo = target
-        }
     }
 
     @MainActor

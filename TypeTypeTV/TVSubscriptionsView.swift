@@ -56,7 +56,6 @@ struct TVSubscriptionsView: View {
     @FocusState private var subscriptionButtonFocused: Bool
     @FocusState private var focusedChannelTab: ChannelTab?
     @FocusState private var focusedAction: String?
-    @State private var headerReturnVideoID: String?
 
     private enum ChannelTab: Hashable {
         case videos, shorts
@@ -122,6 +121,8 @@ struct TVSubscriptionsView: View {
                                 subscriptionButton(channelURL: selectedChannelURL)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .focusSection()
                         if let subscriptionErrorMessage {
                             Text(subscriptionErrorMessage)
                                 .font(.callout)
@@ -141,29 +142,15 @@ struct TVSubscriptionsView: View {
                             Button("channels.videos") { showingShorts = false }
                                 .tint(showingShorts ? TTTheme.muted : TTTheme.accent)
                                 .focused($focusedChannelTab, equals: .videos)
-                                .onMoveCommand { direction in
-                                    if direction == .up {
-                                        subscriptionButtonFocused = true
-                                    } else if direction == .right {
-                                        focusedChannelTab = .shorts
-                                    } else if direction == .down {
-                                        focusedAction = "playlists"
-                                    }
-                                }
                             Button("channels.shorts") { showingShorts = true }
                                 .tint(showingShorts ? TTTheme.accent : TTTheme.muted)
                                 .focused($focusedChannelTab, equals: .shorts)
                                 .onMoveCommand { direction in
-                                    if direction == .up || direction == .right {
-                                        subscriptionButtonFocused = true
-                                    } else if direction == .left {
-                                        focusedChannelTab = .videos
-                                    } else if direction == .down {
-                                        focusedAction = "playlists"
-                                    }
+                                    if direction == .right { subscriptionButtonFocused = true }
                                 }
                         }
                         .buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .focusSection()
                     }
                     if let selectedChannelURL {
@@ -230,25 +217,8 @@ struct TVSubscriptionsView: View {
                             .disabled(loadingVideos)
                         }
                         .buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .focusSection()
-                        .onMoveCommand { direction in
-                            if direction == .up {
-                                if supportsShorts &&
-                                   contentPreferences.settings?.hideShorts != true {
-                                    focusedChannelTab = showingShorts ? .shorts : .videos
-                                } else {
-                                    subscriptionButtonFocused = true
-                                }
-                            } else if direction == .down {
-                                let target = headerReturnVideoID.flatMap { saved in
-                                    visibleVideos.first(where: { $0.url == saved })?.url
-                                } ?? visibleVideos.first?.url
-                                if let target {
-                                    focusedAction = nil
-                                    focusedVideo = target
-                                }
-                            }
-                        }
                     }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -318,13 +288,7 @@ struct TVSubscriptionsView: View {
                                 detailReturnVideoID = nil
                                 returnToChannelRail()
                             },
-                            onApproachEnd: { Task { await loadMore() } },
-                            onTopEdge: { id in
-                                guard !loadingVideos, selectedChannelURL != nil else { return }
-                                headerReturnVideoID = id
-                                focusedVideo = nil
-                                focusedAction = "refresh"
-                            }
+                            onApproachEnd: { Task { await loadMore() } }
                         )
                         .equatable()
                         if loadingMore {
@@ -512,15 +476,6 @@ struct TVSubscriptionsView: View {
         .tint(currentSubscription == nil ? TTTheme.accent : TTTheme.surface)
         .focused($subscriptionButtonFocused)
         .accessibilityIdentifier("channel-subscription-toggle")
-        .onMoveCommand { direction in
-            if direction == .down {
-                if supportsShorts && contentPreferences.settings?.hideShorts != true {
-                    focusedChannelTab = showingShorts ? .shorts : .videos
-                } else if selectedChannelURL != nil {
-                    focusedAction = "playlists"
-                }
-            }
-        }
         .accessibilityHint(currentSubscription != nil
                            ? TVL10n.value("channels.unsubscribeHint")
                            : TVL10n.value("channels.subscribeHint"))

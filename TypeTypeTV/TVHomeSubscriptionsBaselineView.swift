@@ -31,7 +31,6 @@ private struct TVHomeResumeTile: View {
     let onReturnToList: () -> Void
     let onReturnedVideo: (VideoItem) -> Void
     let onDetailOpened: () -> Void
-    let onTopEdge: (String) -> Void
     let onNavigation: () -> Void
     @Environment(\.tvDirectPlayback) private var directPlayback
 
@@ -50,7 +49,7 @@ private struct TVHomeResumeTile: View {
             )
             .onAppear(perform: onDetailOpened)
         } label: {
-            VideoCard(api: api, video: video)
+            VideoCard(api: api, video: video, focused: activeFocusID == id)
         }
         .buttonStyle(TVRailButtonStyle())
         .focusEffectDisabled(true)
@@ -65,7 +64,6 @@ private struct TVHomeResumeTile: View {
             // while remote navigation is active.
             onNavigation()
             if direction == .left && entry.index == 0 { onRevealMenu(id) }
-            else if direction == .up { onTopEdge(id) }
         }
         .onPlayPauseCommand {
             guard focus.wrappedValue == id else { return }
@@ -103,7 +101,6 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
     let onResumeAppear: (Int, [VideoItem]) -> Void
     let onResumeDisappear: (VideoItem) -> Void
     let onDetailOpened: (String) -> Void
-    let onTopEdge: (String) -> Void
     let onNavigation: () -> Void
     let transfer: TVHomeFocusTransfer?
     @Namespace private var resumeScope
@@ -172,8 +169,7 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 onReturnedVideo: onReturnedVideo,
                 onLeftEdge: onRevealMenu,
                 onApproachEnd: onApproachEnd,
-                onNavigation: onNavigation,
-                onTopEdge: onTopEdge
+                onNavigation: onNavigation
             )
             .equatable()
         }
@@ -191,7 +187,6 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 onReturnToList: { onReturnToList(id, railScroll) },
                 onReturnedVideo: onReturnedVideo,
                 onDetailOpened: { onDetailOpened(id) },
-                onTopEdge: onTopEdge,
                 onNavigation: onNavigation
             )
             .prefersDefaultFocus(transfer?.target == id, in: resumeScope)
@@ -315,7 +310,6 @@ struct TVHomeSubscriptionsBaselineView: View {
     @State private var resumeOrderBeforeRemoval: [String] = []
     @State private var focusTransfer: TVHomeFocusTransfer?
     @State private var resumeDetailID: String?
-    @State private var headerReturnCardID: String?
     @Namespace private var homeFocusScope
     @Environment(\.resetFocus) private var resetFocus
     @FocusState private var focusedRefresh: Bool
@@ -435,16 +429,11 @@ struct TVHomeSubscriptionsBaselineView: View {
                                       historyLoadingMore)
                             .focused($focusedRefresh)
                             .accessibilityIdentifier("home-refresh")
-                            .onMoveCommand { direction in
-                                guard direction == .down else { return }
-                                let target = headerReturnCardID.flatMap {
-                                    visibleCardIDs.contains($0) ? $0 : nil
-                                } ?? (showRecent ? visibleRecent.first.map {
-                                    cardID($0, resume: true)
-                                } : nil) ?? firstCardID
-                                requestHomeFocus(target)
-                            }
                     }
+                    // Full-width native section bridges the empty space
+                    // opposite a lone refresh button without a second focus move.
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .focusSection()
 
                     if showRecent {
                         VStack(alignment: .leading, spacing: 19) {
@@ -777,17 +766,6 @@ struct TVHomeSubscriptionsBaselineView: View {
             onDetailOpened: { id in
                 resumeDetailID = id
                 focusTransfer = nil
-            },
-            onTopEdge: { id in
-                guard !loading, !loadingMore, !loadingRecent, !historyLoadingMore else { return }
-                // On Home the resume shelf is physically above the grid.
-                // Keep native Up navigation to that shelf; its Up goes to reload.
-                guard resume || !showRecent || visibleRecent.isEmpty else { return }
-                focusTransfer = nil
-                headerReturnCardID = id
-                detailReturnCardID = nil
-                focusedVideo = nil
-                focusedRefresh = true
             },
             onNavigation: {
                 // Clear a completed explicit transfer on the next real move.

@@ -15,8 +15,6 @@ struct TVChannelExtrasView: View {
     @FocusState private var focusedCard: String?
     @FocusState private var focusedEpisode: String?
     @FocusState private var focusedRefresh: Bool
-    @State private var headerReturnCardID: String?
-    @State private var headerReturnEpisodeID: String?
     @State private var detailReturnVideoID: String?
     @State private var mutationCursor = TVVideoMutationCursor()
     @StateObject private var videoMenu = TVHomeMenuCoordinator()
@@ -54,23 +52,8 @@ struct TVChannelExtrasView: View {
                     .accessibilityIdentifier("channel-extra-refresh")
                     .focused($focusedRefresh)
                     .disabled(loading)
-                    .onMoveCommand { direction in
-                        guard direction == .down else { return }
-                        if let id = headerReturnEpisodeID,
-                           visibleEpisodes.contains(where: { $0.url == id }) {
-                            focusedRefresh = false
-                            focusedEpisode = id
-                        } else if let id = headerReturnCardID.flatMap({ saved in
-                            playlists.first(where: { $0.url == saved })?.url
-                        }) ?? playlists.first?.url {
-                            focusedRefresh = false
-                            focusedCard = id
-                        } else if let id = visibleEpisodes.first?.url {
-                            focusedRefresh = false
-                            focusedEpisode = id
-                        }
-                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .focusSection()
                 if loading { ProgressView("settings.remoteLoading") }
                 if let error {
@@ -98,15 +81,6 @@ struct TVChannelExtrasView: View {
                             .focused($focusedCard, equals: playlist.url)
                             .zIndex(focusedCard == playlist.url ? 5 : 0)
                             .id(playlist.url)
-                            .onMoveCommand { direction in
-                                guard direction == .up, !loading,
-                                      let index = playlists.firstIndex(where: { $0.url == playlist.url }),
-                                      index < columns.count else { return }
-                                headerReturnCardID = playlist.url
-                                headerReturnEpisodeID = nil
-                                focusedCard = nil
-                                focusedRefresh = true
-                            }
                         }
                     }
                     .focusSection()
@@ -129,14 +103,7 @@ struct TVChannelExtrasView: View {
                             focusedEpisode = id
                         },
                         onLeftEdge: { _ in },
-                        onApproachEnd: {},
-                        onTopEdge: { id in
-                            guard !loading else { return }
-                            headerReturnEpisodeID = id
-                            headerReturnCardID = nil
-                            focusedEpisode = nil
-                            focusedRefresh = true
-                        }
+                        onApproachEnd: {}
                     )
                     .equatable()
                 }

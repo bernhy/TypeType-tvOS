@@ -42,7 +42,6 @@ struct TVChannelSearchView: View {
     @FocusState private var fieldFocused: Bool
     @FocusState private var focusedVideo: String?
     @FocusState private var focusedRefresh: Bool
-    @State private var headerReturnVideoID: String?
 
     private var visible: [VideoItem] { preferences.displayed(videos) }
 
@@ -73,16 +72,9 @@ struct TVChannelSearchView: View {
                     .accessibilityIdentifier("channel-search-refresh")
                     .focused($focusedRefresh)
                     .disabled(loading || submitted.isEmpty)
-                    .onMoveCommand { direction in
-                        guard direction == .down else { return }
-                        if let target = headerReturnVideoID.flatMap({ saved in
-                            visible.first(where: { $0.url == saved })?.url
-                        }) ?? visible.first?.url {
-                            focusedRefresh = false
-                            focusedVideo = target
-                        }
-                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
                 if loading { ProgressView("settings.remoteLoading") }
                 if let error { Text(error).foregroundStyle(.orange) }
                 if !submitted.isEmpty && !loading && visible.isEmpty && error == nil {
@@ -100,13 +92,7 @@ struct TVChannelSearchView: View {
                         api: api, focus: $focusedVideo, menu: menu,
                         onReturnToList: { focusedVideo = $0 },
                         onLeftEdge: { _ in },
-                        onApproachEnd: { append() },
-                        onTopEdge: { id in
-                            guard !loading, !submitted.isEmpty else { return }
-                            headerReturnVideoID = id
-                            focusedVideo = nil
-                            focusedRefresh = true
-                        })
+                        onApproachEnd: { append() })
                         .equatable()
                 }
                 if cursor != nil && !loading {
