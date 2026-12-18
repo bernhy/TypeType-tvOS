@@ -18,13 +18,11 @@ struct SabrPlayerView: View {
     @State private var hudVisibility = TVPlayerHUDVisibility()
     private var controlsVisible: Bool { hudVisibility.isVisible }
     @ObservedObject private var reactionMembership = TVFavoriteMembership.shared
-    @State private var reactionLoadedScope: String?
     @State private var reactionSaving = false
     private var showsReactions: Bool { !api.isGuestSession }
     private var showsHUDActionRow: Bool { showsReactions || playlist != nil }
     private var reactionsReady: Bool {
-        reactionMembership.hasSnapshot(api: api) &&
-            (reactionLoadedScope == api.metadataCacheScope || !reactionSaving)
+        reactionMembership.hasSnapshot(api: api)
     }
     @State private var revealIndex = 0
     @State private var optionsVisible = false
@@ -223,7 +221,6 @@ struct SabrPlayerView: View {
         defer { reactionSaving = false }
         await reactionMembership.ensureLoaded(api: api)
         guard scope == api.metadataCacheScope, !api.isGuestSession else { return }
-        reactionLoadedScope = scope
         do {
             let enabled = !(dislike ? reactionMembership.dislikes(video.url) :
                                         reactionMembership.contains(video.url))
@@ -903,11 +900,7 @@ struct SabrPlayerView: View {
             // Reuse the existing account cache. A cold Top Shelf start
             // loads reactions only after playback is running.
             guard engine.isPlaying, showsReactions else { return }
-            let scope = api.metadataCacheScope
             await reactionMembership.ensureLoaded(api: api)
-            if !Task.isCancelled, scope == api.metadataCacheScope {
-                reactionLoadedScope = scope
-            }
         }
         .task(id: revealIndex) {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
