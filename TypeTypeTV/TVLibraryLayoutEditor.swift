@@ -9,6 +9,10 @@ struct TVLibraryLayoutEditor: View {
     @State private var rows: [TVLibraryLayoutItem]
     @State private var saving = false
     @State private var error: String?
+    @FocusState private var focusedControl: Control?
+    private enum Control: Hashable {
+        case visibility(String), up(String), down(String), cancel, save
+    }
 
     init(api: TypeTypeAPI, saved: TVLibraryLayout, onSaved: @escaping (TVLibraryLayout) -> Void) {
         self.api = api.boundToCurrentAccount()
@@ -31,28 +35,62 @@ struct TVLibraryLayoutEditor: View {
                         rows[i].visible.toggle()
                     } label: {
                         Image(systemName: row.visible ? "eye" : "eye.slash")
+                            .frame(minWidth: 70)
                     }
                     .accessibilityLabel(Text(LocalizedStringKey(row.visible ? "library.layoutHide" : "library.layoutShow")))
+                    .accessibilityIdentifier("library-layout-visibility-\(row.id)")
+                    .focused($focusedControl, equals: .visibility(row.id))
                     Button {
                         move(row.id, by: -1)
-                    } label: { Image(systemName: "arrow.up") }
+                    } label: {
+                        Image(systemName: "arrow.up").frame(minWidth: 70)
+                    }
                     .accessibilityLabel("library.layoutUp")
+                    .accessibilityIdentifier("library-layout-up-\(row.id)")
+                    .focused($focusedControl, equals: .up(row.id))
                     Button {
                         move(row.id, by: 1)
-                    } label: { Image(systemName: "arrow.down") }
+                    } label: {
+                        Image(systemName: "arrow.down").frame(minWidth: 70)
+                    }
                     .accessibilityLabel("library.layoutDown")
+                    .accessibilityIdentifier("library-layout-down-\(row.id)")
+                    .focused($focusedControl, equals: .down(row.id))
                 }
                 .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The whole row forms a native navigation region, including
+                // the horizontal gap before the action buttons.
+                .focusSection()
             }
             if let error { Text(error).foregroundStyle(.orange).font(.callout) }
-            HStack {
-                Button("common.cancel") { if !saving { dismiss() } }.buttonStyle(.bordered)
-                Spacer()
+            HStack(spacing: 20) {
                 if saving { ProgressView() }
-                Button("common.save") { Task { await save() } }
-                    .buttonStyle(.borderedProminent)
+                Spacer()
+                // Both footer controls sit below the action columns, not
+                // on opposite edges of the sheet. Up from either one has
+                // a nearby native focus target in the last row.
+                Button {
+                    if !saving { dismiss() }
+                } label: {
+                    Text("common.cancel").frame(minWidth: 120)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("library-layout-cancel")
+                .focused($focusedControl, equals: .cancel)
+                Button {
+                    Task { await save() }
+                } label: {
+                    Text("common.save").frame(minWidth: 120)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("library-layout-save")
+                .focused($focusedControl, equals: .save)
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .focusSection()
         }
+        .defaultFocus($focusedControl, rows.first.map { Control.visibility($0.id) } ?? .cancel)
         .padding(54)
         .frame(maxWidth: 1050)
         .interactiveDismissDisabled(saving)
@@ -82,6 +120,12 @@ struct TVLibraryLayoutEditor: View {
         defer { saving = false }
         do {
             let proposal = saved.replacingRows(rows)
+            #if DEBUG
+            if api.origin.host == "preview.invalid" {
+                onSaved(proposal)
+                return
+            }
+            #endif
             let confirmed = try await api.setLibraryLayout(proposal)
             guard !Task.isCancelled, api.isCurrentAccount else { return }
             guard confirmed == proposal else { throw TypeTypeError.unexpectedResponse }

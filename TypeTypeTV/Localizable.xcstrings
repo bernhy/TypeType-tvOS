@@ -16722,25 +16722,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reihenfolge und Sichtbarkeit ändern. Die Auswahl wird in deinem TypeType-Konto gespeichert."
+            "value": "Im TypeType-Konto gespeichert. Die Web-Seitenleiste hat ein eigenes Layout."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Change the order and visibility. Your choices are saved in your TypeType account."
+            "value": "Saved in your TypeType account. The web sidebar has its own layout."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modifiez l’ordre et la visibilité. Vos choix sont enregistrés dans votre compte TypeType."
+            "value": "Enregistré dans votre compte TypeType. La barre latérale web a sa propre disposition."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cambia el orden y la visibilidad. Tus preferencias se guardan en tu cuenta de TypeType."
+            "value": "Guardado en tu cuenta de TypeType. La barra lateral web tiene su propio diseño."
           }
         }
       }

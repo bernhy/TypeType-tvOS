@@ -16,12 +16,15 @@ provider/feature tests with no test data should be marked n/a, not passed.
 - [ ] 2.2 – Abonnements beim Scrollen nicht automatisch austauschen.
 - [ ] 2.3 – Neue Feedgeneration: nach bis zu 90 s erscheint „Neue Videos“; manuell aktualisieren.
 - [ ] 2.4 – Pagination, Gruppen, Datum, Sortierung und Gesehen-Filter unverändert.
+- [ ] 2.5 – Vom ersten Filter nach links ins Hauptmenü, nach rechts zurück auf die zuletzt fokussierte Kachel.
 
 ## 3. Bibliothek und Links
-- [ ] 3.1 – Bibliothekslayout vom Web übernehmen; Reihenfolge und Sichtbarkeit stimmen.
-- [ ] 3.2 – Layout am TV bearbeiten (Pfeile, Auge, Speichern); zurückkehren, Fokus prüfen.
+The server stores `library` and `sidebar` independently. The v1.24 web
+interface edits only `sidebar`; it does not display the app Library layout.
+- [ ] 3.1 – Kleines Zahnrad neben Bibliothek in der Unternavigation öffnen; kein Layout-Button in den einzelnen Listen.
+- [ ] 3.2 – Layout am TV bearbeiten (Pfeile, Auge, Speichern); von beiden unteren Buttons nach oben in die letzte Zeile navigieren.
 - [ ] 3.3 – Ausgewählten Bereich ausblenden; Fokus wechselt auf sichtbaren Bereich.
-- [ ] 3.4 – App neu starten: Layout bleibt; Web synchronisiert, fremde Bereiche bleiben erhalten.
+- [ ] 3.4 – App neu starten: Layout bleibt; optional authentifizierten GET /api/settings/layouts/library prüfen, fremde Bereiche bleiben erhalten. Web-Seitenleiste bleibt unverändert.
 - [ ] 3.5 – Bestehende Playlist-Mitgliedschaft nach Änderung im Web nicht doppelt hinzufügen.
 - [ ] 3.6 – Normale Textsuche und eingefügten YouTube-Videolink prüfen.
 - [ ] 3.7 – YouTube-Kanal- und Playlist-Link öffnen.
@@ -38,13 +41,16 @@ provider/feature tests with no test data should be marked n/a, not passed.
 - [ ] 4.8 – Ansehen fortsetzen: als angesehen markieren und sofort OK / Play-Pause.
 
 ## 5. An Apple TV senden (optional)
-- [ ] 5.1 – Geräteeinstellung einschalten, Web im selben Konto sieht Apple TV.
-- [ ] 5.2 – Video an TV senden: startet; erstes Video zeigt Titel nach Metadaten.
+The v1.24 web client does not expose a TypeType remote sender. Use an
+authenticated same-account API client or the browser developer console;
+a direct browser navigation omits the Authorization bearer token.
+- [ ] 5.1 – Geräteeinstellung einschalten; authentifizierter GET /api/remote/devices im selben Konto sieht Apple TV.
+- [ ] 5.2 – POST /api/remote/devices/{deviceId}/commands mit kind open und Video-URL: startet; erstes Video zeigt Titel nach Metadaten.
 - [ ] 5.3 – Zwei Videos anhängen, eines als Nächstes einfügen; laufendes Video wird nicht neu gestartet.
 - [ ] 5.4 – Nächstes/vorheriges Video, Ende und Back in der temporären Queue.
 - [ ] 5.5 – Bei laufendem lokalem Video: Sendebefehl wird erst nach Rückkehr übernommen.
 - [ ] 5.6 – Konto wechseln, App in Hintergrund, Empfang ausschalten; kein Empfang aus altem Konto.
-- [ ] 5.7 – Web-Verbindungsstatus/aktuelle Position und Wiederverbindung nach Serverneustart prüfen.
+- [ ] 5.7 – Geräte-API-Status/aktuelle Position und Wiederverbindung nach Serverneustart prüfen.
 
 Erfolgreich: ___ / ___
 

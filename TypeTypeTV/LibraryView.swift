@@ -29,9 +29,19 @@ struct LibraryView: View {
     @State private var layout = TVLibraryLayout(items: [])
     @State private var layoutLoaded = false
     @State private var editingLayout = false
+    @State private var layoutReturnDestination: TVLibraryDestination?
     @FocusState private var focusedLayout: Bool
+    private var canEditLayout: Bool {
+        #if DEBUG
+        if api.origin.host == "preview.invalid" { return true }
+        #endif
+        return layoutLoaded && !api.isGuestSession
+    }
     private var visibleLayoutRows: [TVLibraryLayoutItem] {
-        api.isGuestSession ? TVLibraryLayout.defaults.filter { $0.id != "dislikes" } :
+        #if DEBUG
+        if api.origin.host == "preview.invalid" { return layout.rows.filter(\.visible) }
+        #endif
+        return api.isGuestSession ? TVLibraryLayout.defaults.filter { $0.id != "dislikes" } :
             layout.rows.filter(\.visible)
     }
     private var visibleDestinations: [TVLibraryDestination] {
@@ -53,7 +63,7 @@ struct LibraryView: View {
         listHeaderFocus.target(in: visibleVideos.map(\.url))
     }
     private var headerHasFocus: Bool {
-        focusedPlayAll || focusedRefresh || focusedEditPlaylist || focusedDeletePlaylist || focusedLayout
+        focusedPlayAll || focusedRefresh || focusedEditPlaylist || focusedDeletePlaylist
     }
     @FocusState private var focusedEditPlaylist: Bool
     @FocusState private var focusedDeletePlaylist: Bool
@@ -133,17 +143,6 @@ struct LibraryView: View {
                             .buttonStyle(.borderedProminent)
                             .focused($focusedPlayAll)
                             .accessibilityIdentifier("library-play-all")
-                        }
-                        if layoutLoaded && !api.isGuestSession {
-                            Button {
-                                editingLayout = true
-                            } label: {
-                                Image(systemName: "slider.horizontal.3")
-                            }
-                            .buttonStyle(.bordered)
-                            .accessibilityLabel("library.layoutTitle")
-                            .accessibilityIdentifier("library-layout")
-                            .focused($focusedLayout)
                         }
                         Button {
                             Task { await refresh() }
@@ -370,7 +369,7 @@ struct LibraryView: View {
             if preferredVideoID != nil || focusContentAfterLoad { return }
             await Task.yield()
             guard !Task.isCancelled, !focusContentAfterLoad,
-                  focusedVideoURL == nil, !focusedRefresh else { return }
+                  focusedVideoURL == nil, !focusedRefresh, !focusedLayout else { return }
             focusedDestination = selected
         }
         .task(id: selected) {
@@ -384,7 +383,7 @@ struct LibraryView: View {
             lastLoadedDestination = requested
         }
         .onExitCommand {
-            if focusedDestination != nil {
+            if focusedDestination != nil || focusedLayout {
                 onRevealMenu()
             } else if let first = TVVideoGridBackPolicy.firstTarget(
                 focused: focusedVideoURL, first: visibleVideos.first?.url
@@ -429,13 +428,23 @@ struct LibraryView: View {
                 }
             }
         }
-        .sheet(isPresented: $editingLayout) {
+        .sheet(isPresented: $editingLayout, onDismiss: {
+            if let fallback = layoutReturnDestination {
+                layoutReturnDestination = nil
+                focusedLayout = false
+                focusedDestination = fallback
+            } else {
+                // The single stable rail button remains the native sheet
+                // origin regardless of the currently displayed collection.
+                focusedLayout = true
+            }
+        }) {
             TVLibraryLayoutEditor(api: api, saved: layout) { confirmed in
                 layout = confirmed
                 if !visibleDestinations.contains(selected),
                    let fallback = visibleDestinations.first {
                     selected = fallback
-                    focusedDestination = fallback
+                    layoutReturnDestination = fallback
                     detailReturnVideoID = nil
                     railReturnVideoID = nil
                     listHeaderFocus = TVListHeaderFocusMemory()
@@ -530,11 +539,37 @@ struct LibraryView: View {
 
     private var secondaryRail: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(preferPlaylists ? TVL10n.value("nav.playlists") :
-                    TVL10n.value("nav.library"))
-                .font(.system(size: 27, weight: .bold))
-                .padding(.top, 44)
-                .padding(.bottom, 10)
+            HStack(spacing: 4) {
+                Text(preferPlaylists ? TVL10n.value("nav.playlists") :
+                        TVL10n.value("nav.library"))
+                    .font(.system(size: 27, weight: .bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 0)
+                if canEditLayout {
+                    Button {
+                        layoutReturnDestination = nil
+                        editingLayout = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 22, weight: .medium))
+                            .frame(width: 40, height: 44)
+                            .modifier(TVRailRowHighlight(focused: focusedLayout, selected: false))
+                    }
+                    .buttonStyle(TVRailButtonStyle())
+                    .focusEffectDisabled(true)
+                    .focused($focusedLayout)
+                    .accessibilityLabel("library.layoutTitle")
+                    .accessibilityIdentifier("library-layout")
+                    .onMoveCommand { direction in
+                        if direction == .left { onRevealMenu() }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.top, 38)
+            .padding(.bottom, 5)
+            .focusSection()
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(visibleLayoutRows) { row in

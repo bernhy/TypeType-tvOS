@@ -45,6 +45,9 @@ struct TVSubscriptionFeedView: View {
             Label(groupTitle, systemImage: "folder").lineLimit(1)
         }
         .focused($focusedHeader, equals: .group)
+        .onMoveCommand { direction in
+            if direction == .left { revealMenuFromHeader() }
+        }
         .accessibilityIdentifier("subscriptions-feed-group")
     }
     @State private var dateRange: TVSubscriptionFeedDateRange = .all
@@ -129,6 +132,9 @@ struct TVSubscriptionFeedView: View {
                     .buttonStyle(.bordered)
                     .disabled(watchedSettingSaving)
                     .focused($focusedHeader, equals: .watched)
+                    .onMoveCommand { direction in
+                        if direction == .left && groups == nil { revealMenuFromHeader() }
+                    }
                     .accessibilityIdentifier("subscriptions-feed-watched")
 
                     Picker("subscriptions.feedOrder", selection: $feedOrder) {
@@ -137,6 +143,13 @@ struct TVSubscriptionFeedView: View {
                     }
                     .pickerStyle(.menu)
                     .focused($focusedHeader, equals: .order)
+                    .onMoveCommand { direction in
+                        // While a preference write disables the watched
+                        // button, Order may temporarily be the leftmost control.
+                        if direction == .left && groups == nil && watchedSettingSaving {
+                            revealMenuFromHeader()
+                        }
+                    }
                     .accessibilityIdentifier("subscriptions-feed-order")
 
                     Picker("subscriptions.feedDate", selection: $dateRange) {
@@ -443,6 +456,14 @@ struct TVSubscriptionFeedView: View {
         }
         }
         } // GeometryReader keeps the grid width constant across menu zoom.
+    }
+
+    private func revealMenuFromHeader() {
+        // Only the leftmost available header control crosses the boundary.
+        // Preserve the grid focus saved before the header was entered.
+        railReturnVideoID = headerReturnVideoID ?? railReturnVideoID ?? visibleVideos.first?.url
+        detailReturnVideoID = nil
+        onRevealMenu()
     }
 
     @MainActor

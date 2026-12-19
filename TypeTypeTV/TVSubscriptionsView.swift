@@ -99,7 +99,7 @@ struct TVSubscriptionsView: View {
                     .focusSection()
                     .defaultFocus(
                         $focusedSubscription, selectedChannelURL,
-                        priority: .userInitiated
+                        priority: preferredVideoID == nil ? .userInitiated : .automatic
                     )
             }
             GeometryReader { viewport in

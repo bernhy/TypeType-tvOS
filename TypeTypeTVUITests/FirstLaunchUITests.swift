@@ -1606,6 +1606,48 @@ final class TypeTypeTVUITests: XCTestCase {
                       "Back from Library rail must go to Library icon")
     }
 
+    func testLibraryLayoutGearAndFooterNativeFocus() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "library", "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        let first = app.buttons["library-nav-watch-later"]
+        let gear = app.buttons["library-layout"]
+        XCTAssertTrue(waitForFocus(first, timeout: 20))
+        XCTAssertTrue(gear.exists)
+        XCTAssertLessThanOrEqual(gear.frame.maxX, first.frame.maxX + 20,
+                                 "The layout editor belongs to the secondary rail")
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(gear), "Up from the first section must reach the gear")
+        XCUIRemote.shared.press(.select)
+        let firstAction = app.buttons["library-layout-visibility-watch-later"]
+        XCTAssertTrue(waitForFocus(firstAction, timeout: 8))
+        let lastActions = ["visibility", "up", "down"].map {
+            app.buttons["library-layout-\($0)-playlists"]
+        }
+        let cancel = app.buttons["library-layout-cancel"]
+        let save = app.buttons["library-layout-save"]
+        for _ in 0..<4 { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(waitForAnyFocus({ lastActions }))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForAnyFocus({ [cancel, save] }))
+        if !cancel.hasFocus { XCUIRemote.shared.press(.left) }
+        XCTAssertTrue(waitForFocus(cancel))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForAnyFocus({ lastActions }),
+                      "Cancel must reach the last row with one Up")
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForAnyFocus({ [cancel, save] }))
+        if !save.hasFocus { XCUIRemote.shared.press(.right) }
+        XCTAssertTrue(waitForFocus(save))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForAnyFocus({ lastActions }),
+                      "Save must reach the last row with one Up")
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForFocus(gear), "Closing the editor restores its rail origin")
+    }
+
     func testSubscriptionsFeedNativeFiltersStartWithVideoFocus() throws {
         let app = XCUIApplication()
         app.launchArguments = [
@@ -1632,6 +1674,15 @@ final class TypeTypeTVUITests: XCTestCase {
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForFocus(first),
                       "Down must return into the grid using native focus")
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(watched))
+        XCUIRemote.shared.press(.left)
+        let main = app.buttons["main-nav-subscriptions"]
+        XCTAssertTrue(waitForFocus(main),
+                      "Left at the header boundary must reveal the main menu")
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(first),
+                      "Returning from the global menu restores the saved video")
     }
 
     func testSubscriptionsFocusChainAndRemoteBack() throws {
