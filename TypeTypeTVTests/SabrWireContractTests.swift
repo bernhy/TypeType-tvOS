@@ -191,10 +191,19 @@ final class SabrWireContractTests: XCTestCase {
         let maxed = SabrBufferSettings(forwardSeconds: 999, backSeconds: 999,
                                        cacheMiB: 9999)
         XCTAssertEqual(maxed.forwardSeconds, 600)
-        XCTAssertEqual(maxed.backSeconds, 300)
+        XCTAssertEqual(maxed.backSeconds, 600)
         XCTAssertEqual(maxed.cacheMiB, 1024)
+        XCTAssertEqual(SabrBufferSettings.durationChoices, [30, 60, 120, 180, 300, 600])
+        for seconds in SabrBufferSettings.durationChoices {
+            let buffer = SabrBufferSettings(forwardSeconds: seconds, backSeconds: seconds)
+            XCTAssertEqual(buffer.forwardSeconds, seconds)
+            XCTAssertEqual(buffer.backSeconds, seconds)
+        }
+        let minimum = SabrBufferSettings(forwardSeconds: 1, backSeconds: 1)
+        XCTAssertEqual(minimum.forwardSeconds, 30)
+        XCTAssertEqual(minimum.backSeconds, 30)
 
-        let live = SabrBufferSettings(forwardSeconds: 600, backSeconds: 300,
+        let live = SabrBufferSettings(forwardSeconds: 600, backSeconds: 600,
                                       cacheMiB: 512, live: true)
         XCTAssertEqual(live.forwardSeconds, 12)
         XCTAssertEqual(live.backSeconds, 15)
@@ -235,6 +244,16 @@ final class SabrWireContractTests: XCTestCase {
             requestedBufferGoalMs: 900_000
         )
         XCTAssertEqual(clamped.bufferGoalMs, 600_000)
+
+        let longRewind = SabrWindowRequest(
+            SabrSelection(video: video, audio: audio), generation: 3,
+            positionMs: 2_000, ranges: [], buffer: maxed,
+            requestedBufferGoalMs: 20_000
+        )
+        let rewindJSON = try JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(longRewind)) as? [String: Any]
+        XCTAssertEqual(rewindJSON?["backBufferMs"] as? Int, 600_000)
+        XCTAssertEqual(rewindJSON?["bufferGoalMs"] as? Int, 20_000)
     }
 
     func testBufferPreferencesUseNewDefaultsWithoutReplacingStoredValues() throws {
@@ -252,6 +271,9 @@ final class SabrWireContractTests: XCTestCase {
         prefs.removeObject(forKey: "typetype.bufferForwardSeconds")
         XCTAssertEqual(SabrBufferSettings.preferences(defaults: prefs),
                        SabrBufferSettings(forwardSeconds: 600, backSeconds: 60, cacheMiB: 512))
+        prefs.set(600, forKey: "typetype.bufferBackSeconds")
+        XCTAssertEqual(SabrBufferSettings.preferences(defaults: prefs).backSeconds, 600)
+        XCTAssertEqual(SabrBufferSettings.preferences(live: true, defaults: prefs).backSeconds, 15)
     }
 
     func testDiskCacheReusesSegmentAndClearsTemporaryFiles() async throws {
@@ -466,14 +488,9 @@ final class SabrWireContractTests: XCTestCase {
 
     func testSettingsCategoryRailHasAndroidInspiredGroups() {
         let all = TVSettingsGroup.allCases
-        XCTAssertEqual(all.first, .playback)
-        XCTAssertEqual(all.dropFirst().first, .sponsor)
+        XCTAssertEqual(all, [.sponsor, .content, .blocked, .device, .language, .account, .instance, .about])
         XCTAssertEqual(TVSettingsGroup.sponsor.titleKey, "sponsor.title")
-        XCTAssertTrue(all.contains(.content))
-        XCTAssertTrue(all.contains(.device))
-        XCTAssertTrue(all.contains(.language))
-        XCTAssertTrue(all.contains(.instance))
-        XCTAssertEqual(all.last, .about)
+        XCTAssertEqual(TVSettingsGroup.device.titleKey, "settings.groupDevice")
     }
 
     func testPackagedLanguagesAndRuntimeTranslations() {
@@ -565,6 +582,38 @@ final class SabrWireContractTests: XCTestCase {
         }
         XCTAssertEqual(offline, bytes)
         await cache.clear()
+    }
+
+    func testConfiguredRewindHorizonPrioritizesPastFragmentsWithoutSacrificingFuture() async throws {
+        for seconds in [300, 600] {
+            let buffer = SabrBufferSettings(backSeconds: seconds, cacheMiB: 64)
+            let cache = SabrFragmentCache(maxMiB: buffer.cacheMiB,
+                                          backBufferMs: buffer.backMilliseconds)
+            let bytes = Data(repeating: 0xAB, count: 23 * 1_048_576)
+            // Recent media is deliberately least recently used. The farther
+            // fragment is outside 300s, but inside the 600s rewind horizon.
+            _ = try await cache.data(for: "recent") { bytes }
+            await cache.recordCachedMedia(SabrMediaReference(
+                url: "recent", itag: 137, startMs: 600_000, durationMs: 4_000))
+            _ = try await cache.data(for: "farther") { bytes }
+            await cache.recordCachedMedia(SabrMediaReference(
+                url: "farther", itag: 137, startMs: 290_000, durationMs: 4_000))
+            _ = await cache.prefetchSnapshot(audioItag: 140, videoItag: 137,
+                                              positionMs: 700_000)
+            let before = await cache.cachedRanges(retainFromMs: 0)
+            XCTAssertTrue(before.contains { $0.startMs == 290_000 },
+                          "Extra past media stays usable until space is needed")
+            _ = try await cache.data(for: "future") { bytes }
+            await cache.recordCachedMedia(SabrMediaReference(
+                url: "future", itag: 137, startMs: 700_000, durationMs: 4_000))
+            let after = await cache.cachedRanges(retainFromMs: 0)
+            XCTAssertTrue(after.contains { $0.startMs == 700_000 })
+            XCTAssertTrue(after.contains { $0.startMs == (seconds == 300 ? 600_000 : 290_000) })
+            XCTAssertFalse(after.contains { $0.startMs == (seconds == 300 ? 290_000 : 600_000) })
+            let used = await cache.bytesInUse
+            XCTAssertEqual(used, 2 * bytes.count)
+            await cache.clear()
+        }
     }
 
     func testSabrMailboxIsOrderedAndDrainsBeforeFinishing() async throws {

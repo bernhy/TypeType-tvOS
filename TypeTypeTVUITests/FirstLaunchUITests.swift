@@ -501,24 +501,26 @@ final class TypeTypeTVUITests: XCTestCase {
         }
     }
 
-    func testSettingsPlaybackRightOpensControlColumn() throws {
+    func testSettingsDeviceRightOpensControlColumn() throws {
         let app = XCUIApplication()
         app.launchArguments = [
             "-TypeTypeTVPreview", "settings",
             "-typetype.uiLanguage", "de"
         ]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Videoqualität"].waitForExistence(timeout: 20))
-        let first = app.descendants(matching: .any)["settings-first-playback"]
-        XCTAssertTrue(first.exists)
+        let group = app.buttons["settings-group-device"]
+        XCTAssertTrue(group.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["settings-group-playback"].exists)
+        XCTAssertTrue(waitForFocus(group),
+                      "Settings must enter the combined local Apple TV category")
+        let focus = app.staticTexts["device-focus-state"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 5))
         XCUIRemote.shared.press(.right)
-        XCTAssertTrue(first.hasFocus,
-                      "Right from Settings/Wiedergabe must focus the actual toggle")
+        XCTAssertTrue(waitForLabel(focus, expected: "device.skip"),
+                      "Right must enter the first device control, not the video quality card")
         XCUIRemote.shared.press(.down)
-        // The 4K resolution menu is the next control. Do not get trapped in
-        // the outer global rail or on an invisible group focus rectangle.
-        let selectedGroup = app.buttons["settings-group-playback"]
-        XCTAssertFalse(selectedGroup.hasFocus)
+        XCTAssertTrue(waitForLabel(focus, expected: "device.remoteQueue"))
+        XCTAssertFalse(group.hasFocus)
     }
 
     func testSettingsSelectEntersControlsAndLeftReturnsToSelectedGroup() throws {
@@ -527,18 +529,18 @@ final class TypeTypeTVUITests: XCTestCase {
             "-TypeTypeTVPreview", "settings", "-typetype.uiLanguage", "de"
         ]
         app.launch()
-        let group = app.buttons["settings-group-playback"]
-        let first = app.buttons["settings-first-playback"]
+        let group = app.buttons["settings-group-device"]
+        let focus = app.staticTexts["device-focus-state"]
         XCTAssertTrue(group.waitForExistence(timeout: 20))
-        XCTAssertTrue(first.exists)
+        XCTAssertTrue(waitForFocus(group))
+        XCTAssertTrue(focus.waitForExistence(timeout: 5))
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(first.hasFocus,
-                      "Select on Wiedergabe must enter its content column")
+        XCTAssertTrue(waitForLabel(focus, expected: "device.skip"))
         XCUIRemote.shared.press(.left)
-        XCTAssertTrue(group.hasFocus,
+        XCTAssertTrue(waitForFocus(group),
                       "Left must return to the selected Settings group")
         XCUIRemote.shared.press(.right)
-        XCTAssertTrue(first.hasFocus,
+        XCTAssertTrue(waitForLabel(focus, expected: "device.skip"),
                       "Right must re-enter the same content column")
     }
 
@@ -549,17 +551,18 @@ final class TypeTypeTVUITests: XCTestCase {
         ]
         app.launch()
         let sponsorGroup = app.buttons["settings-group-sponsor"]
-        let playbackGroup = app.buttons["settings-group-playback"]
+        let deviceGroup = app.buttons["settings-group-device"]
         let refresh = app.buttons["sponsor-refresh"]
         XCTAssertTrue(sponsorGroup.waitForExistence(timeout: 20))
-        XCTAssertTrue(playbackGroup.exists)
+        XCTAssertTrue(deviceGroup.exists)
+        XCTAssertFalse(app.buttons["settings-group-playback"].exists)
         XCTAssertTrue(refresh.waitForExistence(timeout: 10))
         XCTAssertTrue(waitForFocus(sponsorGroup),
                       "SponsorBlock must open as a selected settings category")
         XCTAssertTrue(app.staticTexts["Kategorien"].exists)
         XCTAssertTrue(app.staticTexts["Weitere Optionen"].exists)
         XCTAssertFalse(app.buttons["SponsorBlock konfigurieren"].exists,
-                       "There must no longer be a modal launcher in Playback")
+                       "There must not be a modal launcher for SponsorBlock")
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForFocus(refresh),
                       "Right from SponsorBlock must enter the content column")
@@ -732,17 +735,36 @@ final class TypeTypeTVUITests: XCTestCase {
         add(screenshot)
     }
 
-    func testGermanSettingsPlaybackPanelScreenshot() throws {
+    func testGermanSettingsVideoQualityAtEndOfDevicePanelScreenshot() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-TypeTypeTVPreview", "settings",
+        app.launchArguments = ["-TypeTypeTVPreview", "settings-device",
                                "-typetype.uiLanguage", "de"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Wiedergabe"].firstMatch.waitForExistence(timeout: 20))
+        let group = app.buttons["settings-group-device"]
+        let focus = app.staticTexts["device-focus-state"]
+        let software = app.buttons["device.software"]
+        XCTAssertTrue(group.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitForFocus(group))
+        XCTAssertTrue(app.staticTexts["Diese Einstellungen gelten nur auf diesem Apple TV und werden nicht mit dem TypeType-Konto synchronisiert."].exists)
+        XCTAssertFalse(app.buttons["settings-group-playback"].exists)
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForLabel(focus, expected: "device.skip"))
+        // Traverse the actual native focus path through all device sections,
+        // including the readable hardware diagnostics, to the moved card.
+        for _ in 0..<40 {
+            if software.exists && software.hasFocus { break }
+            XCUIRemote.shared.press(.down)
+        }
+        XCTAssertTrue(waitForFocus(software),
+                      "Video quality must be reachable beneath hardware diagnostics")
         XCTAssertTrue(app.staticTexts["Videoqualität"].firstMatch.exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "TypeType-tvOS-Einstellungen-Wiedergabe-DE"
+        shot.name = "TypeType-tvOS-Einstellungen-AppleTV-Videoqualitaet-DE"
         shot.lifetime = .keepAlways
         add(shot)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForLabel(focus, expected: "device.resolution"),
+                      "The maximum resolution picker must be reachable")
     }
 
     func testGermanSettingsContentPanelScreenshot() throws {
@@ -1469,12 +1491,12 @@ final class TypeTypeTVUITests: XCTestCase {
         let settings = app.buttons["main-nav-settings"]
         XCTAssertTrue(waitForFocus(settings))
         XCUIRemote.shared.press(.right)
-        let playbackGroup = app.buttons["settings-group-playback"]
-        XCTAssertTrue(playbackGroup.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForFocus(playbackGroup),
+        let deviceGroup = app.buttons["settings-group-device"]
+        XCTAssertTrue(deviceGroup.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForFocus(deviceGroup),
                       "Right on main Settings should focus the Settings subnavigation")
         Thread.sleep(forTimeInterval: 0.6)
-        XCTAssertTrue(waitForFocus(playbackGroup),
+        XCTAssertTrue(waitForFocus(deviceGroup),
                       "Settings must retain focus after the main rail collapses")
         XCTAssertFalse(settings.hasFocus,
                        "The main rail must not reclaim focus after Right")
@@ -1498,9 +1520,9 @@ final class TypeTypeTVUITests: XCTestCase {
         moveDownMainRail(app, to: "settings")
         XCTAssertTrue(waitForFocus(settings))
         XCUIRemote.shared.press(.select)
-        let playbackGroup = app.buttons["settings-group-playback"]
-        XCTAssertTrue(playbackGroup.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForFocus(playbackGroup),
+        let deviceGroup = app.buttons["settings-group-device"]
+        XCTAssertTrue(deviceGroup.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForFocus(deviceGroup),
                       "Opening Settings must focus its selected subnavigation, not the main rail")
     }
 

@@ -4,7 +4,10 @@ import CryptoKit
 /// Local buffering preferences. Each stream still obeys the existing TypeType
 /// SABR window protocol and may be limited by server-side window ceilings.
 struct SabrBufferSettings: Equatable {
-    static let defaultForwardSeconds = 600
+    static let minimumVODSeconds = 30
+    static let maximumVODSeconds = 600
+    static let durationChoices = [minimumVODSeconds, 60, 120, 180, 300, maximumVODSeconds]
+    static let defaultForwardSeconds = maximumVODSeconds
     static let defaultBackSeconds = 120
     static let defaultCacheMiB = 1024
 
@@ -16,8 +19,10 @@ struct SabrBufferSettings: Equatable {
          backSeconds: Int = SabrBufferSettings.defaultBackSeconds,
          cacheMiB: Int = SabrBufferSettings.defaultCacheMiB,
          live: Bool = false) {
-        self.forwardSeconds = live ? 12 : min(600, max(30, forwardSeconds))
-        self.backSeconds = live ? 15 : min(300, max(30, backSeconds))
+        self.forwardSeconds = live ? 12 :
+            min(Self.maximumVODSeconds, max(Self.minimumVODSeconds, forwardSeconds))
+        self.backSeconds = live ? 15 :
+            min(Self.maximumVODSeconds, max(Self.minimumVODSeconds, backSeconds))
         self.cacheMiB = min(1024, max(64, cacheMiB))
     }
 
@@ -157,6 +162,7 @@ actor SabrFragmentCache {
     }
 
     let capacityBytes: Int
+    private let backBufferMs: Int64
     private let directory: URL
     private var entries: [String: Entry] = [:]
     private var pending: [String: Task<Data, Error>] = [:]
@@ -188,8 +194,10 @@ actor SabrFragmentCache {
     private var verifiedDiskReadMilliseconds = 0.0
     #endif
 
-    init(maxMiB: Int, cacheDirectory: URL? = nil) {
+    init(maxMiB: Int, backBufferMs: Int = SabrBufferSettings.defaultBackSeconds * 1_000,
+         cacheDirectory: URL? = nil) {
         capacityBytes = max(64, min(1024, maxMiB)) * 1_048_576
+        self.backBufferMs = Int64(max(0, backBufferMs))
         // An injectable private directory makes on-disk corruption and
         // eviction behavior testable without exposing internal cache paths.
         directory = cacheDirectory ?? FileManager.default.temporaryDirectory
@@ -223,7 +231,8 @@ actor SabrFragmentCache {
     }
 
     /// A snapshot of actual retained bytes, not a server-advertised range.
-    /// Past fragments remain reusable until capacity pressure evicts them.
+    /// Past fragments remain reusable until capacity pressure evicts them;
+    /// the configured back-buffer target gives recent played media priority.
     func prefetchSnapshot(audioItag: Int, videoItag: Int, positionMs: Int64)
         -> (throughMs: Int64, bytesInUse: Int, forwardBytes: Int,
             audioThroughMs: Int64, retainedVideoThroughMs: Int64) {
@@ -627,19 +636,27 @@ actor SabrFragmentCache {
         try? FileManager.default.removeItem(at: directory)
     }
 
+    /// Only consulted during the existing capacity-pressure scan.
+    /// Prioritize past media outside the configured rewind horizon before
+    /// any inside it. All played media still yields to unread media, and
+    /// spare capacity may keep older fragments for fast local replay.
+    private func evictionPriority(_ entry: Entry) -> Int {
+        guard let media = entry.media else { return 3 }
+        guard isPast(entry) else { return 2 }
+        let floor = max(0, evictionPlayheadMs - backBufferMs)
+        return media.startMs + media.durationMs <= floor ? 0 : 1
+    }
+
     private func evictUntilAvailable(_ count: Int) {
         while used + count > capacityBytes {
             // A recently read past fragment must not evict an unread future
             // fragment merely because the latter has an older LRU timestamp.
             guard let oldest = entries.min(by: { lhs, rhs in
-                let leftPast = isPast(lhs.value)
-                let rightPast = isPast(rhs.value)
-                if leftPast != rightPast { return leftPast }
-                // Initialization must survive with the compressed fragments,
-                // or an otherwise full buffer cannot be decoded offline.
-                let leftMedia = lhs.value.media != nil
-                let rightMedia = rhs.value.media != nil
-                if leftMedia != rightMedia { return leftMedia }
+                // Initialization ranks last so cached compressed fragments
+                // remain decodable; recent played media yields to future media.
+                let lhsPriority = evictionPriority(lhs.value)
+                let rhsPriority = evictionPriority(rhs.value)
+                if lhsPriority != rhsPriority { return lhsPriority < rhsPriority }
                 return lhs.value.access < rhs.value.access
             }) else { break }
             try? FileManager.default.removeItem(at: oldest.value.file)

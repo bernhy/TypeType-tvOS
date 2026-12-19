@@ -48,7 +48,7 @@ struct RootView: View {
                         case "settings-account", "settings-account-profiles": return .account
                         case "settings-instance": return .instance
                         case "settings-about": return .about
-                        default: return .playback
+                        default: return .device
                         }
                     }()
                 )

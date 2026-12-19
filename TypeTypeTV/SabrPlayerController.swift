@@ -458,7 +458,8 @@ final class SabrPlayerController: ObservableObject {
         playbackFinished = false
         state = TVL10n.value("player.connecting")
         let settings = SabrBufferSettings.preferences(live: TVLiveStreamDisplayPolicy.isOngoing(video))
-        segmentCache = SabrFragmentCache(maxMiB: settings.cacheMiB)
+        segmentCache = SabrFragmentCache(maxMiB: settings.cacheMiB,
+                                         backBufferMs: settings.backMilliseconds)
         let epoch = playbackEpoch
         running = Task {
             await run(api: api, video: video, explicitPositionMs: positionMs,
@@ -976,7 +977,8 @@ final class SabrPlayerController: ObservableObject {
         // whether this is a local seek or a new server generation.
         let buffer = SabrBufferSettings.preferences(live: TVLiveStreamDisplayPolicy.isOngoing(video))
         if segmentCache == nil {
-            segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
+            segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB,
+                                             backBufferMs: buffer.backMilliseconds)
         }
         playbackPositionMs = targetMs
         positionMs = targetMs
@@ -1117,7 +1119,8 @@ final class SabrPlayerController: ObservableObject {
                       snapshot.bytesInUse, snapshot.throughMs)
             } else {
                 let previousCache = segmentCache
-                segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
+                segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB,
+                                                 backBufferMs: buffer.backMilliseconds)
                 cachedThroughMs = targetMs
                 cachedAudioThroughMs = targetMs
                 retainedVideoThroughMs = targetMs
@@ -1918,7 +1921,8 @@ final class SabrPlayerController: ObservableObject {
                     retainedVideoThroughMs = playbackStart
                     diskCacheBytes = 0
                     if let oldCache = segmentCache { await oldCache.clear() }
-                    segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
+                    segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB,
+                                                     backBufferMs: buffer.backMilliseconds)
                 }
             }
         } catch is CancellationError {
@@ -2757,7 +2761,8 @@ final class SabrPlayerController: ObservableObject {
                 guard !Task.isCancelled, playbackEpoch == consumeEpoch else {
                     throw CancellationError()
                 }
-                segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB)
+                segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB,
+                                                 backBufferMs: buffer.backMilliseconds)
                 state = TVL10n.value("player.session")
             }
         }

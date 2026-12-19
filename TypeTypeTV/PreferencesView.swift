@@ -55,7 +55,7 @@ struct PreferencesView: View {
 
 
     init(api: TypeTypeAPI, onDisconnect: @escaping () -> Void,
-         initialGroup: TVSettingsGroup = .playback,
+         initialGroup: TVSettingsGroup = .device,
          focusRequest: Int = 0,
          autoPresentAddAccount: Bool = false,
          onAccountChanged: @escaping () -> Void = {},
@@ -96,8 +96,24 @@ struct PreferencesView: View {
                     Text(TVL10n.value(group.subtitleKey))
                         .font(.callout)
                         .foregroundStyle(TTTheme.muted)
+                    if group == .device {
+                        Text("settings.localDeviceScope")
+                            .font(.callout)
+                            .foregroundStyle(TTTheme.muted)
+                    }
                 }
                 .padding(.leading, 10)
+                #if DEBUG
+                .overlay(alignment: .topLeading) {
+                    if group == .device && api.origin.host == "preview.invalid" {
+                        // Picker highlights may not expose XCUIElement.hasFocus.
+                        Text(focusedControl ?? "none")
+                            .font(.system(size: 1))
+                            .foregroundStyle(.clear)
+                            .accessibilityIdentifier("device-focus-state")
+                    }
+                }
+                #endif
 
                 ScrollView(.vertical) {
                     VStack(alignment: .leading, spacing: 24) {
@@ -288,7 +304,6 @@ struct PreferencesView: View {
     @MainActor
     private func firstTarget(for item: TVSettingsGroup) -> String {
         switch item {
-        case .playback: return "playback.software"
         case .sponsor: return "sponsor.refresh"
         case .content:
             return remote == nil ? "content.retry" :
@@ -315,7 +330,6 @@ struct PreferencesView: View {
     @ViewBuilder
     private var groupContent: some View {
         switch group {
-        case .playback: playbackPanel
         case .sponsor:
             TVSponsorBlockSettingsView(api: api,
                                        focus: $focusedControl,
@@ -332,28 +346,25 @@ struct PreferencesView: View {
         }
     }
 
-    private var playbackPanel: some View {
-        VStack(spacing: 24) {
-            TVSettingsCard("settings.videoQuality", summary: "settings.localDeviceScope") {
-                TVSettingsSwitchRow(
-                    "settings.allowSoftware", isOn: $allowSoftware,
-                    focus: $focusedControl, focusID: "playback.software",
-                    accessibilityID: "settings-first-playback"
-                )
-                Text("settings.softwareWarning")
-                    .font(.caption).foregroundStyle(TTTheme.muted)
-                TVSettingsMenuRow(
-                    "settings.maxResolution", selection: $maxHeight,
-                    focus: $focusedControl, focusTarget: "playback.resolution"
-                ) {
-                    Text("4K").tag(2160)
-                    Text("1440p").tag(1440)
-                    Text("1080p").tag(1080)
-                    Text("720p").tag(720)
-                    Text("480p").tag(480)
-                }
-                TVSettingsHelpText("settings.maxResolutionHelp")
+    private var videoQualityCard: some View {
+        TVSettingsCard("settings.videoQuality") {
+            TVSettingsSwitchRow(
+                "settings.allowSoftware", isOn: $allowSoftware,
+                focus: $focusedControl, focusID: "device.software"
+            )
+            Text("settings.softwareWarning")
+                .font(.caption).foregroundStyle(TTTheme.muted)
+            TVSettingsMenuRow(
+                "settings.maxResolution", selection: $maxHeight,
+                focus: $focusedControl, focusTarget: "device.resolution"
+            ) {
+                Text("4K").tag(2160)
+                Text("1440p").tag(1440)
+                Text("1080p").tag(1080)
+                Text("720p").tag(720)
+                Text("480p").tag(480)
             }
+            TVSettingsHelpText("settings.maxResolutionHelp")
         }
     }
 
@@ -564,7 +575,7 @@ struct PreferencesView: View {
                     "settings.forwardBuffer", selection: $bufferForwardSeconds,
                     focus: $focusedControl, focusTarget: "device.forward"
                 ) {
-                    ForEach([30, 60, 120, 180, 300, 600], id: \.self) { seconds in
+                    ForEach(SabrBufferSettings.durationChoices, id: \.self) { seconds in
                         Text(TVL10n.formatted("common.seconds", seconds)).tag(seconds)
                     }
                 }
@@ -572,7 +583,7 @@ struct PreferencesView: View {
                     "settings.backwardBuffer", selection: $bufferBackSeconds,
                     focus: $focusedControl, focusTarget: "device.backward"
                 ) {
-                    ForEach([30, 60, 120, 180, 300], id: \.self) { seconds in
+                    ForEach(SabrBufferSettings.durationChoices, id: \.self) { seconds in
                         Text(TVL10n.formatted("common.seconds", seconds)).tag(seconds)
                     }
                 }
@@ -670,6 +681,7 @@ struct PreferencesView: View {
                 }
                 TVSettingsReadableText(key: "settings.hardwareStreamNote")
             }
+            videoQualityCard
             TVSettingsHelpText("settings.resetHelp")
             Button("settings.reset") {
                 allowSoftware = false

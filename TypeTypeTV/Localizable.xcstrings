@@ -3473,62 +3473,6 @@
         }
       }
     },
-    "settings.playback": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wiedergabe"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Playback"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lecture"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reproducción"
-          }
-        }
-      }
-    },
-    "settings.playbackHelp": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lege die maximale Videoauflösung und die erlaubte Art der Videodekodierung für diesen Apple TV fest."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Set the maximum video resolution and allowed decoding methods for this Apple TV."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Définissez la résolution vidéo maximale et les modes de décodage autorisés sur cette Apple TV."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Establece la resolución máxima de vídeo y los métodos de decodificación permitidos en este Apple TV."
-          }
-        }
-      }
-    },
     "settings.allowSoftware": {
       "localizations": {
         "de": {
@@ -3730,25 +3674,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Vorladepuffer hält kommendes Videomaterial bereit. Der Rückwärtspuffer speichert bereits abgespielte Segmente für schnelle Rücksprünge. Das Cache-Limit begrenzt den lokalen Gerätespeicher für komprimierte Mediensegmente."
+            "value": "Der Vorladepuffer hält kommendes Videomaterial bereit. Der Rückwärtspuffer bestimmt, wie weit zurückliegende Segmente bei knappem Cache bevorzugt erhalten bleiben. Das Cache-Limit begrenzt den lokalen Gerätespeicher für komprimierte Mediensegmente."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The forward buffer prepares upcoming media. The backward buffer retains played segments for quick backward seeks. The cache limit caps local device storage for compressed media segments."
+            "value": "The forward buffer prepares upcoming media. The backward buffer sets how far back played segments are prioritized for retention under cache pressure. The cache limit caps local device storage for compressed media segments."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le tampon avant prépare les données à venir. Le tampon arrière conserve les segments déjà lus pour des retours rapides. La limite du cache borne le stockage local des segments média compressés."
+            "value": "Le tampon avant prépare les données à venir. Le tampon arrière définit jusqu’à quelle distance les segments déjà lus sont conservés en priorité lorsque le cache est presque plein. La limite du cache borne le stockage local des segments média compressés."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El búfer de avance prepara los datos próximos. El búfer de retroceso conserva los segmentos ya reproducidos para retrocesos rápidos. El límite de caché restringe el almacenamiento local de segmentos multimedia comprimidos."
+            "value": "El búfer de avance prepara los datos próximos. El búfer de retroceso determina hasta qué distancia se prioriza conservar los segmentos ya reproducidos cuando escasea la caché. El límite de caché restringe el almacenamiento local de segmentos multimedia comprimidos."
           }
         }
       }
@@ -3842,25 +3786,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Größere Puffer können Aussetzer und erneutes Laden beim Zurückspringen vermeiden. Die tatsächliche Füllung hängt von Server, Datenrate und Cache-Limit ab. Für Livestreams gelten kürzere Puffer; bei normalen Videos ist der Rückwärtspuffer derzeit auf 300 Sekunden begrenzt."
+            "value": "Größere Puffer können Aussetzer und erneutes Laden beim Zurückspringen vermeiden. Die tatsächliche Füllung hängt von Server, Datenrate und Cache-Limit ab. Kommendes Videomaterial hat Vorrang; ältere Segmente bleiben bei freiem Platz verfügbar. Für Livestreams gelten kürzere Puffer."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Larger buffers can reduce interruptions and repeated loading when seeking back. Actual fill depends on the server, data rate and cache limit. Live streams use shorter buffers; for regular videos, the backward buffer is currently capped at 300 seconds."
+            "value": "Larger buffers can reduce interruptions and repeated loading when seeking back. Actual fill depends on the server, data rate and cache limit. Upcoming media takes priority; older segments remain available when there is room. Live streams use shorter buffers."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Des tampons plus grands peuvent réduire les interruptions et les rechargements lors d’un retour. Le remplissage réel dépend du serveur, du débit et de la limite du cache. Les directs utilisent des tampons plus courts ; pour les vidéos classiques, le tampon arrière est actuellement limité à 300 secondes."
+            "value": "Des tampons plus grands peuvent réduire les interruptions et les rechargements lors d’un retour. Le remplissage réel dépend du serveur, du débit et de la limite du cache. Les données à venir sont prioritaires ; les anciens segments restent disponibles s’il y a de la place. Les directs utilisent des tampons plus courts."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los búferes mayores pueden reducir cortes y nuevas descargas al retroceder. El llenado real depende del servidor, la tasa de datos y el límite de caché. Los directos usan búferes más cortos; en vídeos normales, el búfer de retroceso está limitado actualmente a 300 segundos."
+            "value": "Los búferes mayores pueden reducir cortes y nuevas descargas al retroceder. El llenado real depende del servidor, la tasa de datos y el límite de caché. Los datos próximos tienen prioridad; los segmentos antiguos siguen disponibles si hay espacio. Los directos usan búferes más cortos."
           }
         }
       }
@@ -8322,25 +8266,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gerätespezifische Optionen für Fernbedienung, SABR-Puffer, Hardware und Darstellung."
+            "value": "Gerätespezifische Optionen für Fernbedienung, SABR-Puffer, Darstellung, Hardware und Videoqualität."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Device-only controls for the remote, SABR buffer, hardware and appearance."
+            "value": "Device-specific options for the remote, SABR buffer, display, hardware and video quality."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réglages propres à cet appareil pour la télécommande, le tampon SABR, le matériel et l'affichage."
+            "value": "Options propres à l’appareil pour la télécommande, le tampon SABR, l’affichage, le matériel et la qualité vidéo."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opciones de este dispositivo para mando, búfer SABR, hardware y apariencia."
+            "value": "Opciones específicas del dispositivo para el mando, el búfer SABR, la visualización, el hardware y la calidad de vídeo."
           }
         }
       }
