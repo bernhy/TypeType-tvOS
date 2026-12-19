@@ -196,12 +196,27 @@ struct TVSubscriptionsView: View {
                         // sort and reload into one overflowing hero row.
                         HStack(spacing: 15) {
                             if supportsShorts && contentPreferences.settings?.hideShorts != true {
-                                Button("channels.videos") { showingShorts = false }
-                                    .tint(showingShorts ? TTTheme.muted : TTTheme.accent)
-                                    .focused($focusedChannelTab, equals: .videos)
-                                Button("channels.shorts") { showingShorts = true }
-                                    .tint(showingShorts ? TTTheme.accent : TTTheme.muted)
-                                    .focused($focusedChannelTab, equals: .shorts)
+                                // Keep the first tile's horizontal center inside the
+                                // Videos tab's native focus region. With intrinsic
+                                // label widths, Up chose the adjacent Shorts tab.
+                                // Widen the button labels, not the surrounding row:
+                                // no focus redirects, delays or per-card work.
+                                Button {
+                                    showingShorts = false
+                                } label: {
+                                    Text("channels.videos")
+                                        .frame(minWidth: 200)
+                                }
+                                .tint(showingShorts ? TTTheme.muted : TTTheme.accent)
+                                .focused($focusedChannelTab, equals: .videos)
+                                Button {
+                                    showingShorts = true
+                                } label: {
+                                    Text("channels.shorts")
+                                        .frame(minWidth: 200)
+                                }
+                                .tint(showingShorts ? TTTheme.accent : TTTheme.muted)
+                                .focused($focusedChannelTab, equals: .shorts)
                             }
                             Spacer(minLength: 0)
                             if !showingShorts {
