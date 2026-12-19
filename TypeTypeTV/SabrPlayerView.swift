@@ -523,10 +523,23 @@ struct SabrPlayerView: View {
         }
         return Group {
             if action == .like || action == .dislike {
-                Image(systemName: symbol)
-                    .font(.system(size: 24, weight: .medium))
-                    .frame(minWidth: 32, minHeight: 36)
-                    .accessibilityLabel(label)
+                let dislike = action == .dislike
+                let estimated = dislike && VideoAddress.youtubeID(video.url) != nil
+                let counts = engine.reactionCounts
+                HStack(spacing: 7) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 24, weight: .medium))
+                        .frame(minWidth: 32, minHeight: 36)
+                    if let count = counts.label(dislike: dislike, estimated: estimated, compact: true) {
+                        Text(count)
+                            .font(.system(size: 20, weight: .medium))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(label))
+                .accessibilityValue(Text(counts.label(dislike: dislike, estimated: estimated) ?? ""))
             } else {
                 Label(label, systemImage: symbol)
             }

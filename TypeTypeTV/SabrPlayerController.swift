@@ -229,6 +229,8 @@ final class SabrPlayerController: ObservableObject {
     @Published private(set) var playbackFinished = false
     @Published var selectionDescription = ""
     @Published private(set) var resolvedSeedTitle: String?
+    @Published private(set) var reactionCounts = TVVideoReactionCounts()
+    private var reactionCountsKey: String?
     @Published var isPlaying = false
     @Published var durationMs: Int64 = 0
     @Published private(set) var liveWindow: SabrLiveWindow?
@@ -422,6 +424,11 @@ final class SabrPlayerController: ObservableObject {
     private func prepareStart(api: TypeTypeAPI, video: VideoItem,
                               positionMs: Int64?, reusing: SabrSeekReuse?,
                               initialBootstrap: SabrBootstrap? = nil) {
+        let countsKey = api.accountIdentityScope + "|" + video.url
+        if reactionCountsKey != countsKey {
+            reactionCounts = TVVideoReactionCounts()
+            reactionCountsKey = countsKey
+        }
         stop(preservingSessionId: reusing?.sessionId)
         liveWindow = nil
         durationMs = 0
@@ -1484,28 +1491,32 @@ final class SabrPlayerController: ObservableObject {
             availableAudios = HardwareCodec.audioCandidates(from: bootstrap)
             applySubtitleInventory(bootstrap.subtitles ?? [], videoID: id,
                                    origin: api.origin, settings: settings)
-            if !isLivePlayback || availableSubtitles.isEmpty {
-                // Reuse the background Go metadata request for captions AND
-                // storyboards. No preview request on the SABR startup path.
-                subtitleInventoryTask = Task { [weak self] in
-                    guard let stream = await TVStreamMetadataCache.shared.details(for: video, api: scoped),
-                          !Task.isCancelled, scoped.isCurrentAccount,
-                          let self, self.playbackEpoch == epoch, self.currentVideo?.url == video.url,
-                          self.currentAPI?.accountIdentityScope == scoped.accountIdentityScope
-                    else { return }
-                    self.seekStoryboards = stream.previewFrames ?? []
-                    if video.title == video.id, let title = stream.title, !title.isEmpty {
-                        self.resolvedSeedTitle = title
-                    }
-                    // Reuse the same cached metadata for the restored v1.24
-                    // YouTube end screens instead of another full-page GET.
-                    if let elements = stream.endScreenElements, !elements.isEmpty {
-                        self.endScreenElements = elements
-                    }
-                    if self.availableSubtitles.isEmpty {
-                        self.applySubtitleInventory(stream.subtitles ?? [],
-                            videoID: id, origin: api.origin, settings: settings)
-                    }
+            let needsFullMetadata = !isLivePlayback || availableSubtitles.isEmpty
+            // Use the pre-existing metadata fetch; if a live stream already
+            // has subtitles, inspect the cache only (no new HTTP request).
+            subtitleInventoryTask = Task { [weak self] in
+                let stream = needsFullMetadata
+                    ? await TVStreamMetadataCache.shared.details(for: video, api: scoped)
+                    : await TVStreamMetadataCache.shared.cachedDetails(for: video, api: scoped)
+                guard let stream,
+                      !Task.isCancelled, scoped.isCurrentAccount,
+                      let self, self.playbackEpoch == epoch, self.currentVideo?.url == video.url,
+                      self.currentAPI?.accountIdentityScope == scoped.accountIdentityScope
+                else { return }
+                self.seekStoryboards = stream.previewFrames ?? []
+                let counts = TVVideoReactionCounts(stream: stream)
+                if self.reactionCounts != counts { self.reactionCounts = counts }
+                if video.title == video.id, let title = stream.title, !title.isEmpty {
+                    self.resolvedSeedTitle = title
+                }
+                // Reuse the same cached metadata for the restored v1.24
+                // YouTube end screens instead of another full-page GET.
+                if let elements = stream.endScreenElements, !elements.isEmpty {
+                    self.endScreenElements = elements
+                }
+                if self.availableSubtitles.isEmpty {
+                    self.applySubtitleInventory(stream.subtitles ?? [],
+                        videoID: id, origin: api.origin, settings: settings)
                 }
             }
             // Automatic selection prefers an actual hardware decoder, even

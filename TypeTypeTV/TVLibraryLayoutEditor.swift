@@ -87,7 +87,7 @@ struct TVLibraryLayoutEditor: View {
             guard confirmed == proposal else { throw TypeTypeError.unexpectedResponse }
             onSaved(confirmed)
         } catch is CancellationError {} catch {
-            error = error.localizedDescription
+            self.error = error.localizedDescription
         }
     }
 }

@@ -73,6 +73,9 @@ struct VideoDetailView: View {
         #endif
         return streamMetadata?.description
     }
+    private var reactionCounts: TVVideoReactionCounts { TVVideoReactionCounts(stream: streamMetadata) }
+    private var estimatedDislikes: Bool { VideoAddress.youtubeID(video.url) != nil }
+
     private var detailedVideo: VideoItem {
         TVVideoMetadata.merged(video, stream: streamMetadata)
     }
@@ -222,10 +225,12 @@ struct VideoDetailView: View {
                                     Button {
                                         Task { await changeFavorite() }
                                     } label: {
-                                        Label(TVL10n.value("action.like"),
+                                        Label(reactionCounts.label(dislike: false) ?? TVL10n.value("action.like"),
                                               systemImage: favorite ? "hand.thumbsup.fill" : "hand.thumbsup")
                                             .symbolEffect(.bounce, value: favorite && !reduceMotion)
                                     }
+                                    .accessibilityLabel(Text("action.like"))
+                                    .accessibilityValue(Text(reactionCounts.label(dislike: false) ?? ""))
                                     .accessibilityAddTraits(favorite ? .isSelected : [])
                                     .buttonStyle(.bordered)
                                     .tint(favorite ? TTTheme.accent : TTTheme.muted)
@@ -241,10 +246,13 @@ struct VideoDetailView: View {
                                         Button {
                                             Task { await changeDislike() }
                                         } label: {
-                                            Label("action.dislike", systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                                            Label(reactionCounts.label(dislike: true, estimated: estimatedDislikes) ?? TVL10n.value("action.dislike"),
+                                                  systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                                         }
                                         .buttonStyle(.bordered)
                                         .tint(disliked ? TTTheme.accent : TTTheme.muted)
+                                        .accessibilityLabel(Text("action.dislike"))
+                                        .accessibilityValue(Text(reactionCounts.label(dislike: true, estimated: estimatedDislikes) ?? ""))
                                         .accessibilityAddTraits(disliked ? .isSelected : [])
                                         .disabled(!activityLoaded)
                                         .focused($focusedDetail, equals: .dislike)
@@ -369,21 +377,6 @@ struct VideoDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: 26) {
-            if let metadata = streamMetadata,
-               (metadata.likeCount ?? -1) >= 0 || (metadata.dislikeCount ?? -1) >= 0 {
-                HStack(spacing: 24) {
-                    if let likes = metadata.likeCount, likes >= 0 {
-                        Label("\(likes.formatted()) \(TVL10n.value("video.likes"))", systemImage: "hand.thumbsup")
-                    }
-                    if let dislikes = metadata.dislikeCount, dislikes >= 0 {
-                        Label(
-                            "\(dislikes.formatted()) \(TVL10n.value(VideoAddress.youtubeID(video.url) != nil ? "video.estimatedDislikes" : "video.dislikes"))",
-                            systemImage: "hand.thumbsdown"
-                        )
-                    }
-                }
-                .font(.callout)
-            }
             // A single detail area switches between the original remote-
             // scrollable description and read-only server comments.
             // Keep the existing description entry/focus identifiers:

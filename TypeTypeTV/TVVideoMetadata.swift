@@ -83,6 +83,31 @@ enum TVVideoMetadata {
     }
 }
 
+/// The server's public aggregate counts, independent of the current
+/// account's own favorite/dislike state. Missing or negative is unknown;
+/// zero is a valid count. YouTube dislike numbers are estimates.
+struct TVVideoReactionCounts: Equatable {
+    let likes: Int64?
+    let dislikes: Int64?
+
+    init(likes: Int64? = nil, dislikes: Int64? = nil) {
+        self.likes = likes.flatMap { $0 >= 0 ? $0 : nil }
+        self.dislikes = dislikes.flatMap { $0 >= 0 ? $0 : nil }
+    }
+
+    init(stream: StreamInfo?) {
+        self.init(likes: stream?.likeCount, dislikes: stream?.dislikeCount)
+    }
+
+    func label(dislike: Bool, estimated: Bool = false, compact: Bool = false,
+               language: String = TVLanguages.activeLanguage) -> String? {
+        guard let count = dislike ? dislikes : likes else { return nil }
+        let style = IntegerFormatStyle<Int64>.number.locale(Locale(identifier: language))
+        let value = compact ? count.formatted(style.notation(.compactName)) : count.formatted(style)
+        return dislike && estimated ? "≈ " + value : value
+    }
+}
+
 /// Account-independent video identity; a URL spelling is not a video identity.
 enum TVVideoIdentity {
     static func equivalent(_ lhs: String, _ rhs: String) -> Bool {

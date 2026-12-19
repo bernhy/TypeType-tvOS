@@ -5,6 +5,17 @@ import XCTest
 final class TV124PolicyTests: XCTestCase {
     let origin = URL(string: "https://type.example")!
 
+    func testReactionCountsUnknownZeroAndEstimates() {
+        let missing = TVVideoReactionCounts(likes: nil, dislikes: -1)
+        XCTAssertNil(missing.label(dislike: false, language: "en"))
+        XCTAssertNil(missing.label(dislike: true, estimated: true, language: "en"))
+        let known = TVVideoReactionCounts(likes: 0, dislikes: 1234)
+        XCTAssertEqual(known.label(dislike: false, language: "en"), "0")
+        XCTAssertEqual(known.label(dislike: true, estimated: true, language: "en"), "≈ 1,234")
+        XCTAssertEqual(known.label(dislike: true, language: "en"), "1,234")
+        XCTAssertNotNil(known.label(dislike: true, compact: true, language: "en"))
+    }
+
     func testLibraryPreservesOrderAndForeignSections() {
         let saved = TVLibraryLayout(items: [
             .init(id: "favorites", visible: true),

@@ -9,7 +9,7 @@ provider/feature tests with no test data should be marked n/a, not passed.
 - [ ] 1.2 – KI-Filter nur bei aktivierter Serverfunktion sichtbar.
 - [ ] 1.3 – KI-Filter ändern, Einstellungen neu öffnen, Web-Wert vergleichen.
 - [ ] 1.4 – Als KI-markiertes bekanntes Video bei aktivem Filter nicht mehr in gefilterten Listen; nach Deaktivieren erscheint es wieder.
-- [ ] 1.5 – Dislike-Schätzwert in Videodetails bei aktivem RYD, unbekannte Werte nicht anzeigen; Like/Dislike unabhängig toggeln.
+- [ ] 1.5 – Like-Zahl und Dislike-Schätzwert direkt in den jeweiligen Daumen-Buttons; unbekannte Werte nicht anzeigen; Like/Dislike unabhängig toggeln.
 
 ## 2. Abonnements
 - [ ] 2.1 – Feed bei ausstehendem Serveraufbau zeigt Fortschritt und lädt anschließend.
@@ -34,7 +34,7 @@ provider/feature tests with no test data should be marked n/a, not passed.
 - [ ] 4.4 – Pause mindestens 30 Minuten, danach ohne Neuladen weiter; anschließend Seek.
 - [ ] 4.5 – YouTube-Video mit Endscreen: Karten anzeigen, auswählen; ausgeblendete Einstellung respektieren.
 - [ ] 4.6 – Livestream testen (falls verfügbar); nicht spielbare/anmeldepflichtige Videos verständlich melden.
-- [ ] 4.7 – OSD-Fade-in/-out, zweimal Back, kleine Daumen, Playlist-Aktionen und Wischgesten.
+- [ ] 4.7 – OSD-Fade-in/-out, zweimal Back, kleine Daumen mit kompakten Zählerwerten, Playlist-Aktionen und Wischgesten; beim Video-Wechsel keine alten Zähler.
 - [ ] 4.8 – Ansehen fortsetzen: als angesehen markieren und sofort OK / Play-Pause.
 
 ## 5. An Apple TV senden (optional)
