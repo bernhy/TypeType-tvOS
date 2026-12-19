@@ -1,16 +1,16 @@
 import SwiftUI
 
 /// The native tvOS highlight responds to touchpad gimbal motion with a
-/// *moving* specular reflection, unlike a static gradient. Scope it to the
-/// artwork viewport: the parent card retains its exact 1.065 zoom and its
-/// counter-scaled timestamp badge. Other focus affordances stay custom.
-struct TVFocusedArtworkGlint: ViewModifier {
+/// moving specular reflection. Scope it to the complete rounded video card
+/// (artwork, badges, progress and metadata) rather than the clipped artwork.
+/// No extra focus state, custom drawing or motion tracking.
+struct TVFocusedCardGlint: ViewModifier {
     var enabled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 10))
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 12))
             .hoverEffect(.highlight, isEnabled: enabled && !reduceMotion)
     }
 }

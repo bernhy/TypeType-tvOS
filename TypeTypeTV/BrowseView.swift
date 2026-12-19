@@ -937,9 +937,6 @@ struct VideoCard: View {
                     }
                 }
                 .padding(9)
-                // Keep the time badge's background at its original size
-                // while the full card scales on focus.
-                .scaleEffect(isFocused ? 1 / 1.065 : 1, anchor: .bottomTrailing)
                 if let fraction {
                     GeometryReader { proxy in
                         Rectangle()
@@ -952,9 +949,6 @@ struct VideoCard: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            // The actual remote-driven specular/glimbal highlight lives on
-            // the artwork viewport. It was previously a fixed gradient.
-            .modifier(TVFocusedArtworkGlint())
             VStack(alignment: .leading, spacing: 7) {
                 Text(replacement?.title ??
                      (video.title == video.url && metadataVideoURL == video.url ? streamMetadata?.title : nil)
@@ -1010,8 +1004,7 @@ struct VideoCard: View {
             .padding(.horizontal, 14)
             .padding(.top, 11)
             .padding(.bottom, 13)
-            // Subtle focus cue only below the thumbnail; keep artwork,
-            // duration badge and existing whole-card zoom unchanged.
+            // Keep the existing subtle metadata focus cue.
             .background(isFocused
                         ? Color(red: 0.15, green: 0.15, blue: 0.165)
                         : TTTheme.surface)
@@ -1019,8 +1012,11 @@ struct VideoCard: View {
         .frame(minHeight: 322, alignment: .top)
         .background(TTTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        // Scale the complete card, not the thumbnail viewport.
-        // .fit preserves the original image edges and the progress bar.
+        // The entire rounded card is the native touch-reflection surface.
+        // Apply it outside the clip so it cannot independently enlarge the
+        // thumbnail within a fixed mask or hide its progress and badges.
+        .modifier(TVFocusedCardGlint())
+        // Keep the established layout-neutral outer focus zoom.
         .scaleEffect(isFocused ? 1.065 : 1, anchor: .center)
         .shadow(color: isFocused ? Color.black.opacity(0.55) : .clear,
                 radius: 19, y: 10)
