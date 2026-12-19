@@ -93,6 +93,8 @@ struct BrowseView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var remoteQueue: TVRemoteQueueSession?
     @State private var pendingRemoteQueue: TVRemoteQueueSession?
+    @State private var remotePlaylistLoader = TVRemotePlaylistLoader()
+    @State private var remotePlaylistError: String?
     private var remoteTaskID: String {
         "\(remoteQueueEnabled)|\(scenePhase == .active)|\(accountGeneration)|\(recoveringSession)"
     }
@@ -293,20 +295,7 @@ struct BrowseView: View {
                 guard remoteQueueEnabled, scenePhase == .active, !recoveringSession,
                       previewVideos == nil, !api.isGuestSession else { return }
                 await TVRemoteReceiver.shared.listen(api: api) { command in
-                    guard remoteQueueEnabled, scenePhase == .active,
-                          !recoveringSession, !loginRequiredAfterRevocation,
-                          let video = command.playableVideo(origin: api.origin) else { return }
-                    if let remoteQueue {
-                        remoteQueue.accept(video, kind: command.kind)
-                    } else if let pendingRemoteQueue {
-                        pendingRemoteQueue.accept(video, kind: command.kind)
-                    } else if playbackVisibility.isVisible || playlistPopup.request != nil {
-                        // Never tear down a locally started player or picker.
-                        // Stage the request until the user returns to browsing.
-                        pendingRemoteQueue = TVRemoteQueueSession(video: video)
-                    } else {
-                        remoteQueue = TVRemoteQueueSession(video: video)
-                    }
+                    handleRemoteCommand(command, api: api)
                 }
             }
             .onChange(of: playbackVisibility.isVisible) { _, visible in
@@ -316,11 +305,18 @@ struct BrowseView: View {
                 if closed { presentPendingRemoteQueue() }
             }
             .onChange(of: remoteQueueEnabled) { _, enabled in
-                if !enabled { pendingRemoteQueue = nil; remoteQueue = nil }
+                if !enabled {
+                    remotePlaylistLoader.cancel()
+                    remotePlaylistError = nil
+                    pendingRemoteQueue = nil
+                    remoteQueue = nil
+                }
             }
-            .fullScreenCover(item: $remoteQueue, onDismiss: {
-                TVRemoteReceiver.shared.idle(api: api)
-            }) { queue in
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { remotePlaylistLoader.cancel() }
+                else { presentPendingRemoteQueue() }
+            }
+            .fullScreenCover(item: $remoteQueue) { queue in
                 TVRemoteQueueView(api: api.boundToCurrentAccount(), queue: queue)
             }
             .onOpenURL { url in
@@ -375,7 +371,19 @@ struct BrowseView: View {
             .alert(TVL10n.value("login.sessionRevoked"), isPresented: $sessionRevoked) {
                 Button("common.ok", role: .cancel) {}
             }
-            .onDisappear { playlistPopup.finish() }
+            .alert("remote.playlistFailed", isPresented: Binding(
+                get: { remotePlaylistError != nil && !playbackVisibility.isVisible &&
+                    playlistPopup.request == nil },
+                set: { if !$0 { remotePlaylistError = nil } }
+            )) {
+                Button("common.ok", role: .cancel) { remotePlaylistError = nil }
+            } message: {
+                Text(remotePlaylistError ?? "")
+            }
+            .onDisappear {
+                playlistPopup.finish()
+                remotePlaylistLoader.cancel()
+            }
             .onChange(of: section) { old, _ in
                 if old == .account || old == .settings {
                     Task { await reloadSidebarIdentity(api: api) }
@@ -551,8 +559,68 @@ struct BrowseView: View {
     }
 
     @MainActor
+    private func handleRemoteCommand(_ command: TVRemoteCommand, api: TypeTypeAPI) {
+        guard remoteQueueEnabled, scenePhase == .active,
+              !recoveringSession, !loginRequiredAfterRevocation else { return }
+        if let action = command.transport {
+            TVRemoteReceiver.shared.handleTransport(action, api: api)
+            return
+        }
+        if let request = command.playlist(origin: api.origin) {
+            remotePlaylistError = nil
+            let scoped = api.boundToCurrentAccount()
+            remotePlaylistLoader.open(request, api: scoped) { result, insertions in
+                guard remoteQueueEnabled, scenePhase == .active, scoped.isCurrentAccount,
+                      !recoveringSession, !loginRequiredAfterRevocation else { return }
+                switch result {
+                case .success(let selection):
+                    let queue: TVRemoteQueueSession
+                    if let existing = remoteQueue ?? pendingRemoteQueue {
+                        existing.replace(with: selection)
+                        queue = existing
+                    } else {
+                        queue = TVRemoteQueueSession(selection: selection)
+                        placeRemoteQueue(queue)
+                    }
+                    for insertion in insertions {
+                        queue.accept(insertion.video, kind: insertion.kind)
+                    }
+                case .failure(let error):
+                    if !(error is CancellationError) {
+                        remotePlaylistError = error.localizedDescription
+                    }
+                }
+            }
+            return
+        }
+        guard let video = command.playableVideo(origin: api.origin) else { return }
+        if command.kind == "open" {
+            remotePlaylistLoader.cancel()
+            remotePlaylistError = nil
+        } else if remotePlaylistLoader.deferInsertion(video: video, kind: command.kind) {
+            return
+        }
+        if let queue = remoteQueue ?? pendingRemoteQueue {
+            queue.accept(video, kind: command.kind)
+        } else {
+            placeRemoteQueue(TVRemoteQueueSession(video: video))
+        }
+    }
+
+    @MainActor
+    private func placeRemoteQueue(_ queue: TVRemoteQueueSession) {
+        if playbackVisibility.isVisible || playlistPopup.request != nil {
+            // Never interrupt a locally started player or picker.
+            pendingRemoteQueue = queue
+        } else {
+            remoteQueue = queue
+        }
+    }
+
+    @MainActor
     private func presentPendingRemoteQueue() {
         guard remoteQueueEnabled, scenePhase == .active, remoteQueue == nil,
+              !recoveringSession, !loginRequiredAfterRevocation,
               !playbackVisibility.isVisible, playlistPopup.request == nil,
               let pendingRemoteQueue else { return }
         remoteQueue = pendingRemoteQueue
@@ -591,6 +659,8 @@ struct BrowseView: View {
         TVTopShelfPublisher.shared.clear()
         topShelfSelection = nil
         directPlaybackSelection = nil
+        remotePlaylistLoader.cancel()
+        remotePlaylistError = nil
         remoteQueue = nil
         pendingRemoteQueue = nil
         playlistPopup.finish()

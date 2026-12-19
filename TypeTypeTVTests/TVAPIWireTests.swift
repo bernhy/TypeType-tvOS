@@ -1816,6 +1816,43 @@ extension TVAPIWireTests {
                                         qualityHint: 1080, startPositionMs: 0)
     }
 
+    @MainActor
+    func testRemoteManagedAndPublicPlaylistUseAuthenticatedExistingRoutes() async throws {
+        let id = "7de22dbb-c918-4e49-b23f-664d9f7b244d"
+        let host = "remote-playlists.example"
+        let lock = NSLock()
+        var queries: [String?] = []
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+            if request.url?.path == "/api/playlists/" + id {
+                return (200, Data(#"{"id":"7de22dbb-c918-4e49-b23f-664d9f7b244d","name":"Mine","videos":[{"url":"https://www.youtube.com/watch?v=abc123def45","title":"A","thumbnail":"","duration":120},{"url":"https://www.youtube.com/watch?v=69KAz0puy7Y","title":"B","thumbnail":"","duration":180}]}"#.utf8))
+            }
+            guard request.url?.path == "/api/playlist", let url = request.url else { return (404, Data()) }
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            XCTAssertEqual(query?.first(where: { $0.name == "url" })?.value,
+                           "https://www.youtube.com/playlist?list=PLabc123")
+            let cursor = query?.first(where: { $0.name == "nextpage" })?.value
+            lock.withLock { queries.append(cursor) }
+            if cursor == nil {
+                return (200, Data(#"{"videos":[{"id":"a","title":"A","url":"https://www.youtube.com/watch?v=abc123def45"}],"nextpage":"opaque-next"}"#.utf8))
+            }
+            XCTAssertEqual(cursor, "opaque-next")
+            return (200, Data(#"{"videos":[{"id":"b","title":"B","url":"https://www.youtube.com/watch?v=69KAz0puy7Y"}],"nextpage":null}"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        let selected = "https://youtu.be/69KAz0puy7Y"
+        let managed = try await TVRemotePlaylistRequest(
+            source: .managed(id), selectedURL: selected).load(api: api)
+        XCTAssertEqual(managed.videos.count, 2)
+        XCTAssertEqual(managed.startIndex, 1)
+        let remote = try await TVRemotePlaylistRequest(
+            source: .publicURL("https://www.youtube.com/playlist?list=PLabc123"),
+            selectedURL: selected).load(api: api)
+        XCTAssertEqual(remote.videos.count, 2)
+        XCTAssertEqual(remote.startIndex, 1)
+        XCTAssertEqual(lock.withLock { queries }, [nil, "opaque-next"])
+    }
+
     func test124RemoteStateUsesAuthenticatedEndpoint() async throws {
         let host = "v124-remote-state.example"
         TVAPIWireProtocol.install(host: host) { request in

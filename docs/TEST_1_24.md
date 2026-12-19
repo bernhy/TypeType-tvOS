@@ -51,6 +51,13 @@ a direct browser navigation omits the Authorization bearer token.
 - [ ] 5.5 – Bei laufendem lokalem Video: Sendebefehl wird erst nach Rückkehr übernommen.
 - [ ] 5.6 – Konto wechseln, App in Hintergrund, Empfang ausschalten; kein Empfang aus altem Konto.
 - [ ] 5.7 – Geräte-API-Status/aktuelle Position und Wiederverbindung nach Serverneustart prüfen.
+- [ ] 5.8 – `open` mit eigener Playlist `/playlists/{uuid}`; gesamte Liste und OSD-Zähler prüfen.
+- [ ] 5.9 – `open` mit `/watch?v=…&list={uuid}`; am ausgewählten Video starten, nächste/vorherige Reihe prüfen.
+- [ ] 5.10 – `open` mit öffentlicher YouTube-Playlist und `watch?v=…&list=…`; Folgeseiten, Reihenfolge und Startposition prüfen.
+- [ ] 5.11 – `pause` zweimal, `play` zweimal: absolute Befehle, kein Toggle; auch bei lokal gestarteten Videos.
+- [ ] 5.12 – `seek` mit `positionMs` innerhalb/außerhalb des Puffers; pausiert bleiben, danach `play`; mehrere schnelle absolute Seeks.
+- [ ] 5.13 – Während eines Playlist-Ladevorgangs ein anderes `open` schicken; nur das neue Ziel darf starten. Gerät bei deaktiviertem Empfang/Kontowechsel nicht fernsteuerbar.
+- [ ] 5.14 – GET `/api/remote/devices` zeigt Titel, Laufzeit, Video-URL, Position, playing auch beim direkten Start aus einer URL ohne Metadaten; nach Back wieder home.
 
 Erfolgreich: ___ / ___
 

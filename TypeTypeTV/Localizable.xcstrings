@@ -16941,6 +16941,118 @@
         }
       }
     },
+    "remote.playlistFailed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiedergabeliste konnte nicht geöffnet werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open playlist"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’ouvrir la playlist"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir la lista de reproducción"
+          }
+        }
+      }
+    },
+    "remote.playlistEmpty": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Wiedergabeliste enthält keine abspielbaren Videos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The playlist contains no playable videos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La playlist ne contient aucune vidéo lisible."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La lista de reproducción no contiene vídeos reproducibles."
+          }
+        }
+      }
+    },
+    "remote.playlistSelectionMissing": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ausgewählte Video ist in der sichtbaren Wiedergabeliste nicht vorhanden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected video is not in the visible playlist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La vidéo sélectionnée ne figure pas dans la playlist visible."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El vídeo seleccionado no está en la lista de reproducción visible."
+          }
+        }
+      }
+    },
+    "remote.playlistIncomplete": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die vollständige Wiedergabeliste konnte nicht geladen werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The full playlist could not be loaded."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger la playlist complète."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar la lista de reproducción completa."
+          }
+        }
+      }
+    },
     "settings.remoteQueueTitle": {
       "localizations": {
         "de": {
@@ -16974,25 +17086,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erlaubt Geräten im selben angemeldeten TypeType-Konto, Videos an dieses Apple TV zu senden oder in die Warteschlange einzureihen. Nur bei geöffneter App."
+            "value": "Erlaubt Geräten im selben angemeldeten TypeType-Konto, Videos und Wiedergabelisten zu senden und die Wiedergabe zu starten, anzuhalten oder an eine Zeitposition zu springen. Nur bei geöffneter App."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Allows devices signed into the same TypeType account to send or queue videos on this Apple TV. Only while the app is open."
+            "value": "Allows devices signed into the same TypeType account to send videos and playlists and control playback with play, pause and seek. Only while the app is open."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autorise les appareils connectés au même compte TypeType à envoyer ou mettre en file des vidéos sur cette Apple TV, uniquement lorsque l’application est ouverte."
+            "value": "Autorise les appareils connectés au même compte TypeType à envoyer des vidéos et playlists et à contrôler la lecture (lecture, pause, déplacement). Uniquement lorsque l’application est ouverte."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permite a los dispositivos conectados a la misma cuenta TypeType enviar vídeos o añadirlos a la cola de este Apple TV. Solo mientras la aplicación esté abierta."
+            "value": "Permite a los dispositivos conectados a la misma cuenta TypeType enviar vídeos y listas de reproducción y controlar la reproducción (reproducir, pausar y saltar a una posición). Solo mientras la aplicación esté abierta."
           }
         }
       }
@@ -17002,25 +17114,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Videos empfangen"
+            "value": "Videos empfangen und steuern"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Receive videos"
+            "value": "Receive videos and control playback"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recevoir des vidéos"
+            "value": "Recevoir et contrôler la lecture"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recibir vídeos"
+            "value": "Recibir vídeos y controlar la reproducción"
           }
         }
       }

@@ -464,6 +464,11 @@ final class SabrPlayerController: ObservableObject {
                       buffer: settings, epoch: epoch, reusing: reusing,
                       initialBootstrap: initialBootstrap)
         }
+        if let scoped = currentAPI {
+            TVRemoteReceiver.shared.attachPlayback(owner: presenceOwner, api: scoped,
+                command: { [weak self] in self?.receiveTypeTypeTransport($0) },
+                snapshot: { [weak self] in self?.remotePlaybackSnapshot() })
+        }
     }
 
     func stop(preservingSessionId: String? = nil) {
@@ -474,6 +479,7 @@ final class SabrPlayerController: ObservableObject {
         pendingSeekTask = nil
         pendingSeekTargetMs = nil
         if isInitialized { recordProgress(force: true) }
+        TVRemoteReceiver.shared.detachPlayback(owner: presenceOwner)
         TVPlaybackPresenceReporter.shared.stop(owner: presenceOwner)
         presenceReported = false
         currentAPI = nil
@@ -816,6 +822,50 @@ final class SabrPlayerController: ObservableObject {
             self.pendingSeekTargetMs = nil
             self.performSeek(api: api, video: video, anchor: anchor, target: target)
         }
+    }
+
+    private func receiveTypeTypeTransport(_ action: TVRemoteTransportAction) {
+        guard let api = currentAPI, api.isCurrentAccount, let video = currentVideo,
+              failure == nil, !playbackFinished else { return }
+        switch action {
+        case .play, .pause:
+            _ = setPaused(action == .pause)
+            TVSabrNowPlayingCenter.shared.refresh(for: self)
+        case .seek(let milliseconds):
+            // An absolute VOD seek shares the existing local/fast SABR
+            // path. Coalesce slider bursts; never overlap generations.
+            guard !isLivePlayback, durationMs > 0 else { return }
+            let target = SabrSeekTargetPolicy.target(
+                anchorMs: 0, offsetMs: milliseconds, durationMs: durationMs)
+            guard pendingSeekTargetMs != target else { return }
+            pendingSeekTask?.cancel()
+            pendingSeekTargetMs = target
+            let epoch = playbackEpoch
+            pendingSeekTask = Task { [weak self] in
+                do { try await Task.sleep(nanoseconds: 120_000_000) }
+                catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.pendingSeekTask = nil
+                self.pendingSeekTargetMs = nil
+                guard self.playbackEpoch == epoch, api.isCurrentAccount else { return }
+                self.seek(api: api, video: video, toMs: target)
+                self.refreshRemotePlayback()
+            }
+        }
+    }
+
+    private func remotePlaybackSnapshot() -> TVRemotePlaybackSnapshot? {
+        guard let api = currentAPI, api.isCurrentAccount, let video = currentVideo,
+              failure == nil, !playbackFinished else { return nil }
+        let seconds = playbackSeconds()
+        let position = seconds.isFinite && seconds >= 0 &&
+            seconds < Double(Int64.max) / 1_000 ? Int64(seconds * 1_000) : playbackPositionMs
+        return TVRemotePlaybackSnapshot(video: video, title: resolvedSeedTitle,
+            positionMs: position, durationMs: durationMs, playing: isPlaying)
+    }
+
+    func refreshRemotePlayback() {
+        TVRemoteReceiver.shared.refreshPlayback(owner: presenceOwner)
     }
 
     /// Absolute VOD seek from a confirmed timeline selection.
@@ -1258,6 +1308,7 @@ final class SabrPlayerController: ObservableObject {
     }
 
     func recordProgress(started: Bool = false, force: Bool = false) {
+        refreshRemotePlayback()
         guard isInitialized,
               let api = currentAPI, api.isCurrentAccount,
               let video = currentVideo else { return }
@@ -3546,6 +3597,7 @@ final class SabrPlayerController: ObservableObject {
                 presenceReported = false
                 state = TVL10n.value("player.end")
                 playbackFinished = true
+                refreshRemotePlayback()
                 return
             }
             state = TVL10n.value(

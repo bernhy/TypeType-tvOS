@@ -936,13 +936,16 @@ struct SabrPlayerView: View {
     private var playerObservedContent: some View {
         playerRunningContent
         .onChange(of: engine.isPlaying) {
+            engine.refreshRemotePlayback()
             TVSabrNowPlayingCenter.shared.refresh(for: engine)
             if !engine.isPlaying { reveal() }
         }
         .onChange(of: engine.durationMs) { _, _ in
+            engine.refreshRemotePlayback()
             TVSabrNowPlayingCenter.shared.refresh(for: engine)
         }
         .onChange(of: engine.failure) { _, failure in
+            engine.refreshRemotePlayback()
             TVSabrNowPlayingCenter.shared.refresh(for: engine)
             // An error always takes precedence over the quality/options
             // overlay, so its Retry and Back buttons become the only active

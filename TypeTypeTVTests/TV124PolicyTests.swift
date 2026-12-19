@@ -53,6 +53,121 @@ final class TV124PolicyTests: XCTestCase {
         XCTAssertNil(TVSearchLink.resolve("https://user:pass@www.youtube.com/watch?v=abc123def45", origin: origin))
     }
 
+    func testRemoteTransportOnlyAcceptsExplicitPlaybackCommands() throws {
+        func decode(_ json: String) throws -> TVRemoteCommand {
+            try JSONDecoder().decode(TVRemoteCommand.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(try decode(#"{"kind":"play"}"#).transport, .play)
+        XCTAssertEqual(try decode(#"{"kind":"pause"}"#).transport, .pause)
+        XCTAssertEqual(try decode(#"{"kind":"seek","positionMs":35000}"#).transport, .seek(35_000))
+        XCTAssertEqual(try decode(#"{"kind":"seek","positionMs":0}"#).transport, .seek(0))
+        XCTAssertNil(try decode(#"{"kind":"seek","positionMs":-1}"#).transport)
+        XCTAssertNil(try decode(#"{"kind":"seek"}"#).transport)
+        XCTAssertNil(try decode(#"{"kind":"skip","skipMs":10000}"#).transport)
+        XCTAssertNil(try decode(#"{"kind":"key","key":"ok"}"#).transport)
+        XCTAssertNil(try decode(#"{"kind":"wake"}"#).transport)
+    }
+
+    func testRemotePlaylistURLsKeepSelectedVideoAndRestrictOrigins() {
+        let id = "7de22dbb-c918-4e49-b23f-664d9f7b244d"
+        let selected = "https://www.youtube.com/watch?v=69KAz0puy7Y"
+        XCTAssertEqual(TVRemotePlaylistRequest.resolve(
+            "https://type.example/playlists/" + id, origin: origin
+        ), TVRemotePlaylistRequest(source: .managed(id), selectedURL: nil))
+        XCTAssertEqual(TVRemotePlaylistRequest.resolve(
+            "https://type.example/watch?v=69KAz0puy7Y&list=" + id, origin: origin
+        ), TVRemotePlaylistRequest(source: .managed(id), selectedURL: selected))
+        XCTAssertEqual(TVRemotePlaylistRequest.resolve(
+            "https://www.youtube.com/playlist?list=PLabc123", origin: origin
+        ), TVRemotePlaylistRequest(source: .publicURL("https://www.youtube.com/playlist?list=PLabc123"), selectedURL: nil))
+        XCTAssertEqual(TVRemotePlaylistRequest.resolve(
+            "https://youtu.be/69KAz0puy7Y?list=PLabc123", origin: origin
+        ), TVRemotePlaylistRequest(source: .publicURL("https://www.youtube.com/playlist?list=PLabc123"), selectedURL: selected))
+        XCTAssertEqual(TVRemotePlaylistRequest.resolve(
+            "https://type.example/playlist?list=PLabc123", origin: origin
+        ), TVRemotePlaylistRequest(source: .publicURL("https://www.youtube.com/playlist?list=PLabc123"), selectedURL: nil))
+        XCTAssertNil(TVRemotePlaylistRequest.resolve("https://type.example/watch?v=69KAz0puy7Y", origin: origin))
+        XCTAssertNil(TVRemotePlaylistRequest.resolve("https://other.example/playlists/" + id, origin: origin))
+        XCTAssertNil(TVRemotePlaylistRequest.resolve("https://type.example:444/playlists/" + id, origin: origin))
+        XCTAssertNil(TVRemotePlaylistRequest.resolve("https://type.example/playlist?url=https://other.example/playlist", origin: origin))
+        XCTAssertNil(TVRemotePlaylistRequest.resolve("https://user:pass@type.example/playlists/" + id, origin: origin))
+    }
+
+    @MainActor
+    func testRemotePlaylistLoadsAllPagesInOrderAndStartsAtSelectedVideo() async throws {
+        let a = TVSearchLink.seedVideo("https://www.youtube.com/watch?v=abc123def45")
+        let b = TVSearchLink.seedVideo("https://www.youtube.com/watch?v=69KAz0puy7Y")
+        let c = TVSearchLink.seedVideo("https://www.youtube.com/watch?v=0123456789A")
+        var requests: [String?] = []
+        let videos = try await TVRemotePlaylistRequest.collectPublic { cursor in
+            requests.append(cursor)
+            switch cursor {
+            case nil: return TVPublicPlaylistPage(playlist: nil, videos: Array(repeating: a, count: 210), nextpage: "page2")
+            case "page2": return TVPublicPlaylistPage(playlist: nil, videos: [b, a], nextpage: "page3")
+            default: return TVPublicPlaylistPage(playlist: nil, videos: [c], nextpage: nil)
+            }
+        }
+        XCTAssertEqual(requests, [nil, "page2", "page3"])
+        XCTAssertEqual(videos.count, 213)
+        let selection = try TVRemotePlaylistSelection(videos: videos, selectedURL: "https://youtu.be/69KAz0puy7Y")
+        XCTAssertEqual(selection.startIndex, 210)
+        let queue = TVRemoteQueueSession(selection: selection)
+        XCTAssertEqual(queue.startIndex, 210)
+        XCTAssertEqual(queue.videos.suffix(3).map(\.url), [b.url, a.url, c.url])
+        let oldRevision = queue.revision
+        queue.accept(c, kind: "queue_next")
+        XCTAssertEqual(queue.videos[211].url, c.url)
+        XCTAssertEqual(queue.revision, oldRevision)
+        queue.replace(with: try TVRemotePlaylistSelection(videos: [a, b], selectedURL: b.url))
+        XCTAssertEqual(queue.startIndex, 1)
+        XCTAssertNotEqual(queue.revision, oldRevision)
+    }
+
+    @MainActor
+    func testRemotePlaylistFailsInsteadOfSilentlyTruncatingCursorCycle() async throws {
+        var requests = 0
+        do {
+            _ = try await TVRemotePlaylistRequest.collectPublic { _ in
+                requests += 1
+                return TVPublicPlaylistPage(playlist: nil, videos: [], nextpage: "same")
+            }
+            XCTFail("Repeated continuation cannot represent a complete playlist")
+        } catch TVRemotePlaylistError.incomplete {
+            XCTAssertEqual(requests, 2)
+        }
+        let item = TVSearchLink.seedVideo("https://www.youtube.com/watch?v=abc123def45")
+        XCTAssertThrowsError(try TVRemotePlaylistSelection(videos: [item], selectedURL: "https://youtu.be/69KAz0puy7Y"))
+        XCTAssertThrowsError(try TVRemotePlaylistSelection(videos: [], selectedURL: nil))
+    }
+
+    @MainActor
+    func testRemoteTransportRoutesOnlyToCurrentPlaybackOwnerAndAccount() throws {
+        let a = try TypeTypeAPI(address: origin.absoluteString, token: "remote-test-a")
+        let b = try TypeTypeAPI(address: origin.absoluteString, token: "remote-test-b")
+        let router = TVRemotePlaybackRouter()
+        let old = UUID(), current = UUID()
+        let seed = TVSearchLink.seedVideo("https://youtu.be/69KAz0puy7Y")
+        let snapshot = TVRemotePlaybackSnapshot(video: seed, title: "Resolved title",
+            positionMs: 2000, durationMs: 180_000, playing: true)
+        var received: [TVRemoteTransportAction] = []
+        router.attach(owner: old, api: a, command: { _ in XCTFail("Stale player") },
+                      snapshot: { snapshot })
+        router.attach(owner: current, api: a, command: { received.append($0) },
+                      snapshot: { snapshot })
+        XCTAssertFalse(router.detach(owner: old))
+        router.dispatch(.play, api: b)
+        router.dispatch(.pause, api: a)
+        router.dispatch(.seek(15_000), api: a)
+        router.dispatch(.play, api: a)
+        XCTAssertEqual(received, [.pause, .seek(15_000), .play])
+        XCTAssertNil(router.snapshot(api: b))
+        XCTAssertEqual(router.snapshot(api: a)?.durationMs, 180_000)
+        XCTAssertEqual(router.snapshot(api: a)?.video.title, "Resolved title")
+        XCTAssertTrue(router.detach(owner: current))
+        router.dispatch(.pause, api: a)
+        XCTAssertEqual(received.count, 3)
+    }
+
     @MainActor
     func testRemoteQueueNextAndAppendDoNotResetCurrentVideo() throws {
         let command = try JSONDecoder().decode(TVRemoteCommand.self, from: Data(

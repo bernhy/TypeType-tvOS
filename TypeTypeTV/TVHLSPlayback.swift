@@ -276,6 +276,7 @@ final class TVHLSPlaybackController: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self, !self.isStopped,
                       self.player.currentItem === item else { return }
+                TVRemoteReceiver.shared.refreshPlayback(owner: self.presenceOwner)
                 if status == .playing {
                     self.announcePresenceIfNeeded()
                     if !self.historyRecorded {
@@ -326,6 +327,7 @@ final class TVHLSPlaybackController: ObservableObject {
                       self.player.currentItem === item else { return }
                 self.checkpoint(force: true)
                 self.playbackFinished = true
+                TVRemoteReceiver.shared.refreshPlayback(owner: self.presenceOwner)
             }
         }
         itemFailureObservation = NotificationCenter.default.addObserver(
@@ -363,6 +365,50 @@ final class TVHLSPlaybackController: ObservableObject {
             player.play()
         }
         watchStartup(item)
+        if let api {
+            TVRemoteReceiver.shared.attachPlayback(owner: presenceOwner, api: api,
+                command: { [weak self] in self?.receiveTypeTypeTransport($0) },
+                snapshot: { [weak self] in self?.remotePlaybackSnapshot() })
+        }
+    }
+
+    private func remotePlaybackSnapshot() -> TVRemotePlaybackSnapshot? {
+        guard !isStopped, errorMessage == nil, !playbackFinished,
+              let api, api.isCurrentAccount, let video else { return nil }
+        let position = player.currentTime().seconds
+        let duration = player.currentItem?.duration.seconds ?? 0
+        return TVRemotePlaybackSnapshot(video: video,
+            positionMs: position.isFinite && position >= 0 &&
+                position < Double(Int64.max) / 1_000 ? Int64(position * 1_000) : lastPositionMs,
+            durationMs: duration.isFinite && duration > 0 &&
+                duration < Double(Int64.max) / 1_000 ? Int64(duration * 1_000) : 0,
+            playing: player.timeControlStatus == .playing)
+    }
+
+    private func receiveTypeTypeTransport(_ action: TVRemoteTransportAction) {
+        // AVKit owns this existing fallback route. Do not disrupt initial
+        // resume, startup watchdog or live-stream seeking semantics.
+        guard !isStopped, initialSeekFinished, hasStarted, errorMessage == nil,
+              !playbackFinished, let api, api.isCurrentAccount,
+              let video, let item = player.currentItem else { return }
+        switch action {
+        case .play: player.play()
+        case .pause: player.pause()
+        case .seek(let milliseconds):
+            let seconds = item.duration.seconds
+            guard !TVLiveStreamDisplayPolicy.isOngoing(video), seconds.isFinite,
+                  seconds > 0, seconds < Double(Int64.max) / 1_000 else { return }
+            let target = SabrSeekTargetPolicy.target(
+                anchorMs: 0, offsetMs: milliseconds, durationMs: Int64(seconds * 1_000))
+            player.seek(to: CMTime(value: target, timescale: 1_000),
+                        toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
+                Task { @MainActor [weak self] in
+                    guard let self, finished, !self.isStopped,
+                          self.player.currentItem === item else { return }
+                    self.checkpoint(force: true)
+                }
+            }
+        }
     }
 
     /// The initial waiting state is not guaranteed to emit a stall or error
@@ -473,6 +519,7 @@ final class TVHLSPlaybackController: ObservableObject {
     }
 
     func checkpoint(started: Bool = false, force: Bool = false) {
+        TVRemoteReceiver.shared.refreshPlayback(owner: presenceOwner)
         guard !isStopped, initialSeekFinished,
               let api, api.isCurrentAccount, let video,
               !TVLiveStreamDisplayPolicy.isOngoing(video) else { return }
@@ -535,6 +582,7 @@ final class TVHLSPlaybackController: ObservableObject {
             TVPlaybackPresenceReporter.shared.stop(owner: presenceOwner)
             presenceAnnounced = false
         }
+        TVRemoteReceiver.shared.detachPlayback(owner: presenceOwner)
         isStopped = true
         sponsorCurrent = nil
         stallTask?.cancel()
