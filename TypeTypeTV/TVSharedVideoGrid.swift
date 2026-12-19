@@ -105,9 +105,6 @@ private struct TVSharedVideoGridTile: View {
 
     var body: some View {
         let video = entry.video
-        // Reading the focus binding in the *tile* avoids invalidating the
-        // whole four-column factory for a remote focus move.
-        let active = focus.wrappedValue
         NavigationLink {
             VideoDetailView(
                 api: api, video: video, playbackQueue: playbackQueue,
@@ -122,7 +119,6 @@ private struct TVSharedVideoGridTile: View {
         }
         .buttonStyle(TVRailButtonStyle())
         .focusEffectDisabled(true)
-        .zIndex(active == focusID ? 5 : 0)
         .id(focusID)
         .modifier(TVHomeLightweightVideoActions(
             api: api, video: video, model: menu,
@@ -203,6 +199,10 @@ struct TVSharedVideoGrid: View, Equatable {
                               snapshot.loadAhead else { return }
                     onApproachEnd()
                 }
+                // LazyVGrid must see the focus depth on its direct child.
+                .modifier(TVFocusedVideoTileLayer(
+                    focus: focus, focusID: snapshot.focusPrefix + entry.video.url
+                ))
             }
         }
         .focusSection()

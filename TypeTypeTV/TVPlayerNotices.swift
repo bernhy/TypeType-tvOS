@@ -37,7 +37,7 @@ enum TVPlayerNoticePolicy {
 struct TVPlayerNoticeView: View {
     let notice: TVPlayerNotice
 
-    var body: some View {
+    private var message: some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: "info.circle")
                 .font(.system(size: 18))
@@ -51,9 +51,17 @@ struct TVPlayerNoticeView: View {
                 .multilineTextAlignment(.leading)
                 .lineLimit(4)
         }
+    }
+
+    var body: some View {
+        // Prefer the intrinsic width of short feedback. A longer error
+        // falls back to the same content wrapping within the 620pt limit.
+        ViewThatFits(in: .horizontal) {
+            message.fixedSize(horizontal: true, vertical: true)
+            message
+        }
         .padding(.horizontal, 17)
         .padding(.vertical, 13)
-        .frame(maxWidth: 620, alignment: .leading)
         .background(.black.opacity(0.65),
                     in: RoundedRectangle(cornerRadius: 22))
         .overlay(RoundedRectangle(cornerRadius: 22)
@@ -63,6 +71,9 @@ struct TVPlayerNoticeView: View {
                 .fill(.clear)
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
         }
+        // The layout frame limits the text proposal, but does not expand
+        // the glass/background. Keep each bubble right-aligned in the stack.
+        .frame(maxWidth: 620, alignment: .trailing)
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("player-notice")

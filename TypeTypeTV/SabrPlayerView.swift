@@ -948,9 +948,9 @@ struct SabrPlayerView: View {
                             onBack: backFromHUDPanel,
                             onNotice: { engine.postPlayerNotice($0) },
                             onOpenChannel: openChannelFromHUD)
+                        .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
                         .padding(.leading, 80)
                         .padding(.bottom, 218)
-                        .transition(TVStableMotion.noticeTransition(reduceMotion: reduceMotion))
                     case .playlist:
                         TVPlaylistPickerView(api: api, video: video,
                             onSaved: { message in

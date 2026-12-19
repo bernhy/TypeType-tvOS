@@ -72,8 +72,6 @@ private struct TVHomeResumeTile: View {
     var body: some View {
         let video = entry.video
         let id = focusID
-        // Keep focus isolation local to this tile, not in the Home parent.
-        let activeFocusID = focus.wrappedValue
         Button {
             onOpen(video, false)
         } label: {
@@ -84,7 +82,6 @@ private struct TVHomeResumeTile: View {
         }
         .buttonStyle(TVRailButtonStyle())
         .focusEffectDisabled(true)
-        .zIndex(activeFocusID == id ? 5 : 0)
         .id(id)
         .modifier(TVHomeLightweightVideoActions(
             api: api, video: video, model: homeMenu,
@@ -245,6 +242,9 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 // video. Its metadata lifecycle follows the new content.
                 onResumeAppear(entry.index, snapshot.items)
             }
+            // Raise the complete shelf child, including the native hover
+            // surface, above adjacent cards rather than only its Button.
+            .modifier(TVFocusedVideoTileLayer(focus: focus, focusID: id))
         }
     }
 }
