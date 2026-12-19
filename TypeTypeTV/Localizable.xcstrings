@@ -3590,25 +3590,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Sprungweite bestimmt, um wie viele Sekunden du bei der Wiedergabe mit Links oder Rechts vor- bzw. zurückspringst."
+            "value": "Die Sprungweite bestimmt den Zeitsprung mit Links/Rechts. Die folgende Übersicht beschreibt die Siri Remote bei der SABR-Wiedergabe."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The skip length sets how many seconds you jump forward or backward with Left or Right during playback."
+            "value": "Skip length sets the Left/Right time jump. The guide below describes the Siri Remote during SABR playback."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La durée du saut définit de combien de secondes la lecture avance ou recule avec Droite ou Gauche."
+            "value": "La durée du saut définit le déplacement gauche/droite. Le guide ci-dessous décrit la Siri Remote pendant la lecture SABR."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La duración del salto determina cuántos segundos avanzas o retrocedes al pulsar Derecha o Izquierda durante la reproducción."
+            "value": "La duración del salto determina el avance o retroceso con izquierda/derecha. La guía describe el mando Siri Remote durante la reproducción SABR."
           }
         }
       }
@@ -8266,25 +8266,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gerätespezifische Optionen für Fernbedienung, SABR-Puffer, Darstellung, Hardware und Videoqualität."
+            "value": "Gerätespezifische Optionen für Fernbedienung, OSD, SABR-Puffer, Darstellung, Hardware und Videoqualität."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Device-specific options for the remote, SABR buffer, display, hardware and video quality."
+            "value": "Device-specific options for the remote, OSD, SABR buffer, display, hardware and video quality."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Options propres à l’appareil pour la télécommande, le tampon SABR, l’affichage, le matériel et la qualité vidéo."
+            "value": "Options propres à l’appareil pour la télécommande, l’OSD, le tampon SABR, l’affichage, le matériel et la qualité vidéo."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opciones específicas del dispositivo para el mando, el búfer SABR, la visualización, el hardware y la calidad de vídeo."
+            "value": "Opciones específicas del dispositivo para el mando, OSD, búfer SABR, visualización, hardware y calidad de vídeo."
           }
         }
       }
@@ -17198,25 +17198,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Setzt Videoqualität, Sprungweite, Meldungsdauer, SABR-Puffer, Menüanimationen und Bildcache auf die Standardwerte zurück. Konten, Sprache und Remote-Empfang bleiben unverändert."
+            "value": "Setzt Videoqualität, Sprungweite, OSD-Einblenddauer, Debug-Anzeige, Meldungsdauer, SABR-Puffer, Menüanimationen und Bildcache auf die Standardwerte zurück. Konten, Sprache und Remote-Empfang bleiben unverändert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Resets video quality, skip length, notice duration, SABR buffering, menu animations and image cache to their defaults. Accounts, language and remote receiving remain unchanged."
+            "value": "Resets video quality, skip length, OSD duration, debug display, notice duration, SABR buffering, menu animations and image cache to their defaults. Accounts, language and remote receiving remain unchanged."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rétablit les valeurs par défaut de la qualité vidéo, des sauts, de la durée des messages, du tampon SABR, des animations et du cache d’images. Les comptes, la langue et la réception à distance restent inchangés."
+            "value": "Rétablit les valeurs par défaut de la qualité vidéo, des sauts, de l’OSD, du débogage, des messages, du tampon SABR, des animations et du cache d’images. Les comptes, la langue et la réception à distance restent inchangés."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restablece los valores predeterminados de calidad de vídeo, saltos, duración de avisos, búfer SABR, animaciones y caché de imágenes. Las cuentas, el idioma y la recepción remota no cambian."
+            "value": "Restablece los valores predeterminados de calidad de vídeo, saltos, OSD, depuración, avisos, búfer SABR, animaciones y caché de imágenes. Las cuentas, idioma y recepción remota no cambian."
           }
         }
       }
@@ -17469,6 +17469,622 @@
           "stringUnit": {
             "state": "translated",
             "value": "Al activar la opción, se silencian los segmentos que se omitirían automáticamente sin cambiar la posición de reproducción. Al desactivarla, esos segmentos vuelven a omitirse."
+          }
+        }
+      }
+    },
+    "settings.remote.pressUp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oben drücken"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Up"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyer en haut"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsar arriba"
+          }
+        }
+      }
+    },
+    "settings.remote.effectOptions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiedergabeoptionen öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open playback options"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les options de lecture"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir opciones de reproducción"
+          }
+        }
+      }
+    },
+    "settings.remote.pressDown": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unten drücken"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Down"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyer en bas"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsar abajo"
+          }
+        }
+      }
+    },
+    "settings.remote.effectSeek": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leisten-Seek ein-/ausschalten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle timeline seeking"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activer/désactiver la recherche"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activar/desactivar búsqueda en la barra"
+          }
+        }
+      }
+    },
+    "settings.remote.pressHorizontal": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Links/Rechts drücken"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Press Left/Right"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyer à gauche/droite"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsar izquierda/derecha"
+          }
+        }
+      }
+    },
+    "settings.remote.effectSkip": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeitsprung; im Seek-Modus Ziel verschieben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip; move target while seeking"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sauter ; déplacer la cible en recherche"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saltar; mover el destino en búsqueda"
+          }
+        }
+      }
+    },
+    "settings.remote.swipeUp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach oben wischen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe Up"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balayer vers le haut"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deslizar hacia arriba"
+          }
+        }
+      }
+    },
+    "settings.remote.effectActions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playlist-/Reaktionsaktion auswählen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select playlist/reaction action"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionner une action de playlist/réaction"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleccionar acción de lista/reacción"
+          }
+        }
+      }
+    },
+    "settings.remote.swipeHorizontal": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach links/rechts wischen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe Left/Right"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balayer à gauche/droite"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deslizar a izquierda/derecha"
+          }
+        }
+      }
+    },
+    "settings.remote.effectSelectAction": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorheriges/Nächstes bzw. Aktion auswählen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select previous/next or action"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionner précédent/suivant ou action"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seleccionar anterior/siguiente o acción"
+          }
+        }
+      }
+    },
+    "settings.remote.swipeDown": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach unten wischen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe Down"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Balayer vers le bas"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deslizar hacia abajo"
+          }
+        }
+      }
+    },
+    "settings.remote.effectLeaveActions": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktionsauswahl verlassen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave action selection"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quitter la sélection d’action"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salir de selección de acción"
+          }
+        }
+      }
+    },
+    "settings.remote.ok": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "settings.remote.effectConfirm": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auswahl/Seek bestätigen; sonst Play/Pause"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm action/seek; otherwise play/pause"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmer action/recherche ; sinon lecture/pause"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar acción/búsqueda; si no, reproducir/pausar"
+          }
+        }
+      }
+    },
+    "settings.remote.playPause": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play/Pause"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Play/Pause"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture/Pause"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproducir/Pausa"
+          }
+        }
+      }
+    },
+    "settings.remote.effectPlayback": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiedergabe steuern; Seek bestätigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control playback; confirm seek"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Contrôler la lecture ; confirmer la recherche"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controlar reproducción; confirmar búsqueda"
+          }
+        }
+      }
+    },
+    "settings.remote.touchHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berühren blendet das OSD ein. Zurück blendet es aus; erneut Zurück verlässt die Wiedergabe. Bei Livestreams öffnet Unten die Optionen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touch reveals the OSD. Back hides it; press Back again to leave playback. For live streams, Down opens options."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toucher affiche l’OSD. Retour le masque ; un nouvel appui quitte la lecture. En direct, Bas ouvre les options."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tocar muestra el OSD. Atrás lo oculta; otra pulsación sale de la reproducción. En directo, Abajo abre las opciones."
+          }
+        }
+      }
+    },
+    "settings.hudTitle": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiedergabeanzeige (OSD)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Playback display (OSD)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Affichage de lecture (OSD)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Información de reproducción (OSD)"
+          }
+        }
+      }
+    },
+    "settings.hudHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legt fest, nach wie vielen Sekunden ohne Bedienung das OSD während der Wiedergabe ausgeblendet wird. Bei Pause, geöffneten Optionen oder aktivem Leisten-Seek bleibt es sichtbar."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sets how many idle seconds elapse before the OSD hides during playback. It stays visible while paused, in options or while seeking."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Définit le délai d’inactivité avant masquage de l’OSD pendant la lecture. Il reste visible en pause, dans les options ou pendant la recherche."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Define los segundos de inactividad antes de ocultar el OSD durante la reproducción. Permanece visible en pausa, opciones o búsqueda."
+          }
+        }
+      }
+    },
+    "settings.hudDuration": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OSD-Einblenddauer"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OSD visibility duration"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durée d’affichage de l’OSD"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duración de visualización del OSD"
+          }
+        }
+      }
+    },
+    "settings.hudDiagnostics": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Debug-Informationen anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show debug information"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher les informations de débogage"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar información de depuración"
+          }
+        }
+      }
+    },
+    "settings.hudDiagnosticsHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt bei Aktivierung Cachegröße, Vorlauf, A/V und Renderer-Puffer im OSD an. Bei Deaktivierung bleiben Wiedergabestatus, Videoqualität und Pufferleiste sichtbar."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, shows cache size, ahead time, A/V and renderer buffer in the OSD. When disabled, playback status, video quality and the buffer bar remain visible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si activé, affiche la taille du cache, l’avance, A/V et le tampon du rendu dans l’OSD. Sinon, l’état de lecture, la qualité vidéo et la barre du tampon restent visibles."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al activar, muestra tamaño de caché, tiempo adelantado, A/V y búfer de renderizado en el OSD. Al desactivar, el estado, calidad de vídeo y barra de búfer siguen visibles."
           }
         }
       }

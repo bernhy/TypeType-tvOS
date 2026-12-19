@@ -2,6 +2,25 @@ import XCTest
 @testable import TypeTypeTV
 
 final class SabrCacheCoverageTests: XCTestCase {
+    func testTimelineShowsOnlyCommonCachedRangesAndPreservesGaps() {
+        let ranges = [
+            SabrBufferedRange(itag: 140, startMs: 20_000, endMs: 40_000),
+            SabrBufferedRange(itag: 137, startMs: 25_000, endMs: 50_000),
+            SabrBufferedRange(itag: 140, startMs: 0, endMs: 12_000),
+            SabrBufferedRange(itag: 137, startMs: 5_000, endMs: 15_000),
+            SabrBufferedRange(itag: 999, startMs: 0, endMs: 50_000),
+            SabrBufferedRange(itag: 140, startMs: 35_000, endMs: 45_000)
+        ]
+        XCTAssertEqual(SabrTimelineBufferCoverage.common(ranges, audioItag: 140, videoItag: 137),
+            [SabrTimelineBufferRange(startMs: 5_000, endMs: 12_000),
+             SabrTimelineBufferRange(startMs: 25_000, endMs: 45_000)])
+        XCTAssertTrue(SabrTimelineBufferCoverage.common(ranges, audioItag: 141, videoItag: 137).isEmpty)
+        let clipped = SabrTimelineBufferRange(startMs: 5_000, endMs: 15_000)
+        XCTAssertEqual(clipped.fraction(durationMs: 10_000), 0.5...1.0)
+        XCTAssertNil(clipped.fraction(durationMs: 0))
+        XCTAssertNil(clipped.fraction(durationMs: 4_000))
+    }
+
     func testLocalSeekReplayUsesOnlyCompleteSameGenerationWindows() async throws {
         let cache = SabrFragmentCache(maxMiB: 64)
         let audio = SabrFragment(url: "/audio/segment/1", startMs: 0, durationMs: 10_000)
@@ -18,6 +37,9 @@ final class SabrCacheCoverageTests: XCTestCase {
                                                          startMs: 0, durationMs: 10_000))
         await cache.recordCachedMedia(SabrMediaReference(url: video.url, itag: 137,
                                                          startMs: 0, durationMs: 10_000))
+        let loaded = await cache.prefetchSnapshot(audioItag: 140, videoItag: 137,
+                                                  positionMs: 5_000)
+        XCTAssertEqual(loaded.timelineRanges, [SabrTimelineBufferRange(startMs: 0, endMs: 10_000)])
         await cache.recordReplayWindow(window)
         let replay = await cache.replay(sessionId: "session", generation: 1,
                                         audioItag: 140, videoItag: 137, targetMs: 5_000)
@@ -35,6 +57,9 @@ final class SabrCacheCoverageTests: XCTestCase {
         XCTAssertEqual(afterSplice?.windows.first?.sessionId, "session")
         XCTAssertEqual(afterSplice?.throughMs, 10_000)
         await cache.discard(video.url)
+        let discarded = await cache.prefetchSnapshot(audioItag: 140, videoItag: 137,
+                                                     positionMs: 5_000)
+        XCTAssertTrue(discarded.timelineRanges.isEmpty)
         let missing = await cache.replay(sessionId: "session", generation: 1,
                                         audioItag: 140, videoItag: 137, targetMs: 5_000)
         XCTAssertNil(missing)
@@ -114,6 +139,7 @@ final class SabrCacheCoverageTests: XCTestCase {
         XCTAssertEqual(snapshot.throughMs, 10_000)
         XCTAssertEqual(snapshot.audioThroughMs, 10_000)
         XCTAssertEqual(snapshot.retainedVideoThroughMs, 15_000)
+        XCTAssertTrue(snapshot.timelineRanges.isEmpty)
         XCTAssertEqual(source.sourceReference(
             "/api/sabr/playback/new/137/segment/2?generation=1"),
             "/api/sabr/playback/old/137/segment/2?generation=3")

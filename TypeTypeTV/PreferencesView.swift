@@ -19,6 +19,8 @@ struct PreferencesView: View {
     @AppStorage("typetype.allowSoftwareDecode") private var allowSoftware = false
     @AppStorage("typetype.maxHeight") private var maxHeight = 2160
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
+    @AppStorage(TVPlayerHUDPreferences.durationKey) private var hudSeconds = TVPlayerHUDPreferences.defaultSeconds
+    @AppStorage(TVPlayerHUDPreferences.diagnosticsKey) private var hudShowDiagnostics = TVPlayerHUDPreferences.defaultDiagnostics
     @AppStorage("typetype.remoteQueueEnabled") private var remoteQueueEnabled = false
     @AppStorage("typetype.playerNoticeSeconds") private var playerNoticeSeconds = 10
     @AppStorage("typetype.bufferForwardSeconds") private var bufferForwardSeconds = SabrBufferSettings.defaultForwardSeconds
@@ -55,7 +57,7 @@ struct PreferencesView: View {
 
 
     init(api: TypeTypeAPI, onDisconnect: @escaping () -> Void,
-         initialGroup: TVSettingsGroup = .device,
+         initialGroup: TVSettingsGroup = .content,
          focusRequest: Int = 0,
          autoPresentAddAccount: Bool = false,
          onAccountChanged: @escaping () -> Void = {},
@@ -135,6 +137,10 @@ struct PreferencesView: View {
         .padding(.top, 38)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(TTTheme.ink)
+        // The global rail owns focus exclusively while this is a preview.
+        // In particular its Right command must not also let tvOS select a
+        // different Settings row by geometry during the rail width animation.
+        .disabled(focusRequest < 0)
         .onAppear {
             if focusRequest >= 0 { focusedGroup = group }
             if autoPresentAddAccount && group == .account {
@@ -142,14 +148,19 @@ struct PreferencesView: View {
             }
         }
         .onChange(of: focusRequest) { _, request in
-            if request >= 0 { focusedGroup = group }
+            focusedControl = nil
+            focusedGroup = request >= 0 ? group : nil
         }
-        .task(id: group) {
+        .task(id: focusRequest >= 0 ? group : nil) {
+            // Merely passing Settings in the global rail no longer fetches
+            // account settings now that Content is the default category.
+            guard focusRequest >= 0 else { return }
             if group == .content && remote == nil { await refreshRemote() }
             if group == .instance && instanceInfo == nil { await refreshInstance() }
             if group == .account { await refreshAccountIdentity() }
         }
         .onChange(of: focusedGroup) { _, next in
+            guard focusRequest >= 0 else { return }
             if let next, next != group { group = next }
         }
         .onChange(of: focusedControl) { _, next in
@@ -371,7 +382,10 @@ struct PreferencesView: View {
     private var contentPanel: some View {
         VStack(spacing: 24) {
             TVSettingsCard("settings.contentControls", summary: "settings.remoteSynced") {
-                if remoteLoading && remote == nil {
+                if focusRequest < 0 && remote == nil {
+                    // A non-interactive preview has no account result yet.
+                    EmptyView()
+                } else if remoteLoading && remote == nil {
                     ProgressView("settings.remoteLoading")
                         .padding(18)
                 } else if let remote {
@@ -540,6 +554,35 @@ struct PreferencesView: View {
         }
     }
 
+    /// A compact, non-focusable guide inside the existing Remote card.
+    /// Direction presses and touchpad swipes are intentionally distinguished.
+    private func remoteGuideRow(_ action: LocalizedStringKey,
+                                _ effect: LocalizedStringKey) -> some View {
+        GridRow(alignment: .firstTextBaseline) {
+            Text(action)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(TTTheme.muted)
+            Text(effect)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.9))
+        }
+    }
+
+    private var remoteGuide: some View {
+        Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 6) {
+            remoteGuideRow("settings.remote.pressUp", "settings.remote.effectOptions")
+            remoteGuideRow("settings.remote.pressDown", "settings.remote.effectSeek")
+            remoteGuideRow("settings.remote.pressHorizontal", "settings.remote.effectSkip")
+            remoteGuideRow("settings.remote.swipeUp", "settings.remote.effectActions")
+            remoteGuideRow("settings.remote.swipeHorizontal", "settings.remote.effectSelectAction")
+            remoteGuideRow("settings.remote.swipeDown", "settings.remote.effectLeaveActions")
+            remoteGuideRow("settings.remote.ok", "settings.remote.effectConfirm")
+            remoteGuideRow("settings.remote.playPause", "settings.remote.effectPlayback")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12)
+    }
+
     private var devicePanel: some View {
         VStack(spacing: 24) {
             TVSettingsCard("settings.remote", summary: "settings.remoteHelp") {
@@ -551,10 +594,27 @@ struct PreferencesView: View {
                         Text(TVL10n.formatted("common.seconds", seconds)).tag(seconds)
                     }
                 }
+                remoteGuide
+                TVSettingsHelpText("settings.remote.touchHelp")
             }
             TVSettingsCard("settings.remoteQueueTitle", summary: "settings.remoteQueueHelp") {
                 TVSettingsSwitchRow("settings.remoteQueueEnabled", isOn: $remoteQueueEnabled,
                     focus: $focusedControl, focusID: "device.remoteQueue")
+            }
+            TVSettingsCard("settings.hudTitle", summary: "settings.hudHelp") {
+                TVSettingsMenuRow(
+                    "settings.hudDuration", selection: $hudSeconds,
+                    focus: $focusedControl, focusTarget: "device.hudDuration"
+                ) {
+                    ForEach(TVPlayerHUDPreferences.choices, id: \.self) { seconds in
+                        Text(TVL10n.formatted("common.seconds", seconds)).tag(seconds)
+                    }
+                }
+                TVSettingsSwitchRow(
+                    "settings.hudDiagnostics", isOn: $hudShowDiagnostics,
+                    focus: $focusedControl, focusID: "device.hudDiagnostics"
+                )
+                TVSettingsHelpText("settings.hudDiagnosticsHelp")
             }
             TVSettingsCard("settings.playerNoticeTitle",
                            summary: "settings.playerNoticeHelp") {
@@ -687,6 +747,8 @@ struct PreferencesView: View {
                 allowSoftware = false
                 maxHeight = 2160
                 skipSeconds = 10
+                hudSeconds = TVPlayerHUDPreferences.defaultSeconds
+                hudShowDiagnostics = TVPlayerHUDPreferences.defaultDiagnostics
                 playerNoticeSeconds = TVPlayerNoticePolicy.defaultSeconds
                 bufferForwardSeconds = SabrBufferSettings.defaultForwardSeconds
                 bufferBackSeconds = SabrBufferSettings.defaultBackSeconds
@@ -949,6 +1011,7 @@ struct PreferencesView: View {
                 TVContentPreferences.shared.apply(remote, api: api)
             }
         } catch {
+            guard !Task.isCancelled else { return }
             remoteError = error.localizedDescription
         }
     }

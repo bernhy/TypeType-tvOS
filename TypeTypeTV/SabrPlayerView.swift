@@ -14,9 +14,17 @@ struct SabrPlayerView: View {
     @StateObject private var engine = SabrPlayerController()
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
+    @AppStorage(TVPlayerHUDPreferences.durationKey) private var hudSeconds = TVPlayerHUDPreferences.defaultSeconds
+    @AppStorage(TVPlayerHUDPreferences.diagnosticsKey) private var hudShowDiagnostics = TVPlayerHUDPreferences.defaultDiagnostics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hudVisibility = TVPlayerHUDVisibility()
     private var controlsVisible: Bool { hudVisibility.isVisible }
+
+    private var hudAutoHideSchedule: TVPlayerHUDAutoHideSchedule {
+        TVPlayerHUDAutoHideSchedule(revealIndex: revealIndex, selectedSeconds: hudSeconds,
+            visible: controlsVisible, playing: engine.isPlaying, optionsVisible: optionsVisible,
+            scrubbing: timelineTargetMs != nil, failed: engine.failure != nil)
+    }
     @ObservedObject private var reactionMembership = TVFavoriteMembership.shared
     @State private var reactionSaving = false
     private var showsReactions: Bool { !api.isGuestSession }
@@ -462,28 +470,56 @@ struct SabrPlayerView: View {
             TVSponsorBlock.timelineMarkers(segments: engine.sponsorSegments,
                 settings: $0, duration: duration)
         } ?? []
+        let buffered = engine.isLivePlayback ? [] : engine.bufferedTimelineRanges.compactMap {
+            $0.fraction(durationMs: engine.durationMs)
+        }
+        let scrubbing = timelineTargetMs != nil
+        let live = engine.isLivePlayback
         return GeometryReader { geometry in
             let width = geometry.size.width
-            let height = geometry.size.height
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.28))
-                Capsule().fill(timelineTargetMs != nil ? TTTheme.accent : .white)
-                    .frame(width: width * CGFloat(fraction))
-                ForEach(Array(markers.enumerated()), id: \.offset) { _, marker in
-                    let rgb = marker.rgb
-                    let stripeWidth = min(width, max(3, width * CGFloat(marker.end - marker.start)))
-                    let origin = min(max(0, width - stripeWidth), width * CGFloat(marker.start))
-                    Rectangle()
-                        .fill(Color(red: Double((rgb >> 16) & 255) / 255,
-                                    green: Double((rgb >> 8) & 255) / 255,
-                                    blue: Double(rgb & 255) / 255))
-                        .frame(width: stripeWidth, height: height)
-                        .offset(x: origin)
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                guard w > 0, h > 0 else { return }
+                let progressWidth = w * CGFloat(fraction)
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white.opacity(0.28)))
+                context.fill(Path(CGRect(x: 0, y: 0, width: progressWidth, height: h)),
+                    with: .color(scrubbing ? TTTheme.accent : .white.opacity(live ? 1 : 0.76)))
+                let bufferedRects = buffered.map {
+                    CGRect(x: w * CGFloat($0.lowerBound), y: 0,
+                        width: w * CGFloat($0.upperBound - $0.lowerBound), height: h)
                 }
-                // A contrasting playhead remains visible over every category.
-                Capsule().fill(.white)
-                    .frame(width: min(5, width), height: height)
-                    .offset(x: max(0, min(width - 5, width * CGFloat(fraction) - 2.5)))
+                // A brighter shade indicates locally cached audio AND video,
+                // both behind and ahead of the playhead. Keep gaps visible.
+                for rect in bufferedRects {
+                    context.fill(Path(rect), with: .color(.white.opacity(0.36)))
+                }
+                for marker in markers {
+                    let rgb = marker.rgb
+                    let red = Double((rgb >> 16) & 255) / 255
+                    let green = Double((rgb >> 8) & 255) / 255
+                    let blue = Double(rgb & 255) / 255
+                    let stripeWidth = min(w, max(3, w * CGFloat(marker.end - marker.start)))
+                    let origin = min(max(0, w - stripeWidth), w * CGFloat(marker.start))
+                    let rect = CGRect(x: origin, y: 0, width: stripeWidth, height: h)
+                    context.fill(Path(rect), with: .color(Color(red: red, green: green, blue: blue)))
+                    // Tint the category itself rather than replacing it with
+                    // gray. Near-white categories need a slightly darker tint.
+                    let tint: Color = red > 0.9 && green > 0.9 && blue > 0.9
+                        ? .black.opacity(0.20) : .white.opacity(0.25)
+                    for bufferRect in bufferedRects {
+                        let overlap = rect.intersection(bufferRect)
+                        if !overlap.isNull && !overlap.isEmpty {
+                            context.fill(Path(overlap), with: .color(tint))
+                        }
+                    }
+                }
+                // High-contrast playhead over all buffer and category colors.
+                let headWidth = min(5, w)
+                let head = Path(roundedRect: CGRect(
+                    x: max(0, min(w - headWidth, progressWidth - headWidth / 2)),
+                    y: 0, width: headWidth, height: h), cornerRadius: headWidth / 2)
+                context.fill(head, with: .color(.white))
+                context.stroke(head, with: .color(.black.opacity(0.65)), lineWidth: 0.8)
             }
             .clipShape(Capsule())
             .overlay(alignment: .topLeading) {
@@ -608,7 +644,7 @@ struct SabrPlayerView: View {
                 HStack(spacing: 18) {
                     Text(engine.state).font(.callout)
                     Spacer()
-                    if engine.diskCacheBytes > 0 {
+                    if hudShowDiagnostics && engine.diskCacheBytes > 0 {
                         Text(TVL10n.formatted("player.cache", engine.diskCacheBytes / 1_048_576))
                             .font(.caption).foregroundStyle(.white.opacity(0.8))
                         let aheadSeconds = max(0, Double(engine.cachedThroughMs) / 1_000
@@ -924,12 +960,13 @@ struct SabrPlayerView: View {
             guard engine.isPlaying, showsReactions else { return }
             await reactionMembership.ensureLoaded(api: api)
         }
-        .task(id: revealIndex) {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            if !Task.isCancelled && !optionsVisible && timelineTargetMs == nil &&
-               engine.failure == nil && engine.isPlaying {
-                hideHUD()
-            }
+        .task(id: hudAutoHideSchedule) {
+            let schedule = hudAutoHideSchedule
+            guard schedule.eligible else { return }
+            do { try await Task.sleep(for: .seconds(schedule.seconds)) }
+            catch { return }
+            guard !Task.isCancelled, hudAutoHideSchedule == schedule else { return }
+            hideHUD()
         }
     }
 

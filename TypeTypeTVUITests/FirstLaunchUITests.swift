@@ -504,7 +504,7 @@ final class TypeTypeTVUITests: XCTestCase {
     func testSettingsDeviceRightOpensControlColumn() throws {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-TypeTypeTVPreview", "settings",
+            "-TypeTypeTVPreview", "settings-device",
             "-typetype.uiLanguage", "de"
         ]
         app.launch()
@@ -520,13 +520,18 @@ final class TypeTypeTVUITests: XCTestCase {
                       "Right must enter the first device control, not the video quality card")
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForLabel(focus, expected: "device.remoteQueue"))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForLabel(focus, expected: "device.hudDuration"),
+                      "OSD duration must be reachable through the native focus path")
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForLabel(focus, expected: "device.hudDiagnostics"))
         XCTAssertFalse(group.hasFocus)
     }
 
     func testSettingsSelectEntersControlsAndLeftReturnsToSelectedGroup() throws {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-TypeTypeTVPreview", "settings", "-typetype.uiLanguage", "de"
+            "-TypeTypeTVPreview", "settings-device", "-typetype.uiLanguage", "de"
         ]
         app.launch()
         let group = app.buttons["settings-group-device"]
@@ -751,7 +756,7 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForLabel(focus, expected: "device.skip"))
         // Traverse the actual native focus path through all device sections,
         // including the readable hardware diagnostics, to the moved card.
-        for _ in 0..<40 {
+        for _ in 0..<44 {
             if software.exists && software.hasFocus { break }
             XCUIRemote.shared.press(.down)
         }
@@ -785,7 +790,8 @@ final class TypeTypeTVUITests: XCTestCase {
                                "-typetype.uiLanguage", "de"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Apple TV"].firstMatch.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["Sanfte Menüanimationen"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Oben drücken"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Nach oben wischen"].firstMatch.exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "TypeType-tvOS-Einstellungen-AppleTV-DE"
         shot.lifetime = .keepAlways
@@ -1491,12 +1497,12 @@ final class TypeTypeTVUITests: XCTestCase {
         let settings = app.buttons["main-nav-settings"]
         XCTAssertTrue(waitForFocus(settings))
         XCUIRemote.shared.press(.right)
-        let deviceGroup = app.buttons["settings-group-device"]
-        XCTAssertTrue(deviceGroup.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForFocus(deviceGroup),
+        let contentGroup = app.buttons["settings-group-content"]
+        XCTAssertTrue(contentGroup.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForFocus(contentGroup),
                       "Right on main Settings should focus the Settings subnavigation")
         Thread.sleep(forTimeInterval: 0.6)
-        XCTAssertTrue(waitForFocus(deviceGroup),
+        XCTAssertTrue(waitForFocus(contentGroup),
                       "Settings must retain focus after the main rail collapses")
         XCTAssertFalse(settings.hasFocus,
                        "The main rail must not reclaim focus after Right")
@@ -1520,9 +1526,9 @@ final class TypeTypeTVUITests: XCTestCase {
         moveDownMainRail(app, to: "settings")
         XCTAssertTrue(waitForFocus(settings))
         XCUIRemote.shared.press(.select)
-        let deviceGroup = app.buttons["settings-group-device"]
-        XCTAssertTrue(deviceGroup.waitForExistence(timeout: 10))
-        XCTAssertTrue(waitForFocus(deviceGroup),
+        let contentGroup = app.buttons["settings-group-content"]
+        XCTAssertTrue(contentGroup.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForFocus(contentGroup),
                       "Opening Settings must focus its selected subnavigation, not the main rail")
     }
 

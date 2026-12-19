@@ -258,6 +258,61 @@ enum SabrCachedRangePlanner {
     }
 }
 
+/// UI-only view of time intervals actually retained for BOTH selected tracks.
+/// The producer already has its merged playable ranges; intersect those
+/// without walking the disk cache again, requesting media or bridging holes.
+struct SabrTimelineBufferRange: Equatable {
+    let startMs: Int64
+    let endMs: Int64
+
+    func fraction(durationMs: Int64) -> ClosedRange<Double>? {
+        guard durationMs > 0 else { return nil }
+        let start = max(0, min(durationMs, startMs))
+        let end = max(0, min(durationMs, endMs))
+        guard end > start else { return nil }
+        return (Double(start) / Double(durationMs))...(Double(end) / Double(durationMs))
+    }
+}
+
+enum SabrTimelineBufferCoverage {
+    static func common(_ ranges: [SabrBufferedRange], audioItag: Int,
+                       videoItag: Int) -> [SabrTimelineBufferRange] {
+        guard audioItag != videoItag else { return [] }
+        // Sequence-merged ranges need not arrive in media-time order. Make
+        // chronological, nonoverlapping unions before the linear intersection.
+        func merged(_ itag: Int) -> [SabrTimelineBufferRange] {
+            let ordered = ranges.filter {
+                $0.itag == itag && $0.startMs >= 0 && $0.endMs > $0.startMs
+            }.sorted { $0.startMs < $1.startMs }
+            var result: [SabrTimelineBufferRange] = []
+            for range in ordered {
+                if let last = result.last, range.startMs <= last.endMs {
+                    result[result.count - 1] = SabrTimelineBufferRange(
+                        startMs: last.startMs, endMs: max(last.endMs, range.endMs))
+                } else {
+                    result.append(SabrTimelineBufferRange(
+                        startMs: range.startMs, endMs: range.endMs))
+                }
+            }
+            return result
+        }
+        let audio = merged(audioItag)
+        let video = merged(videoItag)
+        var a = 0, v = 0
+        var result: [SabrTimelineBufferRange] = []
+        while a < audio.count && v < video.count {
+            let start = max(audio[a].startMs, video[v].startMs)
+            let end = min(audio[a].endMs, video[v].endMs)
+            if end > start {
+                result.append(SabrTimelineBufferRange(startMs: start, endMs: end))
+            }
+            if audio[a].endMs <= video[v].endMs { a += 1 }
+            else { v += 1 }
+        }
+        return result
+    }
+}
+
 /// Bounded, ordered handoff between the SABR network/cache producer and the
 /// A/V decoder consumer. No completed window may silently disappear.
 /// Poll waits are cancellation-aware and do not block the UI thread.

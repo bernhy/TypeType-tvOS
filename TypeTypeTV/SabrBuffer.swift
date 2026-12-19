@@ -235,7 +235,8 @@ actor SabrFragmentCache {
     /// the configured back-buffer target gives recent played media priority.
     func prefetchSnapshot(audioItag: Int, videoItag: Int, positionMs: Int64)
         -> (throughMs: Int64, bytesInUse: Int, forwardBytes: Int,
-            audioThroughMs: Int64, retainedVideoThroughMs: Int64) {
+            audioThroughMs: Int64, retainedVideoThroughMs: Int64,
+            timelineRanges: [SabrTimelineBufferRange]) {
         evictionPlayheadMs = max(0, positionMs)
         let playable = entries.values.filter { isPlayable($0) }.compactMap { $0.media }
         let ranges = SabrCachedRangePlanner.playableRanges(from: playable, retainFromMs: 0)
@@ -257,7 +258,9 @@ actor SabrFragmentCache {
         let aheadBytes = entries.values.reduce(0) { total, entry in
             total + (isPast(entry) || !isPlayable(entry) ? 0 : entry.count)
         }
-        return (min(audioEnd, videoEnd), used, aheadBytes, audioEnd, retainedEnd)
+        let timelineRanges = SabrTimelineBufferCoverage.common(
+            ranges, audioItag: audioItag, videoItag: videoItag)
+        return (min(audioEnd, videoEnd), used, aheadBytes, audioEnd, retainedEnd, timelineRanges)
     }
 
     private func belongs(_ key: String, to session: String) -> Bool {

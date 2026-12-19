@@ -237,6 +237,14 @@ final class SabrPlayerController: ObservableObject {
     var isLivePlayback: Bool { currentVideo.map(TVLiveStreamDisplayPolicy.isOngoing) ?? false }
     @Published var positionMs: Int64 = 0
     @Published var cachedThroughMs: Int64 = 0
+    @Published private(set) var bufferedTimelineRanges: [SabrTimelineBufferRange] = []
+
+    /// Display only; never feed timeline coverage to Go or into seek logic.
+    /// Publishing only on change avoids a new view invalidation per poll.
+    private func updateBufferedTimeline(_ ranges: [SabrTimelineBufferRange]) {
+        let next = isLivePlayback ? [] : ranges
+        if bufferedTimelineRanges != next { bufferedTimelineRanges = next }
+    }
     @Published private(set) var cachedAudioThroughMs: Int64 = 0
     @Published private(set) var retainedVideoThroughMs: Int64 = 0
     @Published var diskCacheBytes = 0
@@ -525,6 +533,7 @@ final class SabrPlayerController: ObservableObject {
         cachedAudioThroughMs = 0
         retainedVideoThroughMs = 0
         diskCacheBytes = 0
+        updateBufferedTimeline([])
         #if DEBUG
         rendererProbeTask?.cancel()
         rendererProbeTask = nil
@@ -1007,6 +1016,9 @@ final class SabrPlayerController: ObservableObject {
         sessionId = reusing.sessionId
         selection = reusing.selection
         if let audioHandover {
+            // The staged language/track has different cached provenance,
+            // even when its audio itag matches the previously selected one.
+            updateBufferedTimeline([])
             generation = audioHandover.generation
             currentAudioItag = reusing.selection.audio.itag
             currentAudioTrackId = reusing.selection.audio.audioTrackId
@@ -1063,6 +1075,7 @@ final class SabrPlayerController: ObservableObject {
                 cachedAudioThroughMs = snapshot.audioThroughMs
                 retainedVideoThroughMs = snapshot.retainedVideoThroughMs
                 diskCacheBytes = snapshot.bytesInUse
+                updateBufferedTimeline(snapshot.timelineRanges)
                 NSLog("TypeType SABR SEEK mode=local targetMs=%lld retainedThroughMs=%lld windows=%d",
                       targetMs, replay.throughMs, replay.windows.count)
                 try await consume(
@@ -1115,6 +1128,7 @@ final class SabrPlayerController: ObservableObject {
                 cachedAudioThroughMs = snapshot.audioThroughMs
                 retainedVideoThroughMs = snapshot.retainedVideoThroughMs
                 diskCacheBytes = snapshot.bytesInUse
+                updateBufferedTimeline(snapshot.timelineRanges)
                 NSLog("TypeType SABR SEEK retained-generation bytes=%d throughMs=%lld",
                       snapshot.bytesInUse, snapshot.throughMs)
             } else {
@@ -1125,6 +1139,7 @@ final class SabrPlayerController: ObservableObject {
                 cachedAudioThroughMs = targetMs
                 retainedVideoThroughMs = targetMs
                 diskCacheBytes = 0
+                updateBufferedTimeline([])
                 if let previousCache { await previousCache.clear() }
                 guard playbackEpoch == epoch, !Task.isCancelled else { return }
             }
@@ -1920,6 +1935,7 @@ final class SabrPlayerController: ObservableObject {
                     cachedAudioThroughMs = playbackStart
                     retainedVideoThroughMs = playbackStart
                     diskCacheBytes = 0
+                    updateBufferedTimeline([])
                     if let oldCache = segmentCache { await oldCache.clear() }
                     segmentCache = SabrFragmentCache(maxMiB: buffer.cacheMiB,
                                                      backBufferMs: buffer.backMilliseconds)
@@ -2757,6 +2773,7 @@ final class SabrPlayerController: ObservableObject {
                 cachedAudioThroughMs = restartPosition
                 retainedVideoThroughMs = restartPosition
                 diskCacheBytes = 0
+                updateBufferedTimeline([])
                 await cache.clear()
                 guard !Task.isCancelled, playbackEpoch == consumeEpoch else {
                     throw CancellationError()
@@ -2889,6 +2906,7 @@ final class SabrPlayerController: ObservableObject {
             cachedAudioThroughMs = snapshot.audioThroughMs
             retainedVideoThroughMs = snapshot.retainedVideoThroughMs
             diskCacheBytes = snapshot.bytesInUse
+            updateBufferedTimeline(snapshot.timelineRanges)
             if !first && !SabrLookaheadPolicy.shouldRequestMore(
                 cachedThroughMs: min(retainedEnd, coverage.safeEndMs),
                 playheadMs: playhead, targetMs: target,
@@ -3142,6 +3160,7 @@ final class SabrPlayerController: ObservableObject {
             cachedAudioThroughMs = updated.audioThroughMs
             retainedVideoThroughMs = updated.retainedVideoThroughMs
             diskCacheBytes = updated.bytesInUse
+            updateBufferedTimeline(updated.timelineRanges)
 
             // The server can finish with an empty or overlapping final window.
             // Always deliver EOS to the decoder instead of treating it as a
@@ -3190,6 +3209,7 @@ final class SabrPlayerController: ObservableObject {
                   itag, seq)
             await cache.discard(url)
             try Task.checkCancellation()
+            if segmentCache === cache { updateBufferedTimeline([]) }
             let second = try await cache.data(for: url) {
                 try await service.fragmentData(
                     url, sessionId: sessionId, itag: itag, generation: generation
@@ -3203,6 +3223,7 @@ final class SabrPlayerController: ObservableObject {
                 return (second, value)
             } catch is SabrMalformedCompressedMedia {
                 await cache.discard(url)
+                if !Task.isCancelled, segmentCache === cache { updateBufferedTimeline([]) }
                 NSLog("TypeType SABR MEDIA repair trackItag=%d seq=%d outcome=failed",
                       itag, seq)
                 // Use the existing bounded fresh-session recovery. Never

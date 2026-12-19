@@ -488,7 +488,7 @@ final class SabrWireContractTests: XCTestCase {
 
     func testSettingsCategoryRailHasAndroidInspiredGroups() {
         let all = TVSettingsGroup.allCases
-        XCTAssertEqual(all, [.sponsor, .content, .blocked, .device, .language, .account, .instance, .about])
+        XCTAssertEqual(all, [.content, .sponsor, .blocked, .device, .language, .account, .instance, .about])
         XCTAssertEqual(TVSettingsGroup.sponsor.titleKey, "sponsor.title")
         XCTAssertEqual(TVSettingsGroup.device.titleKey, "settings.groupDevice")
     }

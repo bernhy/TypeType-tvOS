@@ -50,6 +50,35 @@ enum TVPlayerHUDSelection: Equatable {
     }
 }
 
+/// Keep the old five-second default and the same preference keys on every
+/// custom SABR player, including playlist and remotely opened playback.
+enum TVPlayerHUDPreferences {
+    static let durationKey = "typetype.hudSeconds"
+    static let diagnosticsKey = "typetype.hudShowDiagnostics"
+    static let defaultSeconds = 5
+    static let defaultDiagnostics = true
+    static let choices = [3, 5, 8, 10, 15, 20, 30]
+
+    static func seconds(_ selected: Int) -> Int {
+        choices.contains(selected) ? selected : defaultSeconds
+    }
+}
+
+/// A change of eligibility (pause, options, timeline selection) invalidates
+/// the existing one-shot task, even if no remote contact occurred.
+struct TVPlayerHUDAutoHideSchedule: Equatable {
+    let revealIndex: Int
+    let seconds: Int
+    let eligible: Bool
+
+    init(revealIndex: Int, selectedSeconds: Int, visible: Bool, playing: Bool,
+         optionsVisible: Bool, scrubbing: Bool, failed: Bool) {
+        self.revealIndex = revealIndex
+        seconds = TVPlayerHUDPreferences.seconds(selectedSeconds)
+        eligible = visible && playing && !optionsVisible && !scrubbing && !failed
+    }
+}
+
 /// Back must not dismiss the video while the HUD is still fading out.
 /// A second intentional press is consumed until actual animation completion;
 /// an automatically hidden HUD has a short accidental-exit protection.

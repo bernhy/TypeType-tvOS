@@ -108,7 +108,7 @@ struct BrowseView: View {
     init(instanceOrigin: String, onDisconnect: @escaping () -> Void,
          initialSection: TVSection = .home, previewVideos: [VideoItem]? = nil,
          initiallyExpanded: Bool = false,
-         initialSettingsGroup: TVSettingsGroup = .device) {
+         initialSettingsGroup: TVSettingsGroup = .content) {
         self.instanceOrigin = instanceOrigin
         self.onDisconnect = onDisconnect
         self.configuredAPI = try? TypeTypeAPI(address: instanceOrigin)

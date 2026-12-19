@@ -2,6 +2,32 @@ import XCTest
 @testable import TypeTypeTV
 
 final class TVPlaylistAdvanceTests: XCTestCase {
+    func testHUDPreferencesAndAutoHideEligibility() {
+        XCTAssertEqual(TVPlayerHUDPreferences.defaultSeconds, 5)
+        XCTAssertTrue(TVPlayerHUDPreferences.defaultDiagnostics)
+        for seconds in TVPlayerHUDPreferences.choices {
+            XCTAssertEqual(TVPlayerHUDPreferences.seconds(seconds), seconds)
+        }
+        XCTAssertEqual(TVPlayerHUDPreferences.seconds(0), 5)
+        XCTAssertEqual(TVPlayerHUDPreferences.seconds(999), 5)
+        func schedule(_ index: Int = 0, _ seconds: Int = 5, visible: Bool = true,
+                      playing: Bool = true, options: Bool = false, seek: Bool = false,
+                      failed: Bool = false) -> TVPlayerHUDAutoHideSchedule {
+            TVPlayerHUDAutoHideSchedule(revealIndex: index, selectedSeconds: seconds,
+                visible: visible, playing: playing, optionsVisible: options,
+                scrubbing: seek, failed: failed)
+        }
+        XCTAssertTrue(schedule().eligible)
+        XCTAssertNotEqual(schedule(), schedule(1))
+        XCTAssertNotEqual(schedule(), schedule(0, 15))
+        XCTAssertFalse(schedule(visible: false).eligible)
+        XCTAssertFalse(schedule(playing: false).eligible)
+        XCTAssertFalse(schedule(options: true).eligible)
+        XCTAssertFalse(schedule(seek: true).eligible)
+        XCTAssertFalse(schedule(failed: true).eligible)
+        XCTAssertNotEqual(schedule(), schedule(playing: false))
+    }
+
     func testNextAndEnd() {
         XCTAssertEqual(TVPlaylistAdvancePolicy.nextIndex(after: 0, count: 3), 1)
         XCTAssertEqual(TVPlaylistAdvancePolicy.nextIndex(after: 1, count: 3), 2)

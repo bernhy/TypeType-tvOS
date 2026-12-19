@@ -3,7 +3,7 @@ import SwiftUI
 /// Mirrors the Android TV settings group rail, while keeping actual Apple TV
 /// decoder, remote and buffer controls device-local.
 enum TVSettingsGroup: String, CaseIterable, Identifiable {
-    case sponsor, content, blocked, device, language, account, instance, about
+    case content, sponsor, blocked, device, language, account, instance, about
     var id: String { rawValue }
     var symbol: String {
         switch self {
