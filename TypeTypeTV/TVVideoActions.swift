@@ -132,12 +132,22 @@ struct TVPlaylistPickerView: View {
         guard !pending else { return }
         pending = true
         defer { pending = false }
+        let scoped = api.boundToCurrentAccount()
+        let intendedRemoval = playlistMembership.contains(video.url, in: playlist.id)
         do {
-            if playlistMembership.contains(video.url, in: playlist.id) {
-                try await api.removeFromPlaylist(
-                    playlist.id,
-                    videoURL: playlistMembership.storedURL(video.url, in: playlist.id)
-                )
+            // The Go server's add operation is not idempotent. Validate
+            // only the explicitly selected playlist, never every tile or
+            // every playlist during focus movement. A stale local index
+            // from another client must not add the same video twice.
+            let latest = try await scoped.playlist(playlist.id)
+            guard latest.videos != nil || latest.count == 0 else { throw TypeTypeError.unexpectedResponse }
+            guard !Task.isCancelled, scoped.isCurrentAccount else { return }
+            let existing = latest.items.first { TVVideoIdentity.equivalent($0.url, video.url) }
+            if intendedRemoval {
+                if let existing {
+                    try await scoped.removeFromPlaylist(playlist.id, videoURL: existing.url)
+                }
+                guard !Task.isCancelled, scoped.isCurrentAccount else { return }
                 playlistMembership.markRemoved(
                     videoURL: video.url, playlistID: playlist.id, api: api
                 )
@@ -147,7 +157,13 @@ struct TVPlaylistPickerView: View {
                 )
                 onSaved(TVL10n.value("action.removedPlaylist"))
             } else {
-                try await api.addToPlaylist(playlist.id, video: video)
+                if let existing {
+                    playlistMembership.markAdded(videoURL: existing.url, playlist: latest, api: api)
+                    onSaved(TVL10n.value("playlist.alreadyAdded"))
+                    return
+                }
+                try await scoped.addToPlaylist(playlist.id, video: video)
+                guard !Task.isCancelled, scoped.isCurrentAccount else { return }
                 playlistMembership.markAdded(
                     videoURL: video.url, playlist: playlist, api: api
                 )

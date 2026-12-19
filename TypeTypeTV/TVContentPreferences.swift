@@ -51,6 +51,10 @@ final class TVContentPreferences: ObservableObject {
         settings?.effectiveWatchedThresholdPercent ?? TVWatchedThresholdPolicy.defaultPercent
     }
 
+    func cachedSettings(api: TypeTypeAPI) -> TVServerSettings? {
+        scope == api.metadataCacheScope ? settings : nil
+    }
+
     func ensureLoaded(api: TypeTypeAPI) async {
         let key = api.metadataCacheScope
         if scope != key {

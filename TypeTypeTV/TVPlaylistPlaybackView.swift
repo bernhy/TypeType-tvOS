@@ -129,6 +129,7 @@ struct TVPlaylistPlaybackView: View {
     let api: TypeTypeAPI
     let videos: [VideoItem]
     var startIndex = 0
+    var onQueueState: ((Int, Bool) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int
@@ -136,10 +137,12 @@ struct TVPlaylistPlaybackView: View {
     @State private var skipNotice = false
     @State private var skipTask: Task<Void, Never>?
 
-    init(api: TypeTypeAPI, videos: [VideoItem], startIndex: Int = 0) {
+    init(api: TypeTypeAPI, videos: [VideoItem], startIndex: Int = 0,
+         onQueueState: ((Int, Bool) -> Void)? = nil) {
         self.api = api
         self.videos = videos
         self.startIndex = startIndex
+        self.onQueueState = onQueueState
         _index = State(initialValue: TVPlaylistAdvancePolicy.validIndex(startIndex,
             count: videos.count) ?? 0)
         _finished = State(initialValue: videos.isEmpty)
@@ -196,7 +199,10 @@ struct TVPlaylistPlaybackView: View {
         }
         .onAppear {
             TVPlaybackVisibility.shared.enter()
+            onQueueState?(index, finished)
         }
+        .onChange(of: index) { _, _ in onQueueState?(index, finished) }
+        .onChange(of: finished) { _, _ in onQueueState?(index, finished) }
         .onDisappear {
             TVPlaybackVisibility.shared.leave()
             skipTask?.cancel()

@@ -34,6 +34,12 @@ struct InstanceInfo: Decodable {
     let version: String
     let apiVersion: Int
     let guestAllowed: Bool?
+    var aiLabels: TVInstanceCapability? = nil
+    var returnYoutubeDislike: TVInstanceCapability? = nil
+}
+
+struct TVInstanceCapability: Decodable {
+    let enabled: Bool
 }
 
 struct VideoItem: Decodable, Hashable, Identifiable {
@@ -125,6 +131,25 @@ struct TVSubscriptionFeedPage: Decodable {
     let nextpage: String?
     let code: String?
     let retryAfterMs: Int?
+    var progress: TVSubscriptionFeedProgress? = nil
+    var generation: Int64? = nil
+    var generatedAt: Int64? = nil
+    var refreshing: Bool? = nil
+}
+
+struct TVSubscriptionFeedProgress: Decodable, Equatable {
+    let channels: Int
+    let left: Int
+    let elapsedMs: Int64
+    let remainingMs: Int64
+    let held: Bool
+
+    var completed: Int { max(0, channels) - min(max(0, channels), max(0, left)) }
+    var total: Int { max(0, channels) }
+    var roundedRemainingSeconds: Int {
+        let ms = min(3_600_000, max(0, remainingMs))
+        return Int((ms + 4_999) / 5_000 * 5)
+    }
 }
 
 struct SearchResults: Decodable {
@@ -226,6 +251,7 @@ struct StreamInfo: Decodable {
     var isShortFormContent: Bool? = nil
     var subtitles: [SabrBootstrap.Subtitle]? = nil
     var previewFrames: [TVSeekStoryboard]? = nil
+    var thumbnailUrl: String? = nil
 }
 
 enum TypeTypeError: LocalizedError {
@@ -453,8 +479,8 @@ struct TypeTypeAPI {
         return relativeMediaURL(value)
     }
 
-    func instance() async throws -> InstanceInfo {
-        try await get("instance")
+    func instance(timeout: TimeInterval? = nil) async throws -> InstanceInfo {
+        try await get("instance", timeout: timeout)
     }
 
     func validate() async throws {
@@ -769,6 +795,25 @@ struct TypeTypeAPI {
         }
     }
 
+    func libraryLayout() async throws -> TVLibraryLayout {
+        try await get("settings/layouts/library", timeout: 4)
+    }
+
+    func setLibraryLayout(_ layout: TVLibraryLayout) async throws -> TVLibraryLayout {
+        let path = "settings/layouts/library"
+        guard !isGuestSession else { throw TypeTypeError.http(401, path) }
+        guard layout.items.count <= 40 else { throw TypeTypeError.unexpectedResponse }
+        var request = authorizedRequest(base.appendingPathComponent(path), method: "PUT")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(layout)
+        let (data, response) = try await authenticatedData(for: request)
+        guard let http = response as? HTTPURLResponse else { throw TypeTypeError.unexpectedResponse }
+        guard (200..<300).contains(http.statusCode) else {
+            throw TVServerErrorMapping.apiError(data: data, response: http, route: path)
+        }
+        return try JSONDecoder().decode(TVLibraryLayout.self, from: data)
+    }
+
     /// TypeType Server merges and validates the PUT payload with current settings.
     func accountSettings() async throws -> TVServerSettings {
         try await get("settings")
@@ -803,6 +848,52 @@ struct TypeTypeAPI {
             )
         }
         return try JSONDecoder().decode(TVServerSettings.self, from: data)
+    }
+
+    func remoteCommandStream(deviceID: String, name: String,
+                             onEvent: @escaping @MainActor (TVRemoteCommand?) -> Void) async throws {
+        guard !isGuestSession, isCurrentAccount else { throw CancellationError() }
+        var parts = URLComponents(url: base.appendingPathComponent("remote/tv/commands"),
+                                  resolvingAgainstBaseURL: false)
+        parts?.queryItems = [URLQueryItem(name: "deviceId", value: deviceID),
+                             URLQueryItem(name: "name", value: name)]
+        guard let url = parts?.url else { throw TypeTypeError.invalidServerAddress }
+        var request = authorizedRequest(url, method: "GET")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 60
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw TypeTypeError.unexpectedResponse }
+        if http.statusCode == 401 {
+            // Use the ordinary authenticated request path for single-flight
+            // JWT renewal, then reconnect with the refreshed account token.
+            _ = try? await currentAccount()
+        }
+        guard http.statusCode == 200,
+              http.value(forHTTPHeaderField: "Content-Type")?.contains("text/event-stream") == true
+        else { throw TypeTypeError.http(http.statusCode, "remote/tv/commands") }
+        var event = ""
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            guard isCurrentAccount else { throw CancellationError() }
+            if line.hasPrefix("event: ") { event = String(line.dropFirst(7)) }
+            else if line.hasPrefix("data: ") {
+                // The server emits single-line JSON events and comment
+                // heartbeats. Ignore unknown/malformed commands.
+                if event == "hello" { await onEvent(nil) }
+                if event == "command", line.utf8.count <= 16_384,
+                   let command = try? JSONDecoder().decode(TVRemoteCommand.self,
+                        from: Data(line.dropFirst(6).utf8)) {
+                    await onEvent(command)
+                }
+                event = ""
+            }
+        }
+    }
+
+    func setRemoteTVState(_ state: TVRemoteState) async throws {
+        guard !isGuestSession else { throw CancellationError() }
+        try await writeLibrary(base.appendingPathComponent("remote/tv/state"), method: "POST",
+                               body: try JSONEncoder().encode(state))
     }
 
     /// Active playback presence is separate from saved /progress and may

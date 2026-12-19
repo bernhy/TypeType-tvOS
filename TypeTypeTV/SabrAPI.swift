@@ -603,8 +603,19 @@ final class SabrService: @unchecked Sendable {
         }
     }
 
-    func bootstrap(videoURL: String) async throws -> SabrBootstrap {
+    func bootstrap(videoURL: String, qualityHint: Int? = nil,
+                   startPositionMs: Int64? = nil) async throws -> SabrBootstrap {
         var query = [URLQueryItem(name: "url", value: videoURL)]
+        if !live, let qualityHint, qualityHint > 0 {
+            query.append(URLQueryItem(name: "quality", value: String(qualityHint)))
+        }
+        // The server expects seconds, including explicit zero to suppress
+        // its automatic history-based prewarming. Fractional positions
+        // cannot be represented exactly; do not make a misleading hint.
+        if !live, let startPositionMs, startPositionMs >= 0,
+           startPositionMs % 1_000 == 0 {
+            query.append(URLQueryItem(name: "t", value: String(startPositionMs / 1_000)))
+        }
         if live { query.append(URLQueryItem(name: "liveSabr", value: "true")) }
         let result: SabrBootstrap = try await request(
             "streams/youtube/sabr/bootstrap", query: query

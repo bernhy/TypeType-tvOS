@@ -26,6 +26,20 @@ struct LibraryView: View {
     @State private var railReturnVideoID: String?
     @State private var mutationCursor = TVVideoMutationCursor()
     @State private var selected: TVLibraryDestination = .standard(.watchLater)
+    @State private var layout = TVLibraryLayout(items: [])
+    @State private var layoutLoaded = false
+    @State private var editingLayout = false
+    @FocusState private var focusedLayout: Bool
+    private var visibleLayoutRows: [TVLibraryLayoutItem] {
+        api.isGuestSession ? TVLibraryLayout.defaults.filter { $0.id != "dislikes" } :
+            layout.rows.filter(\.visible)
+    }
+    private var visibleDestinations: [TVLibraryDestination] {
+        visibleLayoutRows.flatMap { row -> [TVLibraryDestination] in
+            if row.id == "playlists" { return playlists.map { .playlist($0.id) } }
+            return TVLibrarySection(rawValue: row.id).map { [.standard($0)] } ?? []
+        }
+    }
     @FocusState private var focusedDestination: TVLibraryDestination?
     // Only Up/Down moves already within this rail may visually follow the
     // native focus. Left from content is pinned to the selected destination.
@@ -39,7 +53,7 @@ struct LibraryView: View {
         listHeaderFocus.target(in: visibleVideos.map(\.url))
     }
     private var headerHasFocus: Bool {
-        focusedPlayAll || focusedRefresh || focusedEditPlaylist || focusedDeletePlaylist
+        focusedPlayAll || focusedRefresh || focusedEditPlaylist || focusedDeletePlaylist || focusedLayout
     }
     @FocusState private var focusedEditPlaylist: Bool
     @FocusState private var focusedDeletePlaylist: Bool
@@ -119,6 +133,17 @@ struct LibraryView: View {
                             .buttonStyle(.borderedProminent)
                             .focused($focusedPlayAll)
                             .accessibilityIdentifier("library-play-all")
+                        }
+                        if layoutLoaded && !api.isGuestSession {
+                            Button {
+                                editingLayout = true
+                            } label: {
+                                Image(systemName: "slider.horizontal.3")
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("library.layoutTitle")
+                            .accessibilityIdentifier("library-layout")
+                            .focused($focusedLayout)
                         }
                         Button {
                             Task { await refresh() }
@@ -404,6 +429,20 @@ struct LibraryView: View {
                 }
             }
         }
+        .sheet(isPresented: $editingLayout) {
+            TVLibraryLayoutEditor(api: api, saved: layout) { confirmed in
+                layout = confirmed
+                if !visibleDestinations.contains(selected),
+                   let fallback = visibleDestinations.first {
+                    selected = fallback
+                    focusedDestination = fallback
+                    detailReturnVideoID = nil
+                    railReturnVideoID = nil
+                    listHeaderFocus = TVListHeaderFocusMemory()
+                }
+                editingLayout = false
+            }
+        }
         .confirmationDialog(
             TVL10n.value("action.deletePlaylistConfirm"),
             isPresented: Binding(
@@ -482,7 +521,7 @@ struct LibraryView: View {
             try await api.deletePlaylist(id)
             TVPlaylistMembership.shared.invalidate(api: api)
             Task { await TVPlaylistMembership.shared.ensureLoaded(api: api) }
-            selected = .standard(.watchLater)
+            selected = visibleDestinations.first(where: { $0 != .playlist(id) }) ?? .standard(.watchLater)
             await refresh()
         } catch {
             mutationError = error.localizedDescription
@@ -498,28 +537,24 @@ struct LibraryView: View {
                 .padding(.bottom, 10)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    railButton(.standard(.watchLater), title: TVL10n.value("library.watchLater"),
-                               symbol: "bookmark")
-                    railButton(.standard(.history), title: TVL10n.value("library.history"),
-                               symbol: "clock.arrow.circlepath")
-                    railButton(.standard(.favorites), title: TVL10n.value("library.favorites"),
-                               symbol: "hand.thumbsup")
-                    if !api.isGuestSession {
-                        railButton(.standard(.dislikes), title: TVL10n.value("library.dislikes"),
-                                   symbol: "hand.thumbsdown")
-                    }
-                    Divider().padding(.vertical, 12)
-                    Text("action.playlists")
-                        .font(.caption.bold())
-                        .foregroundStyle(TTTheme.muted)
-                    ForEach(playlists) { playlist in
-                        railButton(.playlist(playlist.id), title: playlist.name,
-                                   symbol: "list.bullet.rectangle")
-                    }
-                    if playlists.isEmpty {
-                        Text("action.noPlaylists")
-                            .font(.caption)
-                            .foregroundStyle(TTTheme.muted)
+                    ForEach(visibleLayoutRows) { row in
+                        if row.id == "playlists" {
+                            Divider().padding(.vertical, 12)
+                            Text("action.playlists")
+                                .font(.caption.bold())
+                                .foregroundStyle(TTTheme.muted)
+                            ForEach(playlists) { playlist in
+                                railButton(.playlist(playlist.id), title: playlist.name,
+                                           symbol: "list.bullet.rectangle")
+                            }
+                            if playlists.isEmpty {
+                                Text("action.noPlaylists")
+                                    .font(.caption)
+                                    .foregroundStyle(TTTheme.muted)
+                            }
+                        } else if let section = TVLibrarySection(rawValue: row.id) {
+                            railButton(.standard(section), title: section.title, symbol: section.symbol)
+                        }
                     }
                     if let railError {
                         Text(railError)
@@ -627,6 +662,9 @@ struct LibraryView: View {
 
     @MainActor
     private func refresh() async {
+        let scoped = api.boundToCurrentAccount()
+        let needsLayout = !layoutLoaded && !scoped.isGuestSession && scoped.origin.host != "preview.invalid"
+        async let incoming: TVLibraryLayout? = needsLayout ? (try? await scoped.libraryLayout()) : nil
         do {
             playlists = try await api.playlists()
             if preferPlaylists && firstPlaylistSelectionPending,
@@ -638,6 +676,17 @@ struct LibraryView: View {
         } catch {
             // The built-in tabs still work even if custom playlists fail.
             railError = error.localizedDescription
+        }
+        let received = await incoming
+        guard !Task.isCancelled, scoped.isCurrentAccount else { return }
+        if let received, !layoutLoaded {
+            layout = received
+            layoutLoaded = true
+        }
+        if !visibleDestinations.contains(selected),
+           let fallback = visibleDestinations.first {
+            selected = fallback
+            focusedDestination = fallback
         }
         await loadSelected()
     }

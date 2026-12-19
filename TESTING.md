@@ -1,5 +1,7 @@
 # TypeType tvOS — hardware test checklist
 
+**Current release-specific checklist:** [TypeType v1.24.0](docs/TEST_1_24.md).
+
 Simulator and wire-contract tests do **not** prove reliable playback on a physical Apple TV. November 17 hardware reports confirm stable A/V on the direct renderer path, immediate picture after seeks **without a black frame**, correct startup-thumbnail fade and release, and the repaired focus/navigation and channel-tile behaviors through `6c1256b`. Initial picture/sound arrival was estimated at approximately one second, not instrumentally measured. The newer "Ansehen fortsetzen" Home filtering (`6be64f7`, `c02d0fb`) still needs its own hardware verification; long-run multi-device, codec and HDR testing remain open.
 
 ## Devices

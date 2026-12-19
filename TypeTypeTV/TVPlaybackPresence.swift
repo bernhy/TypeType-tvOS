@@ -102,6 +102,7 @@ final class TVPlaybackPresenceReporter {
             identity: identity, video: video, positionMs: positionMs,
             paused: paused
         )
+        TVRemoteReceiver.shared.playback(api: scoped, video: video, positionMs: positionMs, paused: paused)
         enqueue { try await scoped.sessionPlaybackStart(payload) }
     }
 
@@ -113,6 +114,7 @@ final class TVPlaybackPresenceReporter {
             identity: identity, video: video, positionMs: positionMs,
             paused: paused
         )
+        TVRemoteReceiver.shared.playback(api: api, video: video, positionMs: positionMs, paused: paused)
         enqueue { try await api.sessionPlaybackProgress(payload) }
     }
 
@@ -122,6 +124,7 @@ final class TVPlaybackPresenceReporter {
         currentVideoURL = nil
         currentAPI = nil
         let payload = identity
+        TVRemoteReceiver.shared.idle(api: api)
         enqueue { try await api.sessionPlaybackStop(payload) }
     }
 

@@ -1659,3 +1659,99 @@ extension TVAPIWireTests {
         XCTAssertEqual(TVCommentText.plain("<b>Hi</b> &lt;3"), "Hi <3")
     }
 }
+
+extension TVAPIWireTests {
+    func test124InstanceCapabilitiesAndAIFilterWrite() async throws {
+        let host = "v124-capabilities.example"
+        TVAPIWireProtocol.install(host: host) { request in
+            if request.url?.path == "/api/instance" {
+                XCTAssertEqual(request.httpMethod, "GET")
+                return (200, Data(#"{"name":"TypeType","version":"1.24.0","apiVersion":1,"aiLabels":{"enabled":true},"returnYoutubeDislike":{"enabled":true}}"#.utf8))
+            }
+            XCTAssertEqual(request.url?.path, "/api/settings")
+            XCTAssertEqual(request.httpMethod, "PUT")
+            XCTAssertEqual(try? JSONDecoder().decode([String: Bool].self,
+                from: request.httpBody ?? Data()), ["hideAiLabeledVideos": true])
+            return (200, Data(#"{"hideAiLabeledVideos":true}"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        let info = try await api.instance()
+        XCTAssertEqual(info.aiLabels?.enabled, true)
+        XCTAssertEqual(info.returnYoutubeDislike?.enabled, true)
+        let settings = try await api.setAccountSetting("hideAiLabeledVideos", value: .boolean(true))
+        XCTAssertFalse(settings.enabled(.aiLabeledVideos))
+    }
+
+    func test124LibraryLayoutGETAndPUTPreserveForeignIDs() async throws {
+        let host = "v124-library-layout.example"
+        let json = Data(#"{"items":[{"id":"downloads","visible":false},{"id":"favorites","visible":true}]}"#.utf8)
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/settings/layouts/library")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+            if request.httpMethod == "PUT" {
+                let body = try? JSONDecoder().decode(TVLibraryLayout.self, from: request.httpBody ?? Data())
+                XCTAssertEqual(body?.items.first?.id, "downloads")
+                XCTAssertEqual(body?.items.first?.visible, false)
+            } else { XCTAssertEqual(request.httpMethod, "GET") }
+            return (200, json)
+        }
+        let api = try fixtureAPI(host: host)
+        let layout = try await api.libraryLayout()
+        let saved = try await api.setLibraryLayout(layout)
+        XCTAssertEqual(layout, saved)
+    }
+
+    func test124FeedPreparingAndSnapshotFields() async throws {
+        let host = "v124-feed-progress.example"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/subscriptions/feed")
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
+            if query?.first(where: { $0.name == "limit" })?.value == "1" {
+                return (200, Data(#"{"videos":[],"generation":42,"generatedAt":1797635402000,"refreshing":false}"#.utf8))
+            }
+            return (202, Data(#"{"code":"subscription_feed_preparing","retryAfterMs":5000,"progress":{"channels":20,"left":8,"elapsedMs":5000,"remainingMs":22000,"held":false}}"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        let waiting = try await api.subscriptionFeed()
+        XCTAssertEqual(waiting.code, "subscription_feed_preparing")
+        XCTAssertEqual(waiting.progress?.completed, 12)
+        XCTAssertEqual(waiting.progress?.roundedRemainingSeconds, 25)
+        let snapshot = try await api.subscriptionFeed(limit: 1)
+        XCTAssertEqual(snapshot.generation, 42)
+        XCTAssertEqual(snapshot.refreshing, false)
+    }
+
+    func test124BootstrapQualityAndExplicitStartHints() async throws {
+        let host = "v124-quality.example"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/streams/youtube/sabr/bootstrap")
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(query.first(where: { $0.name == "quality" })?.value, "1080")
+            XCTAssertEqual(query.first(where: { $0.name == "t" })?.value, "0")
+            return (200, Data(#"{"id":"abc123def45"}"#.utf8))
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TVAPIWireProtocol.self]
+        let session = URLSession(configuration: config)
+        let api = try TypeTypeAPI(address: "https://\(host)", session: session, token: "fixture-token")
+        let service = SabrService(api: api, session: session, bindAccount: true)
+        _ = try await service.bootstrap(videoURL: "https://youtu.be/abc123def45",
+                                        qualityHint: 1080, startPositionMs: 0)
+    }
+
+    func test124RemoteStateUsesAuthenticatedEndpoint() async throws {
+        let host = "v124-remote-state.example"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/remote/tv/state")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+            let body = try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]
+            XCTAssertEqual(body?["deviceId"] as? String, "apple-tv-fixture")
+            XCTAssertEqual(body?["screen"] as? String, "home")
+            return (204, Data())
+        }
+        let api = try fixtureAPI(host: host)
+        try await api.setRemoteTVState(TVRemoteState(deviceId: "apple-tv-fixture", name: "Apple TV",
+            screen: "home", video: nil, positionMs: 0, durationMs: 0, playing: false))
+    }
+}

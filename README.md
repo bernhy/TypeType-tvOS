@@ -2,7 +2,7 @@
 
 Native, GPL-3.0 Apple TV client for [TypeType](https://github.com/TypeType-Video/TypeType), based on the Android TV reference (dev branch, 2026-11-13).
 
-**Status (2026-12-18):** Native Apple TV client on `main`; exclusively supports the current TypeType Go server (TypeType v1.23.0 onward, current contract). Historical Apple TV and CI checks are documented separately; the Go-only transport cleanup still requires current CI and real-device validation.
+**Status (2026-12-19):** Native Apple TV client on `main`; current TypeType Go server contract, audited against v1.24.0. v1.24 changes and limits are documented in [docs/CAPABILITIES.md](docs/CAPABILITIES.md#typetype-v1240) and the [device checklist](docs/TEST_1_24.md). CI and physical Apple TV verification of this update are pending.
 
 
 ## Attribution and third-party licenses

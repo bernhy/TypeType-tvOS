@@ -73,6 +73,9 @@ struct TVSubscriptionFeedView: View {
     @State private var loading = false
     @State private var loadingMore = false
     @State private var preparing = false
+    @State private var preparationProgress: TVSubscriptionFeedProgress?
+    @State private var feedGeneration: Int64?
+    @State private var updatesAvailable = false
     @State private var error: String?
     @State private var pageError: String?
     @State private var requestID = UUID()
@@ -147,7 +150,7 @@ struct TVSubscriptionFeedView: View {
                     .accessibilityIdentifier("subscriptions-feed-date")
 
                     Spacer(minLength: 12)
-                    Button("common.refresh") {
+                    Button(updatesAvailable ? LocalizedStringKey("subscriptions.feedUpdatesAvailable") : LocalizedStringKey("common.refresh")) {
                         Task { await refreshFeed() }
                     }
                     .buttonStyle(.bordered)
@@ -164,8 +167,23 @@ struct TVSubscriptionFeedView: View {
                         .accessibilityIdentifier("subscriptions-feed-watched-error")
                 }
                 if preparing {
-                    ProgressView("subscriptions.feedPreparing")
-                        .frame(maxWidth: .infinity, minHeight: 120)
+                    VStack(spacing: 15) {
+                        if let progress = preparationProgress, progress.total > 0 {
+                            ProgressView(value: Double(progress.completed), total: Double(progress.total)) {
+                                Text(TVL10n.formatted("subscriptions.feedChannelsProgress", progress.completed, progress.total))
+                            }
+                            .frame(maxWidth: 650)
+                            if progress.held {
+                                Text("subscriptions.feedHeld")
+                            } else if progress.roundedRemainingSeconds > 0 {
+                                Text(TVL10n.formatted("subscriptions.feedRemaining", progress.roundedRemainingSeconds))
+                            }
+                        } else {
+                            ProgressView("subscriptions.feedPreparing")
+                        }
+                    }
+                    .foregroundStyle(TTTheme.muted)
+                    .frame(maxWidth: .infinity, minHeight: 120)
                 } else if loading && videos.isEmpty {
                     TVPulsingPlaceholder()
                         .frame(maxWidth: .infinity, minHeight: 180)
@@ -340,7 +358,25 @@ struct TVSubscriptionFeedView: View {
             guard !loadedOnce else { return }
             loadedOnce = true
             await reload()
+            if Task.isCancelled && videos.isEmpty { loadedOnce = false; return }
             await autoLoadFilteredEmptyPages()
+        }
+        .task(id: feedGeneration) {
+            guard feedGeneration != nil, api.origin.host != "preview.invalid" else { return }
+            let scoped = api.boundToCurrentAccount()
+            while !Task.isCancelled && scoped.isCurrentAccount {
+                do { try await Task.sleep(for: .seconds(90)) } catch { return }
+                guard !Task.isCancelled, !loading, !loadingMore, !updatesAvailable,
+                      let generation = feedGeneration else { continue }
+                let requestedID = requestID
+                let order = feedOrder
+                let group = groupFilter
+                guard let page = try? await scoped.subscriptionFeed(limit: 1, order: order, group: group),
+                      !Task.isCancelled, scoped.isCurrentAccount, requestID == requestedID,
+                      feedGeneration == generation, feedOrder == order, groupFilter == group,
+                      let latest = page.generation, page.videos != nil else { continue }
+                if latest != generation { updatesAvailable = true }
+            }
         }
         .task(id: focusRequest) {
             guard focusRequest > 0,
@@ -545,6 +581,8 @@ struct TVSubscriptionFeedView: View {
         loading = true
         loadingMore = false
         preparing = false
+        preparationProgress = nil
+        updatesAvailable = false
         error = nil
         pageError = nil
         nextCursor = nil
@@ -553,18 +591,23 @@ struct TVSubscriptionFeedView: View {
             if requestID == id {
                 loading = false
                 preparing = false
+                preparationProgress = nil
             }
         }
         do {
             // 202 means the server is preparing a cursor snapshot, not that
-            // the feed is empty. Keep the existing bounded retry policy.
-            for _ in 0..<12 {
+            // the feed is empty. The server builds independently of this view.
+            // A monotonic deadline accommodates large subscription imports.
+            let clock = ContinuousClock()
+            let deadline = clock.now + .seconds(180)
+            while clock.now < deadline {
                 let response = try await api.subscriptionFeed(order: requestedOrder, group: requestedGroup)
                 try Task.checkCancellation()
                 guard requestID == id, feedOrder == requestedOrder, groupFilter == requestedGroup else { return }
                 if response.code == "subscription_feed_preparing" {
                     preparing = true
-                    let ms = min(5_000, max(250, response.retryAfterMs ?? 1_000))
+                    preparationProgress = response.progress
+                    let ms = min(30_000, max(1_000, response.retryAfterMs ?? 1_000))
                     try await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
                     continue
                 }
@@ -579,6 +622,7 @@ struct TVSubscriptionFeedView: View {
                 guard !Task.isCancelled, requestID == id,
                       feedOrder == requestedOrder, groupFilter == requestedGroup else { return }
                 videos = enriched
+                feedGeneration = response.generation
                 nextCursor = response.nextpage?.isEmpty == false
                     ? response.nextpage : nil
                 return
@@ -628,12 +672,14 @@ struct TVSubscriptionFeedView: View {
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, requestID == id, feedOrder == requestedOrder,
+                  groupFilter == requestedGroup, nextCursor == cursor else { return }
             if TVServerErrorMapping.httpStatus(error) == 409 {
-                // A stale cursor needs one new snapshot; never loop over
-                // the same invalid generation indefinitely.
+                // A stale cursor no longer replaces the focused grid.
+                // Offer the new snapshot through the existing Refresh button.
                 nextCursor = nil
+                updatesAvailable = true
                 loadingMore = false
-                await reload(replacing: true)
             } else if requestID == id {
                 pageError = error.localizedDescription
             }

@@ -13,6 +13,7 @@ struct TVServerSettings: Decodable {
     // v1.20: account-synced subscriptions feed filter, shown only on that page.
     var hideWatchedSubscriptionVideos: Bool?
     var hideMembersOnlyContent: Bool?
+    var hideAiLabeledVideos: Bool?
     var hideShorts: Bool?
     var hideComments: Bool?
     var disableWatchHistory: Bool?
@@ -51,6 +52,7 @@ struct TVServerSettings: Decodable {
         case .subscriptionLiveStreams: hidden = hideSubscriptionLiveStreams ?? false
         case .subscriptionUpcomingStreams: hidden = hideSubscriptionUpcomingStreams ?? false
         case .membersOnlyContent: hidden = hideMembersOnlyContent ?? false
+        case .aiLabeledVideos: hidden = hideAiLabeledVideos ?? false
         case .shorts: hidden = hideShorts ?? false
         case .comments: hidden = hideComments ?? false
         case .watchHistory: hidden = disableWatchHistory ?? false
@@ -68,6 +70,7 @@ struct TVServerSettings: Decodable {
         case .subscriptionLiveStreams: hideSubscriptionLiveStreams = hidden
         case .subscriptionUpcomingStreams: hideSubscriptionUpcomingStreams = hidden
         case .membersOnlyContent: hideMembersOnlyContent = hidden
+        case .aiLabeledVideos: hideAiLabeledVideos = hidden
         case .shorts: hideShorts = hidden
         case .comments: hideComments = hidden
         case .watchHistory: disableWatchHistory = hidden
@@ -83,6 +86,7 @@ enum TVServerToggle: String, CaseIterable, Identifiable {
     case subscriptionLiveStreams = "hideSubscriptionLiveStreams"
     case subscriptionUpcomingStreams = "hideSubscriptionUpcomingStreams"
     case membersOnlyContent = "hideMembersOnlyContent"
+    case aiLabeledVideos = "hideAiLabeledVideos"
     case shorts = "hideShorts"
     case comments = "hideComments"
     case watchHistory = "disableWatchHistory"
@@ -97,6 +101,7 @@ enum TVServerToggle: String, CaseIterable, Identifiable {
         case .subscriptionLiveStreams: return "settings.explain.subscriptionLiveStreams"
         case .subscriptionUpcomingStreams: return "settings.explain.subscriptionUpcomingStreams"
         case .membersOnlyContent: return "settings.explain.membersOnlyContent"
+        case .aiLabeledVideos: return "settings.explain.aiLabeledVideos"
         case .shorts: return "settings.explain.shorts"
         case .comments: return "settings.explain.comments"
         case .watchHistory: return "settings.explain.watchHistory"
@@ -112,6 +117,7 @@ enum TVServerToggle: String, CaseIterable, Identifiable {
         case .subscriptionLiveStreams: return "settings.remoteLiveStreams"
         case .subscriptionUpcomingStreams: return "settings.remoteUpcomingStreams"
         case .membersOnlyContent: return "settings.remoteMembersOnly"
+        case .aiLabeledVideos: return "settings.remoteAiLabeledVideos"
         case .shorts: return "settings.remoteShorts"
         case .comments: return "settings.remoteComments"
         case .watchHistory: return "settings.remoteWatchHistory"

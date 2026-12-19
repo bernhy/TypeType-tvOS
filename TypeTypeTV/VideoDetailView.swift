@@ -369,10 +369,18 @@ struct VideoDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: 26) {
-            if let likes = streamMetadata?.likeCount, likes >= 0 {
-                HStack {
-                    Image(systemName: "hand.thumbsup")
-                    Text("\(likes.formatted()) \(TVL10n.value("video.likes"))")
+            if let metadata = streamMetadata,
+               (metadata.likeCount ?? -1) >= 0 || (metadata.dislikeCount ?? -1) >= 0 {
+                HStack(spacing: 24) {
+                    if let likes = metadata.likeCount, likes >= 0 {
+                        Label("\(likes.formatted()) \(TVL10n.value("video.likes"))", systemImage: "hand.thumbsup")
+                    }
+                    if let dislikes = metadata.dislikeCount, dislikes >= 0 {
+                        Label(
+                            "\(dislikes.formatted()) \(TVL10n.value(VideoAddress.youtubeID(video.url) != nil ? "video.estimatedDislikes" : "video.dislikes"))",
+                            systemImage: "hand.thumbsdown"
+                        )
+                    }
                 }
                 .font(.callout)
             }

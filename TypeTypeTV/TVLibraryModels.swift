@@ -113,3 +113,45 @@ struct TVDislikedDTO: Decodable {
                   uploaderName: nil, duration: nil, isLive: nil)
     }
 }
+
+/// The shared /settings/layouts/library contract uses stable IDs, not
+/// translated titles or playlist UUIDs. Other clients can have extra sections.
+struct TVLibraryLayoutItem: Codable, Equatable, Identifiable {
+    let id: String
+    var visible: Bool
+}
+
+struct TVLibraryLayout: Codable, Equatable {
+    var items: [TVLibraryLayoutItem]
+
+    static let sectionIDs = ["watch-later", "history", "favorites", "dislikes", "playlists"]
+    static let defaults = sectionIDs.map { TVLibraryLayoutItem(id: $0, visible: true) }
+
+    var rows: [TVLibraryLayoutItem] {
+        var seen = Set<String>()
+        var result = items.filter { Self.sectionIDs.contains($0.id) && seen.insert($0.id).inserted }
+        result += Self.defaults.filter { seen.insert($0.id).inserted }
+        // Always keep a usable built-in destination, even when another app
+        // has hidden every section this TV supports.
+        if !result.contains(where: { $0.visible && TVLibrarySection(rawValue: $0.id) != nil }),
+           let index = result.firstIndex(where: { $0.id == "watch-later" }) {
+            result[index].visible = true
+        }
+        return result
+    }
+
+    /// Keep unknown client IDs (e.g. downloads) and their visibility on save.
+    func replacingRows(_ rows: [TVLibraryLayoutItem]) -> TVLibraryLayout {
+        var known = ArraySlice(rows)
+        var merged: [TVLibraryLayoutItem] = []
+        var seen = Set<String>()
+        for item in items where seen.insert(item.id).inserted {
+            if Self.sectionIDs.contains(item.id) {
+                if let next = known.popFirst() { merged.append(next) }
+            } else {
+                merged.append(item)
+            }
+        }
+        return TVLibraryLayout(items: merged + Array(known))
+    }
+}

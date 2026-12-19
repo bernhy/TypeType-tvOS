@@ -89,6 +89,13 @@ struct BrowseView: View {
     @State private var topShelfSelection: TVTopShelfSnapshotStore.Item?
     // One route for all video cards, never per-tile navigation state.
     @State private var directPlaybackSelection: TVDirectPlaybackRequest?
+    @AppStorage("typetype.remoteQueueEnabled") private var remoteQueueEnabled = false
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var remoteQueue: TVRemoteQueueSession?
+    @State private var pendingRemoteQueue: TVRemoteQueueSession?
+    private var remoteTaskID: String {
+        "\(remoteQueueEnabled)|\(scenePhase == .active)|\(accountGeneration)|\(recoveringSession)"
+    }
     @AppStorage("typetype.navigationAnimations") private var navigationAnimations = true
     @FocusState private var menuFocus: TVSection?
 
@@ -277,6 +284,40 @@ struct BrowseView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(TTTheme.ink.ignoresSafeArea())
             .task { await reloadSidebarIdentity(api: api) }
+            .task(id: remoteTaskID) {
+                guard remoteQueueEnabled, scenePhase == .active, !recoveringSession,
+                      previewVideos == nil, !api.isGuestSession else { return }
+                await TVRemoteReceiver.shared.listen(api: api) { command in
+                    guard remoteQueueEnabled, scenePhase == .active,
+                          !recoveringSession, !loginRequiredAfterRevocation,
+                          let video = command.playableVideo(origin: api.origin) else { return }
+                    if let remoteQueue {
+                        remoteQueue.accept(video, kind: command.kind)
+                    } else if let pendingRemoteQueue {
+                        pendingRemoteQueue.accept(video, kind: command.kind)
+                    } else if playbackVisibility.isVisible || playlistPopup.request != nil {
+                        // Never tear down a locally started player or picker.
+                        // Stage the request until the user returns to browsing.
+                        pendingRemoteQueue = TVRemoteQueueSession(video: video)
+                    } else {
+                        remoteQueue = TVRemoteQueueSession(video: video)
+                    }
+                }
+            }
+            .onChange(of: playbackVisibility.isVisible) { _, visible in
+                if !visible { presentPendingRemoteQueue() }
+            }
+            .onChange(of: playlistPopup.request == nil) { _, closed in
+                if closed { presentPendingRemoteQueue() }
+            }
+            .onChange(of: remoteQueueEnabled) { _, enabled in
+                if !enabled { pendingRemoteQueue = nil; remoteQueue = nil }
+            }
+            .fullScreenCover(item: $remoteQueue, onDismiss: {
+                TVRemoteReceiver.shared.idle(api: api)
+            }) { queue in
+                TVRemoteQueueView(api: api.boundToCurrentAccount(), queue: queue)
+            }
             .onOpenURL { url in
                 guard !recoveringSession, !loginRequiredAfterRevocation,
                       let snapshot = TVTopShelfSnapshotStore.read(),
@@ -505,6 +546,15 @@ struct BrowseView: View {
     }
 
     @MainActor
+    private func presentPendingRemoteQueue() {
+        guard remoteQueueEnabled, scenePhase == .active, remoteQueue == nil,
+              !playbackVisibility.isVisible, playlistPopup.request == nil,
+              let pendingRemoteQueue else { return }
+        remoteQueue = pendingRemoteQueue
+        self.pendingRemoteQueue = nil
+    }
+
+    @MainActor
     private func reloadSidebarIdentity(api: TypeTypeAPI) async {
         guard api.origin.host != "preview.invalid" else { return }
         let generation = accountGeneration
@@ -536,6 +586,8 @@ struct BrowseView: View {
         TVTopShelfPublisher.shared.clear()
         topShelfSelection = nil
         directPlaybackSelection = nil
+        remoteQueue = nil
+        pendingRemoteQueue = nil
         playlistPopup.finish()
         TVWatchLaterMembership.shared.invalidate()
         TVPlaylistMembership.shared.invalidate(api: api)

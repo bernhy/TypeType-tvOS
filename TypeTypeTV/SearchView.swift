@@ -13,6 +13,7 @@ struct SearchView: View {
     @State private var savingHistoryCount = 0
     @State private var historyRequestID = UUID()
     @State private var term = ""
+    @State private var linkedDestination: TVSearchLink?
     @State private var searchedTerm = ""
     @State private var videos: [VideoItem] = []
     @State private var channels: [TVChannelSearchResult] = []
@@ -466,6 +467,15 @@ struct SearchView: View {
                 async let favorites: Void = TVFavoriteMembership.shared.ensureLoaded(api: api)
                 _ = await (playlists, favorites)
             }
+            .navigationDestination(item: $linkedDestination) { destination in
+                switch destination {
+                case .video(let url): TVLinkedVideoDetail(api: api, url: url)
+                case .channel(let url):
+                    TVSubscriptionsView(api: api, directChannelURL: url, directChannelName: url)
+                case .playlist(let url):
+                    TVPublicPlaylistView(api: api, playlistURL: url, startingTitle: TVL10n.value("action.playlists"))
+                }
+            }
             .task(id: api.metadataCacheScope) {
                 await contentPreferences.ensureLoaded(api: api)
                 guard initializedSearchScope != api.metadataCacheScope else { return }
@@ -622,6 +632,13 @@ struct SearchView: View {
         let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
         term = value
+        // A confirmed supported link opens a native destination, not a
+        // full-text search or a request to an arbitrary external host.
+        if recordHistory, !retainResults,
+           let link = TVSearchLink.resolve(value, origin: api.origin) {
+            linkedDestination = link
+            return
+        }
         searchedTerm = value
         detailReturnVideoID = nil
         railReturnVideoID = nil

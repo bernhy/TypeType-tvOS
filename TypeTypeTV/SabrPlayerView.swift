@@ -50,7 +50,7 @@ struct SabrPlayerView: View {
             video: video, api: api, settings: contentPreferences.settings
         )
         return TVDeArrowPolicy.playerOSDTitle(
-            original: video.title, replacement: deArrowOSDTitle,
+            original: engine.resolvedSeedTitle ?? video.title, replacement: deArrowOSDTitle,
             current: activeKey != nil && activeKey == deArrowOSDKey
         )
     }

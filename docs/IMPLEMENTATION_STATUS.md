@@ -7,6 +7,13 @@
 > commit once CI verifies the code (a commit cannot reference its own SHA).
 > Partial implementations stay open, with progress noted separately.
 
+## v1.24.0 — 2026-12-19
+
+- Code: [x] server capability-gated AI filter, estimated dislikes, library layout, feed progress/generation, link routing, safer playlist membership, cached SABR quality/start hints and end-screen metadata reuse.
+- Code: [~] foreground, account-scoped opt-in send-to-TV queue; web remote playback controls and persistent/background queue not included.
+- Verified: [ ] current tvOS CI and physical Apple TV.
+- [Release analysis](CAPABILITIES.md#typetype-v1240) and [hardware checklist](TEST_1_24.md). Subsequent verification should record the actual client revision and device results.
+
 ## Scope and conventions
 
 - Historical reference: TypeType Server, Android, and Frontend **main** branches (2026-11-16). Current compatibility checkpoint: official Server **v1.19.1** with tvOS `main` at `e4d44d462620`; see [CAPABILITIES.md](CAPABILITIES.md).

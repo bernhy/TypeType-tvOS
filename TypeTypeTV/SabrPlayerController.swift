@@ -228,6 +228,7 @@ final class SabrPlayerController: ObservableObject {
     @Published private(set) var playbackUnavailable = false
     @Published private(set) var playbackFinished = false
     @Published var selectionDescription = ""
+    @Published private(set) var resolvedSeedTitle: String?
     @Published var isPlaying = false
     @Published var durationMs: Int64 = 0
     @Published private(set) var liveWindow: SabrLiveWindow?
@@ -433,6 +434,7 @@ final class SabrPlayerController: ObservableObject {
         #endif
         currentAPI = api.boundToCurrentAccount()
         currentVideo = video
+        resolvedSeedTitle = nil
         historyEnabled = false
         prefersPause = false
         playbackPositionMs = positionMs ?? 0
@@ -904,6 +906,7 @@ final class SabrPlayerController: ObservableObject {
         state = TVL10n.value("player.connecting")
         currentAPI = api.boundToCurrentAccount()
         currentVideo = video
+        resolvedSeedTitle = nil
         playbackService = reusing.service
         sessionId = reusing.sessionId
         selection = reusing.selection
@@ -1321,11 +1324,13 @@ final class SabrPlayerController: ObservableObject {
 
     private func loadBootstrap(service: SabrService, api: TypeTypeAPI,
                                videoURL: String,
-                               initialBootstrap: SabrBootstrap?) async throws -> SabrBootstrap {
+                               initialBootstrap: SabrBootstrap?,
+                               qualityHint: Int?, startPositionMs: Int64?) async throws -> SabrBootstrap {
         if let initialBootstrap { return initialBootstrap }
         return try await retryTransient {
             do {
-                return try await service.bootstrap(videoURL: videoURL)
+                return try await service.bootstrap(videoURL: videoURL, qualityHint: qualityHint,
+                                                   startPositionMs: startPositionMs)
             } catch SabrFailure.server(let code, _) where
                 SabrGuestAuthPolicy.shouldAttemptGuest(
                     responseCode: code,
@@ -1333,7 +1338,8 @@ final class SabrPlayerController: ObservableObject {
                 ) {
                 try Task.checkCancellation()
                 try await service.guestLogin()
-                return try await service.bootstrap(videoURL: videoURL)
+                return try await service.bootstrap(videoURL: videoURL, qualityHint: qualityHint,
+                                                   startPositionMs: startPositionMs)
             }
         }
     }
@@ -1360,9 +1366,19 @@ final class SabrPlayerController: ObservableObject {
             let requiresCurrentAccount = !scoped.isGuestSession
             // The Go bootstrap prepares the default session. Overlap it with
             // independent account I/O, only after confirmed playback intent.
+            // v1.24 can warm the requested quality tier. Use only a cached
+            // account setting (no additional wait or request on startup);
+            // the native itag/codec/audio selection remains authoritative.
+            let deviceLimit = UserDefaults.standard.integer(forKey: "typetype.maxHeight")
+            let cachedSettings = TVContentPreferences.shared.cachedSettings(api: scoped)
+            let qualityHint = cachedSettings.map {
+                SabrPlaybackPreferences.defaultHeight($0.defaultQuality,
+                    deviceMax: deviceLimit > 0 ? deviceLimit : 2160)
+            }
             async let bootstrapResult: SabrBootstrap = loadBootstrap(
                 service: service, api: api, videoURL: video.url,
-                initialBootstrap: initialBootstrap
+                initialBootstrap: initialBootstrap, qualityHint: qualityHint,
+                startPositionMs: explicitPositionMs ?? (video.isShort ? 0 : nil)
             )
             async let settingsResult: TVServerSettings? = try? scoped.accountSettings()
             await lastProgressSubmission?.value
@@ -1472,21 +1488,23 @@ final class SabrPlayerController: ObservableObject {
                 // Reuse the background Go metadata request for captions AND
                 // storyboards. No preview request on the SABR startup path.
                 subtitleInventoryTask = Task { [weak self] in
-                    do {
-                        let stream = try await scoped.stream(for: video)
-                        guard !Task.isCancelled, scoped.isCurrentAccount,
-                              let self, self.currentVideo?.url == video.url,
-                              self.currentAPI?.accountIdentityScope == scoped.accountIdentityScope
-                        else { return }
-                        self.seekStoryboards = stream.previewFrames ?? []
-                        if self.availableSubtitles.isEmpty {
-                            self.applySubtitleInventory(stream.subtitles ?? [],
-                                videoID: id, origin: api.origin, settings: settings)
-                        }
-                    } catch {
-                        guard !Task.isCancelled, self?.playbackEpoch == epoch else { return }
-                        NSLog("TypeType SABR CAPTIONS inventory-failed kind=%@",
-                              SabrRecoverySplicePolicy.errorKind(error))
+                    guard let stream = await TVStreamMetadataCache.shared.details(for: video, api: scoped),
+                          !Task.isCancelled, scoped.isCurrentAccount,
+                          let self, self.playbackEpoch == epoch, self.currentVideo?.url == video.url,
+                          self.currentAPI?.accountIdentityScope == scoped.accountIdentityScope
+                    else { return }
+                    self.seekStoryboards = stream.previewFrames ?? []
+                    if video.title == video.id, let title = stream.title, !title.isEmpty {
+                        self.resolvedSeedTitle = title
+                    }
+                    // Reuse the same cached metadata for the restored v1.24
+                    // YouTube end screens instead of another full-page GET.
+                    if let elements = stream.endScreenElements, !elements.isEmpty {
+                        self.endScreenElements = elements
+                    }
+                    if self.availableSubtitles.isEmpty {
+                        self.applySubtitleInventory(stream.subtitles ?? [],
+                            videoID: id, origin: api.origin, settings: settings)
                     }
                 }
             }

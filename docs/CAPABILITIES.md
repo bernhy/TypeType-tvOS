@@ -1,6 +1,30 @@
 # TypeType tvOS — implementation and server compatibility
 
-> Current server contract audited 2026-12-18: **Go only**, TypeType v1.23.0 server component `4b45b8d287f1` and upstream Go `main` `57d49e259590`. The November device/CI checkpoints below are historical, not verification of the new changes. See [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) and [../TESTING.md](../TESTING.md).
+> Current server contract audited 2026-12-19: **Go only**, TypeType v1.24.0; see [the v1.24 change analysis](#typetype-v1240) below. Previous verification checkpoints are historical.
+
+## TypeType v1.24.0
+
+Sources: [release](https://github.com/TypeType-Video/TypeType/releases/tag/v1.24.0),
+[Go release merge](https://github.com/TypeType-Video/TypeType-Server/commit/4b142313c7e01f55851195892c712c3e18edef75),
+[web release merge](https://github.com/TypeType-Video/TypeType-Frontend/commit/2488f7791c06f9150b5dd82ebba4a31af82b06c7).
+The parent release tag's gitlinks still point at the previous component revisions; check the deployed Go binary/API, not merely the parent tag.
+
+| v1.24 change | Native implementation / boundary |
+| --- | --- |
+| SABR long pause and server recovery | Server-side benefit; existing local pause/seek and 600 s forward / 120 s back targets are unchanged. Long pause on hardware remains unverified. |
+| Quality-aware SABR early warmup | Send cached account quality clamped to device limit; exact known whole-second start including zero. No extra startup request or wait; actual codec/audio/itag choice remains native. Reuse depends on a matching server warmup. |
+| Restored YouTube end screens | Feed the existing native end-screen overlay from the asynchronous cached full metadata response; keep hideEndScreens and the existing focus handling. |
+| Subscriptions generation and progress | Decode HTTP 202 build progress; bounded retry up to 180 s. At most one one-item generation check per 90 s while the feed is mounted. New generation or expired cursor offers manual refresh, never replaces the scrolling grid automatically. |
+| AI-labelled videos | Account setting hideAiLabeledVideos available only when /instance advertises aiLabels.enabled. Server filters known labels; no new per-tile requests, client classification or direct third-party access. |
+| Estimated dislikes | Display nonnegative dislikeCount in video details; YouTube counts explicitly estimated. Unknown/negative counts hidden. No direct RYD requests. |
+| Library order and visibility | GET/PUT /settings/layouts/library, once per mounted library, concurrent with playlist fetch; edit using native up/down and eye controls. Preserve unsupported IDs (downloads etc.) and keep one accessible built-in section. No global sidebar reorder. |
+| Paste link | Confirmed search can route native YouTube video/channel/playlist, supported Bilibili/Nico links and selected same-instance TypeType routes. No arbitrary host fetches; Twitch, short redirect links and web-only navigation/timestamps are not implemented. |
+| Playlist duplicates | Read only selected playlist before mutation to detect a stale local index; server insert itself is not idempotent and concurrent cross-client writes still race. |
+| Send to TV and queue | Opt-in device setting; foreground authenticated account SSE open/queue/queue_next, independent temporary queue (max 200); active local playback/picker is not interrupted. Device state piggybacks existing presence updates. No full replacement remote, background receiver or persistent queue. |
+| New metadata repairs, login-required unavailable mapping, subscription recovery and memory efficiency | Go server changes benefit native API consumers without a parallel client repair worker or extra polling. Existing unavailable/error handling retained. |
+| Web cinema/sidebar settings, admin reports and installer | Web/admin/deployment concerns; native tvOS navigation and OSD deliberately unchanged. |
+
+See [TEST_1_24.md](TEST_1_24.md) for the actual Apple TV regression checklist. New wire-contract and policy tests require macOS/tvOS CI; localization resource validation runs independently.
 
 ## Status vocabulary
 

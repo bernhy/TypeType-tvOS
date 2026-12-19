@@ -19,6 +19,7 @@ struct PreferencesView: View {
     @AppStorage("typetype.allowSoftwareDecode") private var allowSoftware = false
     @AppStorage("typetype.maxHeight") private var maxHeight = 2160
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
+    @AppStorage("typetype.remoteQueueEnabled") private var remoteQueueEnabled = false
     @AppStorage("typetype.playerNoticeSeconds") private var playerNoticeSeconds = 10
     @AppStorage("typetype.bufferForwardSeconds") private var bufferForwardSeconds = SabrBufferSettings.defaultForwardSeconds
     @AppStorage("typetype.bufferBackSeconds") private var bufferBackSeconds = SabrBufferSettings.defaultBackSeconds
@@ -362,7 +363,9 @@ struct PreferencesView: View {
                     ProgressView("settings.remoteLoading")
                         .padding(18)
                 } else if let remote {
-                    ForEach(TVServerToggle.allCases) { field in
+                    ForEach(TVServerToggle.allCases.filter { field in
+                        field != .aiLabeledVideos || instanceInfo?.aiLabels?.enabled == true
+                    }) { field in
                         TVSettingsSwitchRow(
                             LocalizedStringKey(field.titleKey),
                             isOn: Binding(
@@ -533,6 +536,10 @@ struct PreferencesView: View {
                         Text(TVL10n.formatted("common.seconds", seconds)).tag(seconds)
                     }
                 }
+            }
+            TVSettingsCard("settings.remoteQueueTitle", summary: "settings.remoteQueueHelp") {
+                TVSettingsSwitchRow("settings.remoteQueueEnabled", isOn: $remoteQueueEnabled,
+                    focus: $focusedControl, focusID: "device.remoteQueue")
             }
             TVSettingsCard("settings.playerNoticeTitle",
                            summary: "settings.playerNoticeHelp") {
@@ -909,7 +916,15 @@ struct PreferencesView: View {
         remoteError = nil
         defer { remoteLoading = false }
         do {
-            remote = try await api.accountSettings()
+            // Instance capabilities are independent of account settings.
+            // Fetch in parallel only on opening/refreshing Content settings.
+            let scoped = api.boundToCurrentAccount()
+            async let capability = try? scoped.instance(timeout: 4)
+            let settings = try await scoped.accountSettings()
+            let info = await capability
+            guard !Task.isCancelled, scoped.isCurrentAccount else { return }
+            instanceInfo = info
+            remote = settings
             if let remote {
                 NSLog("TypeType SETTINGS watchedThreshold loaded=%@ effective=%d",
                       remote.watchedThresholdPercent.map(String.init) ?? "missing",
@@ -929,21 +944,24 @@ struct PreferencesView: View {
         remote = next
         remoteSaving = true
         remoteError = nil
+        let scoped = api.boundToCurrentAccount()
         Task {
+            defer { remoteSaving = false; savePendingWatchedThresholdIfNeeded() }
             do {
-                let response = try await api.setAccountSetting(field.rawValue, value: .boolean(!enabled))
-                if field == .subscriptionUpcomingStreams,
-                   response.hideSubscriptionUpcomingStreams != !enabled {
+                let response = try await scoped.setAccountSetting(field.rawValue, value: .boolean(!enabled))
+                guard scoped.isCurrentAccount else { return }
+                if (field == .subscriptionUpcomingStreams &&
+                    response.hideSubscriptionUpcomingStreams != !enabled) ||
+                   (field == .aiLabeledVideos && response.hideAiLabeledVideos != !enabled) {
                     throw TypeTypeError.unexpectedResponse
                 }
                 remote = response
                 TVContentPreferences.shared.apply(response, api: api)
             } catch {
+                guard scoped.isCurrentAccount else { return }
                 remote = previous
                 remoteError = error.localizedDescription
             }
-            remoteSaving = false
-            savePendingWatchedThresholdIfNeeded()
         }
     }
 
