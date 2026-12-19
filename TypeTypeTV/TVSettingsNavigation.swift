@@ -88,6 +88,24 @@ struct TVSettingsCard<Content: View>: View {
     }
 }
 
+/// Non-interactive explanations use the same style as the content settings.
+struct TVSettingsHelpText: View {
+    let key: LocalizedStringKey
+
+    init(_ key: LocalizedStringKey) {
+        self.key = key
+    }
+
+    var body: some View {
+        Text(key)
+            .font(.callout)
+            .foregroundStyle(TTTheme.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+    }
+}
+
 /// Focusable read-only rows let the Siri Remote move through long diagnostic
 /// reports line by line. ScrollView will scroll the focused row into view,
 /// unlike a stack of static Text labels between two distant buttons.

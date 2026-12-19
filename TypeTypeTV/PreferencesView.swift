@@ -352,6 +352,7 @@ struct PreferencesView: View {
                     Text("720p").tag(720)
                     Text("480p").tag(480)
                 }
+                TVSettingsHelpText("settings.maxResolutionHelp")
             }
         }
     }
@@ -477,6 +478,7 @@ struct PreferencesView: View {
                         Text("settings.deArrow.modeOriginal").tag("original")
                         Text("settings.deArrow.modeTitle").tag("dearrow")
                     }
+                    TVSettingsHelpText("settings.deArrow.titleModeHelp")
                     TVSettingsMenuRow(
                         "settings.deArrow.thumbnailMode",
                         selection: Binding(
@@ -496,6 +498,7 @@ struct PreferencesView: View {
                         Text("settings.deArrow.modeRandom").tag("random")
                         Text("settings.deArrow.modeThumbnailOrRandom").tag("dearrow_or_random")
                     }
+                    TVSettingsHelpText("settings.deArrow.thumbnailModeHelp")
                     TVSettingsMenuRow(
                         "settings.deArrow.trustMode",
                         selection: Binding(
@@ -512,6 +515,7 @@ struct PreferencesView: View {
                         Text("settings.deArrow.trustAccepted").tag("accepted")
                         Text("settings.deArrow.trustLocked").tag("locked")
                     }
+                    TVSettingsHelpText("settings.deArrow.trustModeHelp")
                     Text("settings.deArrow.fallback")
                         .font(.callout)
                         .foregroundStyle(TTTheme.muted)
@@ -666,6 +670,7 @@ struct PreferencesView: View {
                 }
                 TVSettingsReadableText(key: "settings.hardwareStreamNote")
             }
+            TVSettingsHelpText("settings.resetHelp")
             Button("settings.reset") {
                 allowSoftware = false
                 maxHeight = 2160

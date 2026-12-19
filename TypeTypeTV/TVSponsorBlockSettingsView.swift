@@ -97,6 +97,7 @@ struct TVSponsorBlockSettingsView: View {
                            choices: ["auto_skip", "mark_only", "disabled"]) { mode in
                         setGlobalMode(mode)
                     }
+                    TVSettingsHelpText("sponsor.modeHelp")
                 }
                 if saving {
                     ProgressView("settings.remoteSaving")
@@ -109,7 +110,7 @@ struct TVSponsorBlockSettingsView: View {
             }
 
             if let settings {
-                TVSettingsCard("sponsor.categories") {
+                TVSettingsCard("sponsor.categories", summary: "sponsor.categoriesHelp") {
                     ForEach(TVSponsorBlock.categories, id: \.self) { category in
                         choice(TVSponsorBlock.titleKey(category),
                                current: TVSponsorBlock.action(category, settings: settings),
@@ -136,27 +137,29 @@ struct TVSponsorBlockSettingsView: View {
                         }
                     }
 
-                    settingSwitch("sponsor.showCurrent",
+                    TVSettingsHelpText("sponsor.minimumHelp")
+
+                    settingSwitch("sponsor.showCurrent", help: "sponsor.showCurrentHelp",
                                   field: "sponsorBlockShowCurrentSegment",
                                   keyPath: \.sponsorBlockShowCurrentSegment,
                                   defaultValue: true)
-                    settingSwitch("sponsor.showChapters",
+                    settingSwitch("sponsor.showChapters", help: "sponsor.showChaptersHelp",
                                   field: "sponsorBlockShowChapters",
                                   keyPath: \.sponsorBlockShowChapters,
                                   defaultValue: false)
-                    settingSwitch("sponsor.showFull",
+                    settingSwitch("sponsor.showFull", help: "sponsor.showFullHelp",
                                   field: "sponsorBlockShowFullVideoLabels",
                                   keyPath: \.sponsorBlockShowFullVideoLabels,
                                   defaultValue: true)
-                    settingSwitch("sponsor.manualFull",
+                    settingSwitch("sponsor.manualFull", help: "sponsor.manualFullHelp",
                                   field: "sponsorBlockManualSkipOnFullVideo",
                                   keyPath: \.sponsorBlockManualSkipOnFullVideo,
                                   defaultValue: true)
-                    settingSwitch("sponsor.music",
+                    settingSwitch("sponsor.music", help: "sponsor.musicHelp",
                                   field: "sponsorBlockSkipNonMusicOnlyOnMusicVideos",
                                   keyPath: \.sponsorBlockSkipNonMusicOnlyOnMusicVideos,
                                   defaultValue: false)
-                    settingSwitch("sponsor.mute",
+                    settingSwitch("sponsor.mute", help: "sponsor.muteHelp",
                                   field: "sponsorBlockMuteInsteadOfSkip",
                                   keyPath: \.sponsorBlockMuteInsteadOfSkip,
                                   defaultValue: false)
@@ -214,7 +217,8 @@ struct TVSponsorBlockSettingsView: View {
         }
     }
 
-    private func settingSwitch(_ title: String, field: String,
+    @ViewBuilder
+    private func settingSwitch(_ title: String, help: LocalizedStringKey, field: String,
                                keyPath: WritableKeyPath<TVServerSettings, Bool?>,
                                defaultValue: Bool) -> some View {
         TVSettingsSwitchRow(
@@ -233,6 +237,7 @@ struct TVSponsorBlockSettingsView: View {
                 moveFocus(from: "sponsor." + field, direction: direction)
             }
         )
+        TVSettingsHelpText(help)
     }
 
     /// Update the screen immediately so a Picker or Switch does not jump

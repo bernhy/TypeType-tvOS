@@ -18,6 +18,7 @@ Xcode can also Export Localizations and Import Localizations for translators wor
 - Do not embed human-language UI copy in production Swift files. Use semantic keys such as home.recommendations or error.serverAddress.
 - For SwiftUI controls use Text("home.recommendations"), Label("nav.home", systemImage: "house"), etc. The locale environment performs the lookup.
 - For non-view values, errors and interpolated strings, use TVL10n.value("error.serverAddress") or TVL10n.formatted("common.videoCount", count).
+- Settings descriptions describe the effect of enabling or disabling a switch explicitly, even when the server stores an inverted `hide*` or `disable*` flag. Explain selection effects, scope (account or device), and what remains unchanged. Keep helper text concise and non-interactive so the settings focus order remains intact.
 - User-provided video names, channel names and URLs are not translated.
 - Codec names, protocol tokens, HTTP status codes, file names and units remain literal technical tokens.
 - A new language requires an app rebuild, not an update to the TypeType server.

@@ -1070,25 +1070,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kontolöschung prüfen…"
+            "value": "Konto auf dem Server löschen …"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Check account deletion…"
+            "value": "Delete account on server…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vérifier la suppression du compte…"
+            "value": "Supprimer le compte sur le serveur…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Comprobar eliminación de cuenta…"
+            "value": "Eliminar cuenta del servidor…"
           }
         }
       }
@@ -1322,25 +1322,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bevorstehende Livestreams"
+            "value": "Bevorstehende Livestreams anzeigen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upcoming live streams"
+            "value": "Show upcoming live streams"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diffusions à venir"
+            "value": "Afficher les directs à venir"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Directos próximos"
+            "value": "Mostrar próximas emisiones en directo"
           }
         }
       }
@@ -1350,25 +1350,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Geplante Übertragungen und Premieren anzeigen. Laufende Livestreams bleiben separat einstellbar."
+            "value": "Blendet bei Deaktivierung geplante Livestreams und Premieren in den Videolisten aus. Laufende Livestreams sind separat einstellbar."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show scheduled streams and premieres separately from live broadcasts."
+            "value": "When disabled, hides scheduled live streams and premieres from video lists. Ongoing live streams have a separate setting."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afficher les diffusions et premières programmées séparément des directs en cours."
+            "value": "Si l’option est désactivée, les directs programmés et les premières sont masqués dans les listes vidéo. Les directs en cours disposent d’un réglage distinct."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar emisiones y estrenos programados por separado de los directos en curso."
+            "value": "Al desactivar la opción, se ocultan las emisiones programadas y los estrenos en las listas de vídeos. Las emisiones en directo se configuran por separado."
           }
         }
       }
@@ -1434,25 +1434,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Optionale alternative Titel und Vorschaubilder. Die Einstellung wird mit deinem TypeType-Konto synchronisiert."
+            "value": "Bei Aktivierung kannst du Videotitel und Vorschaubilder unabhängig voneinander ersetzen. Bei Deaktivierung verwendet die App die normalen Titel und Bilder. Die Auswahl wird im TypeType-Konto gespeichert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Optional alternative titles and thumbnails, synced with your TypeType account."
+            "value": "When enabled, lets you replace video titles and thumbnails independently. When disabled, the app uses normal titles and images. Your choices are saved in your TypeType account."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Titres et miniatures alternatifs facultatifs, synchronisés avec votre compte TypeType."
+            "value": "Si l’option est activée, les titres et les miniatures peuvent être remplacés indépendamment. Si elle est désactivée, l’app utilise les titres et images habituels. Les choix sont enregistrés dans le compte TypeType."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Títulos y miniaturas alternativos opcionales, sincronizados con tu cuenta TypeType."
+            "value": "Al activar la opción, puedes sustituir títulos y miniaturas de forma independiente. Al desactivarla, la app usa los títulos e imágenes normales. Las opciones se guardan en la cuenta de TypeType."
           }
         }
       }
@@ -1770,25 +1770,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wenn kein geeignetes DeArrow-Bild vorliegt oder es nicht lädt, bleiben das normale TypeType-Bild sowie die Proxy- und YouTube-Fallbacks erhalten."
+            "value": "Wenn kein geeignetes Ersatzbild verfügbar ist oder es nicht geladen werden kann, verwendet die App wieder das normale Vorschaubild."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "If no suitable DeArrow artwork exists or it fails to load, the regular TypeType artwork and proxy/YouTube fallbacks remain available."
+            "value": "If no suitable replacement image is available or it cannot be loaded, the app falls back to the normal thumbnail."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si aucune miniature DeArrow ne convient ou ne se charge, la miniature TypeType et les solutions de repli proxy/YouTube restent disponibles."
+            "value": "Si aucune image de remplacement adaptée n’est disponible ou si elle ne se charge pas, l’app revient à la miniature habituelle."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si no hay una miniatura DeArrow válida o no se carga, se mantienen la miniatura de TypeType y las alternativas del proxy y YouTube."
+            "value": "Si no hay una imagen de sustitución adecuada o no se puede cargar, la app vuelve a la miniatura normal."
           }
         }
       }
@@ -2442,25 +2442,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Segmente überspringen oder markieren."
+            "value": "Lege fest, welche SponsorBlock-Segmente automatisch übersprungen, nur markiert oder ignoriert werden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skip or mark segments."
+            "value": "Choose which SponsorBlock segments are skipped automatically, only marked, or ignored."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ignorer ou signaler des segments."
+            "value": "Choisissez les segments SponsorBlock à passer automatiquement, à marquer uniquement ou à ignorer."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Omitir o marcar segmentos."
+            "value": "Elige qué segmentos de SponsorBlock se omiten automáticamente, solo se marcan o se ignoran."
           }
         }
       }
@@ -3170,25 +3170,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bei YouTube-SABR wird bei aktivem SponsorBlock ein vierstelliges Hash-Präfix bei SponsorBlock abgefragt."
+            "value": "Bei aktiviertem SponsorBlock wird für YouTube-SABR ein vierstelliges Hash-Präfix bei SponsorBlock abgefragt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For YouTube SABR, a four-character video hash prefix is sent to SponsorBlock when enabled."
+            "value": "When SponsorBlock is enabled, a four-character hash prefix is queried from SponsorBlock for YouTube SABR."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Avec YouTube SABR, un préfixe de hachage de quatre caractères est envoyé à SponsorBlock si activé."
+            "value": "Si SponsorBlock est activé, un préfixe de hachage de quatre caractères est interrogé auprès de SponsorBlock pour YouTube SABR."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para YouTube SABR, se consulta un prefijo hash de cuatro caracteres en SponsorBlock cuando está activado."
+            "value": "Al activar SponsorBlock, se consulta a SponsorBlock un prefijo de hash de cuatro caracteres para YouTube SABR."
           }
         }
       }
@@ -3394,25 +3394,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle die Sprache dieser App. Weitere Übersetzungen können als Sprachpakete ergänzt werden."
+            "value": "Bestimmt die Sprache der App-Oberfläche. „Systemsprache“ übernimmt die Sprache deines Apple TV. Video- und Audiosprache werden dadurch nicht direkt geändert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose the language of this app. Additional translations can be added as language resources."
+            "value": "Sets the interface language. “System language” follows your Apple TV language. It does not directly change video or audio language."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez la langue de cette app. D'autres traductions peuvent être ajoutées."
+            "value": "Définit la langue de l’interface. « Langue du système » suit la langue de votre Apple TV. La langue des vidéos et de l’audio n’est pas modifiée directement."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige el idioma de la aplicación. Se pueden añadir más traducciones."
+            "value": "Determina el idioma de la interfaz. «Idioma del sistema» usa el idioma del Apple TV. No cambia directamente el idioma de los vídeos ni del audio."
           }
         }
       }
@@ -3506,25 +3506,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beste passende Hardwarequalität auswählen und Softwaredecoding nur bei Bedarf freigeben."
+            "value": "Lege die maximale Videoauflösung und die erlaubte Art der Videodekodierung für diesen Apple TV fest."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose the best hardware quality; allow software decoding only when needed."
+            "value": "Set the maximum video resolution and allowed decoding methods for this Apple TV."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez la meilleure qualité matérielle ; activez le décodage logiciel si nécessaire."
+            "value": "Définissez la résolution vidéo maximale et les modes de décodage autorisés sur cette Apple TV."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige la mejor calidad de hardware; activa la decodificación por software solo si es necesario."
+            "value": "Establece la resolución máxima de vídeo y los métodos de decodificación permitidos en este Apple TV."
           }
         }
       }
@@ -3562,25 +3562,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Standardmäßig AUS. Diese Option erlaubt Softwaredecoder, die tvOS selbst bereitstellt. TypeType enthält derzeit keinen eigenen AV1- oder VP9-Decoder. Ein angebotener Stream ist daher nicht automatisch abspielbar."
+            "value": "Bei Aktivierung sind zusätzlich die von tvOS bereitgestellten Softwaredecoder erlaubt; das kann mehr Rechenleistung benötigen. Bei Deaktivierung werden nur hardwaregestützte Decoder verwendet. TypeType enthält keine eigenen AV1- oder VP9-Decoder."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "OFF by default. This only permits software decoders provided by tvOS. TypeType does not bundle its own AV1 or VP9 decoder. An offered stream may still be unplayable."
+            "value": "When enabled, software decoders provided by tvOS are also allowed; this can require more processing power. When disabled, only hardware-supported decoders are used. TypeType includes no custom AV1 or VP9 decoder."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Désactivé par défaut. Seuls les décodeurs logiciels fournis par tvOS sont autorisés. TypeType n'intègre pas de décodeur AV1 ou VP9. Un flux proposé peut rester illisible."
+            "value": "Si l’option est activée, les décodeurs logiciels fournis par tvOS sont aussi autorisés, ce qui peut demander plus de puissance de calcul. Si elle est désactivée, seuls les décodeurs matériels sont utilisés. TypeType n’inclut aucun décodeur AV1 ou VP9 propre."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desactivado de forma predeterminada. Solo permite los decodificadores de software de tvOS. TypeType no incluye un decodificador AV1 ni VP9. Un formato disponible puede seguir sin reproducirse."
+            "value": "Al activar la opción, también se permiten los decodificadores por software de tvOS, lo que puede exigir más potencia de cálculo. Al desactivarla, solo se usan decodificadores por hardware. TypeType no incluye decodificadores AV1 ni VP9 propios."
           }
         }
       }
@@ -3646,25 +3646,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touch zeigt die Statusleiste. Links/rechts springt, Play/Pause steuert die Wiedergabe."
+            "value": "Die Sprungweite bestimmt, um wie viele Sekunden du bei der Wiedergabe mit Links oder Rechts vor- bzw. zurückspringst."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touch shows controls. Left/right seeks; Play/Pause controls playback."
+            "value": "The skip length sets how many seconds you jump forward or backward with Left or Right during playback."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le toucher affiche les commandes. Gauche/droite avance ou recule ; Lecture/Pause gère la lecture."
+            "value": "La durée du saut définit de combien de secondes la lecture avance ou recule avec Droite ou Gauche."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocar muestra los controles. Izquierda/derecha salta; Reproducir/Pausa controla el vídeo."
+            "value": "La duración del salto determina cuántos segundos avanzas o retrocedes al pulsar Derecha o Izquierda durante la reproducción."
           }
         }
       }
@@ -3730,25 +3730,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Großer Cache auf deinem Apple TV. Der Server kann kleinere Segmentfenster liefern."
+            "value": "Der Vorladepuffer hält kommendes Videomaterial bereit. Der Rückwärtspuffer speichert bereits abgespielte Segmente für schnelle Rücksprünge. Das Cache-Limit begrenzt den lokalen Gerätespeicher für komprimierte Mediensegmente."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Large local cache on your Apple TV. The server may provide smaller segment windows."
+            "value": "The forward buffer prepares upcoming media. The backward buffer retains played segments for quick backward seeks. The cache limit caps local device storage for compressed media segments."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Grand cache local sur votre Apple TV. Le serveur peut fournir des fenêtres plus petites."
+            "value": "Le tampon avant prépare les données à venir. Le tampon arrière conserve les segments déjà lus pour des retours rapides. La limite du cache borne le stockage local des segments média compressés."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gran caché local en tu Apple TV. El servidor puede enviar ventanas más pequeñas."
+            "value": "El búfer de avance prepara los datos próximos. El búfer de retroceso conserva los segmentos ya reproducidos para retrocesos rápidos. El límite de caché restringe el almacenamiento local de segmentos multimedia comprimidos."
           }
         }
       }
@@ -3842,25 +3842,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Vorladeziel ist keine garantierte Füllmenge. Der Cache enthält nur komprimierte Mediensegmente."
+            "value": "Größere Puffer können Aussetzer und erneutes Laden beim Zurückspringen vermeiden. Die tatsächliche Füllung hängt von Server, Datenrate und Cache-Limit ab. Für Livestreams gelten kürzere Puffer; bei normalen Videos ist der Rückwärtspuffer derzeit auf 300 Sekunden begrenzt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The buffer target isn't guaranteed. Only compressed segments are cached."
+            "value": "Larger buffers can reduce interruptions and repeated loading when seeking back. Actual fill depends on the server, data rate and cache limit. Live streams use shorter buffers; for regular videos, the backward buffer is currently capped at 300 seconds."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le préchargement n'est pas garanti. Seuls les segments compressés sont mis en cache."
+            "value": "Des tampons plus grands peuvent réduire les interruptions et les rechargements lors d’un retour. Le remplissage réel dépend du serveur, du débit et de la limite du cache. Les directs utilisent des tampons plus courts ; pour les vidéos classiques, le tampon arrière est actuellement limité à 300 secondes."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La precarga no está garantizada. Solo se almacenan segmentos comprimidos."
+            "value": "Los búferes mayores pueden reducir cortes y nuevas descargas al retroceder. El llenado real depende del servidor, la tasa de datos y el límite de caché. Los directos usan búferes más cortos; en vídeos normales, el búfer de retroceso está limitado actualmente a 300 segundos."
           }
         }
       }
@@ -4066,25 +4066,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lokale Geräteeinstellungen zurücksetzen"
+            "value": "Wiedergabe- und Anzeigeeinstellungen zurücksetzen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reset local device settings"
+            "value": "Reset playback and display settings"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réinitialiser les réglages de cet appareil"
+            "value": "Réinitialiser les réglages de lecture et d’affichage"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Restablecer los ajustes locales del dispositivo"
+            "value": "Restablecer ajustes de reproducción y visualización"
           }
         }
       }
@@ -7202,25 +7202,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kontoweite Inhaltspräferenzen wie beim Android-TV-Client."
+            "value": "Lege fest, welche Inhalte angezeigt werden und ob dein Wiedergabeverlauf gespeichert wird."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Account-wide content preferences like the Android TV client."
+            "value": "Choose which content is shown and whether viewing history is saved."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Préférences de contenu du compte, comme sur Android TV."
+            "value": "Choisissez les contenus affichés et si l’historique de lecture est enregistré."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preferencias de contenido de la cuenta, como en Android TV."
+            "value": "Elige qué contenido se muestra y si se guarda el historial de reproducción."
           }
         }
       }
@@ -7230,25 +7230,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Verbindungsdaten, Serverversion und vertrauenswürdige Zertifikate."
+            "value": "Zeigt die Verbindung zum aktuellen TypeType-Server. Du kannst die Serverinformationen aktualisieren, eine Zertifikatsfreigabe entfernen oder einen anderen Server verbinden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connection details, server version and trusted certificates."
+            "value": "Shows the connection to the current TypeType server. You can refresh server information, revoke certificate trust or connect to a different server."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connexion, version du serveur et certificats de confiance."
+            "value": "Affiche la connexion au serveur TypeType actuel. Vous pouvez actualiser les informations, retirer la confiance accordée au certificat ou connecter un autre serveur."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Conexión, versión del servidor y certificados de confianza."
+            "value": "Muestra la conexión con el servidor de TypeType actual. Puedes actualizar la información, retirar la confianza del certificado o conectar otro servidor."
           }
         }
       }
@@ -7258,25 +7258,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Informationen zur App und zu ihrer Entwicklung."
+            "value": "Zeigt App-Version, Git-Revision, Kompilierzeit, Plattform und Lizenz. Mit diesen Angaben kannst du die installierte Version eindeutig identifizieren."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Information about the app and its development."
+            "value": "Shows app version, Git revision, build time, platform and license so you can identify the installed build."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Informations sur l'application et son développement."
+            "value": "Affiche la version de l’app, la révision Git, la date de compilation, la plateforme et la licence pour identifier la version installée."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Información sobre la aplicación y su desarrollo."
+            "value": "Muestra la versión de la app, la revisión de Git, la fecha de compilación, la plataforma y la licencia para identificar la versión instalada."
           }
         }
       }
@@ -7286,25 +7286,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diese Optionen werden im TypeType-Konto auf dem Server gespeichert. Änderungen werden erst nach erfolgreicher Bestätigung übernommen."
+            "value": "Diese Einstellungen werden auf dem Server in deinem TypeType-Konto gespeichert und können auch von anderen Clients desselben Kontos verwendet werden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These options are stored in your TypeType account on the server. Changes are confirmed before being kept."
+            "value": "These settings are saved in your TypeType account on the server and can also be used by other clients of the same account."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ces options sont enregistrées dans votre compte TypeType sur le serveur. Les modifications sont confirmées avant d’être conservées."
+            "value": "Ces réglages sont enregistrés sur le serveur dans votre compte TypeType et peuvent aussi être utilisés par les autres clients du même compte."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estas opciones se guardan en tu cuenta TypeType en el servidor. Solo se conservan los cambios confirmados."
+            "value": "Estos ajustes se guardan en tu cuenta de TypeType en el servidor y también pueden utilizarse desde otros clientes de la misma cuenta."
           }
         }
       }
@@ -7594,25 +7594,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schaltet die Animation beim Auf- und Zuklappen der Navigation ein oder aus."
+            "value": "Bei Aktivierung wird die Hauptnavigation sanft ein- und ausgeblendet. Bei Deaktivierung erfolgen diese Wechsel ohne Animation."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enables or disables the sidebar expand/collapse animation."
+            "value": "When enabled, the main navigation smoothly opens and closes. When disabled, those transitions have no animation."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Active ou désactive l’animation d’ouverture et de fermeture du menu."
+            "value": "Si l’option est activée, le menu principal s’ouvre et se ferme avec une animation fluide. Si elle est désactivée, ces transitions se font sans animation."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Activa o desactiva la animación al expandir y contraer el menú."
+            "value": "Al activar la opción, la navegación principal se abre y se cierra con una animación suave. Al desactivarla, esas transiciones se realizan sin animación."
           }
         }
       }
@@ -7650,25 +7650,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Maximaler Arbeitsspeicher für bereits geladene Vorschaubilder."
+            "value": "Bestimmt, wie viel Arbeitsspeicher für bereits geladene Vorschaubilder verwendet werden darf. Ein größerer Cache kann erneutes Laden beim Zurückkehren in Listen vermeiden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Maximum memory used for downloaded thumbnails."
+            "value": "Sets how much memory may be used for previously loaded thumbnails. A larger cache can avoid reloading images when returning to lists."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mémoire maximale utilisée pour les miniatures téléchargées."
+            "value": "Définit la quantité de mémoire utilisable pour les miniatures déjà chargées. Un cache plus grand peut éviter de recharger les images lors du retour aux listes."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Memoria máxima utilizada para miniaturas descargadas."
+            "value": "Determina cuánta memoria se puede usar para miniaturas ya cargadas. Una caché mayor puede evitar volver a cargar imágenes al regresar a las listas."
           }
         }
       }
@@ -7762,25 +7762,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bei der nächsten Verbindung muss das Zertifikat wieder geprüft werden."
+            "value": "Entfernt nur die gespeicherte Vertrauensfreigabe für dieses Zertifikat. Bei der nächsten Verbindung muss es erneut geprüft werden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The certificate will be checked again on the next connection."
+            "value": "Removes only the saved trust approval for this certificate. It must be verified again on the next connection."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le certificat sera vérifié de nouveau à la prochaine connexion."
+            "value": "Retire uniquement l’approbation de confiance enregistrée pour ce certificat. Il devra être vérifié à nouveau lors de la prochaine connexion."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El certificado se verificará de nuevo en la próxima conexión."
+            "value": "Elimina únicamente la aprobación de confianza guardada para este certificado. Deberá comprobarse de nuevo en la próxima conexión."
           }
         }
       }
@@ -8126,25 +8126,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Legt fest, wann Videos als angesehen gelten: standardmäßig während der letzten Minute (bei Videos bis 60 Sekunden ab 90 %). Andere Werte sind 50–100 %. Die Auswahl wird serverseitig gespeichert."
+            "value": "Bestimmt, ab welchem Fortschritt ein Video als angesehen gilt. „Letzte Minute“ markiert es in der letzten Minute, bei Videos bis 60 Sekunden ab 90 %. Bei einer Prozentangabe gilt stattdessen der gewählte Wert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Defines when videos count as watched: by default during the last minute (90% for videos up to 60 seconds). Other values are 50–100%. The selection is saved on the server."
+            "value": "Sets the progress at which a video counts as watched. “Last minute” marks it during the final minute, or at 90% for videos up to 60 seconds. A percentage uses the selected threshold instead."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Définit quand une vidéo est considérée comme regardée : par défaut pendant la dernière minute (90 % pour les vidéos de 60 secondes ou moins). Les autres valeurs vont de 50 à 100 %. Le choix est enregistré sur le serveur."
+            "value": "Détermine à partir de quelle progression une vidéo est considérée comme vue. « Dernière minute » la marque pendant la dernière minute, ou à 90 % pour les vidéos de 60 secondes au plus. Sinon, le pourcentage choisi s’applique."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Define cuándo se considera visto un vídeo: por defecto durante el último minuto (90 % para vídeos de hasta 60 segundos). Los demás valores son del 50 al 100 %. La selección se guarda en el servidor."
+            "value": "Determina a partir de qué progreso se considera visto un vídeo. «Último minuto» lo marca durante el último minuto, o al 90 % si dura hasta 60 segundos. Si eliges un porcentaje, se aplica ese valor."
           }
         }
       }
@@ -9554,25 +9554,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die API prüft nur den Codec-Typ. Profil, Auflösung, Bildrate und echte Hardwaredekodierung werden erst mit einem Videostream überprüft."
+            "value": "Die Erkennung prüft die grundsätzliche Unterstützung des Codec-Typs, nicht jedes Profil, jede Auflösung oder Bildrate. Ob ein bestimmtes Video tatsächlich hardwarebeschleunigt abgespielt wird, lässt sich daraus nicht sicher ableiten."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This API checks the codec type only. Profile, resolution, frame rate and real hardware decoding are verified on a video stream."
+            "value": "Detection checks basic codec support, not each profile, resolution or frame rate. It does not prove that a particular video is actually decoded with hardware acceleration."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’API vérifie uniquement le type de codec. Le profil, la résolution et le décodage matériel réel nécessitent un flux vidéo."
+            "value": "La détection vérifie la prise en charge du type de codec, mais pas chaque profil, résolution ou fréquence d’images. Elle ne prouve pas qu’une vidéo précise est effectivement décodée avec accélération matérielle."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La API solo comprueba el tipo de códec. El perfil, la resolución y la decodificación real requieren un vídeo."
+            "value": "La detección comprueba la compatibilidad básica con el códec, no cada perfil, resolución o frecuencia de fotogramas. No demuestra que un vídeo concreto se decodifique con aceleración por hardware."
           }
         }
       }
@@ -9610,25 +9610,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Letzter echter Videodecoder-Test"
+            "value": "Letzter SABR-Wiedergabeversuch"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Last real video decoder test"
+            "value": "Latest SABR playback attempt"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dernier test de décodage vidéo réel"
+            "value": "Dernière tentative de lecture SABR"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Última prueba real del decodificador"
+            "value": "Último intento de reproducción SABR"
           }
         }
       }
@@ -9778,25 +9778,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Noch kein realer Videostream mit VideoToolbox getestet."
+            "value": "Noch kein SABR-Wiedergabeversuch erfasst."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No real VideoToolbox stream tested yet."
+            "value": "No SABR playback attempt recorded yet."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun flux vidéo réel testé avec VideoToolbox."
+            "value": "Aucune tentative de lecture SABR enregistrée."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aún no se ha probado un vídeo real con VideoToolbox."
+            "value": "Aún no se ha registrado ningún intento de reproducción SABR."
           }
         }
       }
@@ -9806,25 +9806,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Diese Diagnose stammt vom tatsächlichen SABR-Decoder. Der native HLS-Player verwaltet seine Decoder selbst."
+            "value": "Zeigt das beim letzten SABR-Wiedergabeversuch verwendete Stream-Format. Die native tvOS-Schnittstelle meldet nicht zuverlässig, ob Hardwaredekodierung aktiv ist oder ein dekodiertes Bild ausgegeben wurde."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "These results come from the SABR decoder. The native HLS player manages its own decoders."
+            "value": "Shows the stream format used in the last SABR playback attempt. The native tvOS interface does not reliably report whether hardware decoding is active or a decoded frame was presented."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ces résultats viennent du décodeur SABR. Le lecteur HLS natif gère ses propres décodeurs."
+            "value": "Affiche le format du flux utilisé lors de la dernière tentative de lecture SABR. L’interface native de tvOS ne signale pas de manière fiable si le décodage matériel est actif ou si une image décodée a été affichée."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Estos resultados provienen del decodificador SABR. El reproductor HLS nativo gestiona sus propios decodificadores."
+            "value": "Muestra el formato del flujo usado en el último intento de reproducción SABR. La interfaz nativa de tvOS no informa de forma fiable si la decodificación por hardware está activa o si se ha mostrado un fotograma decodificado."
           }
         }
       }
@@ -10226,25 +10226,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Zugriffstoken wird von diesem Apple TV entfernt. Die Videos und Wiedergabelisten auf deinem TypeType-Server bleiben erhalten."
+            "value": "Beendet die aktive Anmeldung auf diesem Apple TV. Deine auf dem Server gespeicherten Videos, Wiedergabelisten und der Verlauf bleiben erhalten."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The access token will be removed from this Apple TV. Your videos and playlists on the TypeType server will be kept."
+            "value": "Ends the active sign-in on this Apple TV. Videos, playlists and history saved on the server remain intact."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le jeton d’accès sera supprimé de cet Apple TV. Vos vidéos et playlists resteront sur le serveur TypeType."
+            "value": "Met fin à la connexion active sur cette Apple TV. Les vidéos, playlists et l’historique enregistrés sur le serveur sont conservés."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El token de acceso se eliminará de este Apple TV. Tus vídeos y listas permanecerán en el servidor TypeType."
+            "value": "Cierra la sesión activa en este Apple TV. Se conservan los vídeos, las listas y el historial guardados en el servidor."
           }
         }
       }
@@ -11150,25 +11150,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Konten werden ausschließlich auf diesem Gerät gespeichert. Im Hauptmenü „Konto“ kannst du zwischen ihnen wechseln."
+            "value": "Im Hauptmenü „Konto“ wechselst du zwischen gespeicherten Anmeldungen. Bei aktiviertem Top Shelf können begonnene Videos des aktiven Kontos auf dem Apple-TV-Home-Bildschirm erscheinen. Bei Deaktivierung bleibt dessen Inhalt dort verborgen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Accounts are stored only on this device. Switch users from Account in the main menu."
+            "value": "Switch between saved sign-ins from Account in the main menu. Enabling Top Shelf allows unfinished videos from the active account to appear on the Apple TV Home Screen. Disabling hides that account’s content there."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les comptes sont enregistrés uniquement sur cet appareil. Changez de profil via Compte dans le menu principal."
+            "value": "Passez d’une connexion enregistrée à l’autre dans le menu Compte. Activer Top Shelf permet d’afficher les vidéos non terminées du compte actif sur l’accueil Apple TV. Le désactiver masque le contenu de ce compte à cet endroit."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las cuentas se guardan solo en este dispositivo. Cambia de perfil desde Cuenta en el menú principal."
+            "value": "Cambia entre las sesiones guardadas desde Cuenta en el menú principal. Al activar Top Shelf, los vídeos sin terminar de la cuenta activa pueden aparecer en la pantalla de inicio del Apple TV. Al desactivarlo, el contenido de esa cuenta permanece oculto allí."
           }
         }
       }
@@ -11234,7 +11234,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Löschen"
+            "value": "Entfernen"
           }
         },
         "en": {
@@ -11246,13 +11246,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Supprimer"
+            "value": "Retirer"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eliminar"
+            "value": "Quitar"
           }
         }
       }
@@ -12018,25 +12018,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gespeicherte Anmeldungen früherer Server. Ein nicht verbundener Server oder abgelaufenes Access-Token bedeutet nicht, dass die Anmeldung ungültig ist. Prüfen und Löschen erfolgen nur auf Wunsch."
+            "value": "Hier erscheinen Anmeldungen zuvor verwendeter Server. „Anmeldung prüfen“ prüft oder erneuert gespeicherte Zugangsdaten. Ein nicht erreichbarer Server bedeutet nicht, dass die Anmeldung ungültig ist. Löschen entfernt nur die lokalen Anmeldungen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Logins from previously used servers. An offline server or expired access token does not necessarily mean the login is invalid. Checking and deletion are optional."
+            "value": "Sign-ins from previously used servers appear here. “Check sign-in” checks or renews saved credentials. An unreachable server does not mean the sign-in is invalid. Deleting removes only local sign-ins."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connexions de serveurs précédents. Un serveur hors ligne ou un jeton expiré ne signifie pas nécessairement une connexion invalide. Vérification et suppression sur demande."
+            "value": "Les connexions aux serveurs précédemment utilisés apparaissent ici. « Vérifier la connexion » vérifie ou renouvelle les identifiants enregistrés. Un serveur inaccessible ne signifie pas que la connexion est invalide. La suppression retire uniquement les connexions locales."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sesiones de servidores anteriores. Un servidor sin conexión o un token caducado no significa necesariamente una sesión inválida. Comprobación y eliminación opcionales."
+            "value": "Aquí aparecen las sesiones de servidores usados anteriormente. «Comprobar inicio de sesión» comprueba o renueva las credenciales guardadas. Si un servidor es inaccesible, eso no significa que la sesión no sea válida. Eliminar solo quita las sesiones locales."
           }
         }
       }
@@ -12550,25 +12550,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mehrere Meldungen können gleichzeitig angezeigt werden. Neue erscheinen oben, ältere rücken nach unten. Jede verschwindet nach ihrer eigenen Anzeigedauer. SponsorBlock bleibt separat bedienbar."
+            "value": "Bestimmt, wie lange jede Player-Meldung eingeblendet bleibt. Neue Meldungen erscheinen oberhalb älterer. SponsorBlock-Hinweise bleiben separat bedienbar."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Multiple notices may appear at once. New notices appear on top, older ones move down and each expires independently. SponsorBlock controls remain available."
+            "value": "Sets how long each player notice stays visible. New notices appear above older ones. SponsorBlock notices remain separately controllable."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plusieurs notifications peuvent apparaître en même temps. Les nouvelles sont en haut, les anciennes descendent et chacune disparaît séparément. SponsorBlock reste accessible."
+            "value": "Définit la durée d’affichage de chaque message du lecteur. Les nouveaux messages apparaissent au-dessus des anciens. Les messages SponsorBlock restent contrôlables séparément."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pueden aparecer varios avisos a la vez. Los nuevos se muestran arriba, los anteriores bajan y cada uno desaparece por separado. SponsorBlock sigue disponible."
+            "value": "Determina cuánto tiempo permanece visible cada aviso del reproductor. Los nuevos aparecen encima de los anteriores. Los avisos de SponsorBlock se controlan por separado."
           }
         }
       }
@@ -14258,25 +14258,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Videos, Kanäle und Titel-Schlüsselwörter verwalten"
+            "value": "Gesperrte Videos, Kanäle und Titel-Schlüsselwörter werden in den Inhaltslisten gefiltert. „Entsperren“ entfernt eine persönliche Sperre; globale Serversperren bleiben bestehen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Manage blocked videos, channels and title keywords"
+            "value": "Blocked videos, channels and title keywords are filtered from content lists. “Unblock” removes a personal block; global server blocks remain."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gérer les vidéos, chaînes et mots-clés bloqués"
+            "value": "Les vidéos, chaînes et mots-clés de titre bloqués sont filtrés dans les listes de contenu. « Débloquer » retire un blocage personnel ; les blocages globaux du serveur sont conservés."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gestionar vídeos, canales y palabras clave bloqueados"
+            "value": "Los vídeos, canales y palabras clave de títulos bloqueados se filtran en las listas de contenido. «Desbloquear» elimina un bloqueo personal; los bloqueos globales del servidor se mantienen."
           }
         }
       }
@@ -14678,25 +14678,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ausgeblendete Inhalte bleiben in der Bibliothek erhalten. Alte Wiedergabepositionen sind auch bei deaktivierter Verlaufsaufzeichnung weiter sichtbar."
+            "value": "Das Ausblenden von Inhalten löscht keine Bibliothekseinträge. Das Deaktivieren der Verlaufsaufzeichnung löscht weder alte Einträge noch gespeicherte Abspielpositionen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hidden content stays in the library. Existing playback positions remain visible when history recording is off."
+            "value": "Hiding content does not delete library entries. Disabling watch history does not delete old entries or saved playback positions."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le contenu masqué reste dans la bibliothèque. Les positions enregistrées restent visibles lorsque l’historique est désactivé."
+            "value": "Masquer du contenu ne supprime pas les éléments de la bibliothèque. Désactiver l’historique ne supprime ni les anciennes entrées ni les positions enregistrées."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El contenido oculto permanece en la biblioteca. Las posiciones guardadas siguen visibles con el historial desactivado."
+            "value": "Ocultar contenido no borra entradas de la biblioteca. Desactivar el historial no borra las entradas anteriores ni las posiciones guardadas."
           }
         }
       }
@@ -14706,25 +14706,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt persönliche Videoempfehlungen auf der Startseite. Ausblenden entfernt nur diesen Bereich; deine Abonnements, mit „Gefällt mir“ bewertete Videos und gespeicherte Videos bleiben erhalten."
+            "value": "Zeigt bei Aktivierung persönliche Empfehlungen auf der Startseite. Bei Deaktivierung verschwindet nur dieser Bereich; gespeicherte Videos und Abonnements bleiben erhalten."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows personalized video recommendations on Home. Turning this off only hides that section; subscriptions, liked videos, and saved videos remain available."
+            "value": "When enabled, shows personal recommendations on Home. Disabling hides only this section; saved videos and subscriptions remain."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche des vidéos recommandées sur l’accueil. La désactivation masque uniquement cette rubrique ; vos abonnements, les vidéos que vous aimez et les vidéos enregistrées restent disponibles."
+            "value": "Si l’option est activée, des recommandations personnalisées apparaissent sur l’accueil. La désactiver masque uniquement cette section ; les vidéos enregistrées et les abonnements sont conservés."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra recomendaciones personalizadas en Inicio. Al desactivarlo solo se oculta esa sección; las suscripciones, los vídeos que te gustan y los vídeos guardados permanecen disponibles."
+            "value": "Al activar la opción, se muestran recomendaciones personales en Inicio. Al desactivarla, solo se oculta esa sección; se conservan los vídeos guardados y las suscripciones."
           }
         }
       }
@@ -14734,25 +14734,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt auf der Startseite nur bereits begonnene, noch nicht abgeschlossene Videos mit gespeicherter Wiedergabeposition. Ausblenden löscht weder den Verlauf noch gespeicherte Positionen. Der vollständige Verlauf bleibt in der Bibliothek verfügbar."
+            "value": "Zeigt bei Aktivierung auf der Startseite begonnene, noch nicht abgeschlossene Videos mit gespeicherter Wiedergabeposition. Bei Deaktivierung bleiben der vollständige Verlauf in der Bibliothek und alle gespeicherten Positionen erhalten."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows only started, unfinished videos with saved playback positions on Home. Hiding this section does not delete history or saved positions. Full history remains available in Library."
+            "value": "When enabled, shows started, unfinished videos with a saved playback position on Home. Disabling leaves the full history in Library and all saved positions intact."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche sur l’accueil uniquement les vidéos commencées et non terminées ayant une position de lecture enregistrée. Masquer cette rubrique ne supprime ni l’historique ni les positions enregistrées. L’historique complet reste dans la bibliothèque."
+            "value": "Si l’option est activée, les vidéos commencées et non terminées avec une position enregistrée apparaissent sur l’accueil. La désactiver conserve l’historique complet dans la bibliothèque et toutes les positions enregistrées."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra en Inicio solo los vídeos empezados y sin terminar que tienen una posición de reproducción guardada. Ocultar esta sección no borra el historial ni las posiciones guardadas. El historial completo sigue disponible en Biblioteca."
+            "value": "Al activar la opción, Inicio muestra los vídeos empezados y no terminados con una posición guardada. Al desactivarla, se conservan todo el historial en Biblioteca y las posiciones guardadas."
           }
         }
       }
@@ -14762,25 +14762,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt unter der Videobeschreibung oder den Kommentaren passende weitere Videos. Beim Ausschalten verschwindet nur diese Empfehlungsliste; die Wiedergabe bleibt unverändert."
+            "value": "Blendet bei Deaktivierung die Liste ähnlicher Videos unter der Videobeschreibung oder den Kommentaren aus. Die Wiedergabe bleibt unverändert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows related videos beneath the description or comments on the video details page. Turning this off only hides these recommendations; playback is unchanged."
+            "value": "When disabled, hides the related videos list below the video description or comments. Playback is unchanged."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche des vidéos similaires sous la description ou les commentaires. La désactivation masque ces recommandations sans modifier la lecture."
+            "value": "Si l’option est désactivée, la liste des vidéos similaires sous la description ou les commentaires est masquée. La lecture reste inchangée."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra vídeos relacionados debajo de la descripción o los comentarios. Al desactivarlo se ocultan esas recomendaciones sin modificar la reproducción."
+            "value": "Al desactivar la opción, se oculta la lista de vídeos relacionados debajo de la descripción o los comentarios. La reproducción no cambia."
           }
         }
       }
@@ -14790,25 +14790,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt vom Videoersteller platzierte Endbildschirm-Karten für Videos, Kanäle und Wiedergabelisten während der letzten Videosekunden. Webseiten-Links können auf Apple TV nicht geöffnet werden."
+            "value": "Zeigt bei Aktivierung die vom Ersteller platzierten Karten für Videos, Kanäle und Wiedergabelisten am Videoende. Bei Deaktivierung erscheinen diese Karten nicht. Webseiten-Links lassen sich auf Apple TV nicht öffnen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows creator-placed end-screen cards for videos, channels, and playlists near the end of a video. Website links cannot be opened on Apple TV."
+            "value": "When enabled, shows creator-added cards for videos, channels and playlists near the end of a video. When disabled, the cards are hidden. Website links cannot be opened on Apple TV."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche les cartes de fin de vidéo ajoutées par le créateur pour les vidéos, chaînes et playlists pendant les dernières secondes. Les liens Web ne peuvent pas être ouverts sur Apple TV."
+            "value": "Si l’option est activée, les cartes de vidéos, chaînes et playlists ajoutées par l’auteur s’affichent en fin de vidéo. Si elle est désactivée, ces cartes sont masquées. Les liens web ne peuvent pas être ouverts sur Apple TV."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra tarjetas de pantalla final añadidas por el creador para vídeos, canales y listas de reproducción durante los últimos segundos. Los enlaces web no se pueden abrir en Apple TV."
+            "value": "Al activar la opción, se muestran al final del vídeo las tarjetas de vídeos, canales y listas añadidas por el creador. Al desactivarla, se ocultan. Los enlaces web no se pueden abrir en Apple TV."
           }
         }
       }
@@ -14818,25 +14818,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Legt fest, ob laufende Livestreams in allen Videolisten angezeigt werden. Beendete Livestreams bleiben sichtbar."
+            "value": "Blendet bei Deaktivierung laufende Livestreams in allen Videolisten aus. Aufzeichnungen beendeter Livestreams bleiben sichtbar; bevorstehende Übertragungen sind separat einstellbar."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controls whether ongoing livestreams appear in all video lists. Finished livestream recordings remain visible."
+            "value": "When disabled, hides ongoing live streams in all video lists. Recordings of ended streams remain visible; upcoming broadcasts have a separate setting."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Détermine si les directs en cours apparaissent dans toutes les listes de vidéos. Les rediffusions restent visibles."
+            "value": "Si l’option est désactivée, les directs en cours sont masqués dans toutes les listes vidéo. Les rediffusions restent visibles ; les diffusions à venir disposent d’un réglage distinct."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controla si los directos en curso aparecen en todas las listas de vídeos. Las grabaciones de directos finalizados siguen visibles."
+            "value": "Al desactivar la opción, se ocultan las emisiones en directo en todas las listas de vídeos. Las grabaciones de emisiones finalizadas siguen visibles; las próximas emisiones se configuran por separado."
           }
         }
       }
@@ -14846,25 +14846,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Blendet als „Nur für Mitglieder“ gekennzeichnete Videos aus den Entdeckungsansichten aus. Videos ohne diese Kennzeichnung können weiterhin erscheinen; gespeicherte Bibliothekseinträge werden nicht gelöscht."
+            "value": "Blendet bei Deaktivierung als „Nur für Mitglieder“ gekennzeichnete Videos in Empfehlungen, Suche, Abonnements und Kanälen aus. Gespeicherte Bibliothekseinträge bleiben erhalten. Nicht gekennzeichnete Videos können weiterhin erscheinen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hides videos marked as members-only from discovery screens. Videos without that metadata may still appear; saved library entries are not deleted."
+            "value": "When disabled, hides videos labeled as members-only from recommendations, search, subscriptions and channels. Saved library entries remain; unlabeled videos may still appear."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masque les vidéos marquées « réservées aux membres » dans les vues de découverte. Les vidéos sans cette indication peuvent rester visibles ; la bibliothèque n’est pas effacée."
+            "value": "Si l’option est désactivée, les vidéos signalées comme réservées aux membres sont masquées dans les recommandations, la recherche, les abonnements et les chaînes. Les éléments enregistrés sont conservés ; les vidéos sans ce signalement peuvent rester visibles."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oculta de las vistas de descubrimiento los vídeos marcados como exclusivos para miembros. Los que no tengan esa información pueden seguir apareciendo; la biblioteca no se borra."
+            "value": "Al desactivar la opción, se ocultan los vídeos identificados como exclusivos para miembros en recomendaciones, búsquedas, suscripciones y canales. Se conservan las entradas guardadas; los vídeos sin esa identificación pueden seguir apareciendo."
           }
         }
       }
@@ -14874,25 +14874,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Blendet Shorts in Suchergebnissen, Empfehlungen und Kanalübersichten aus und versteckt den Shorts-Reiter. Bereits gespeicherte Videos bleiben in deiner Bibliothek."
+            "value": "Blendet bei Deaktivierung Shorts in Empfehlungen, Suche, Abonnements und Kanalübersichten sowie den Shorts-Reiter aus. Bereits gespeicherte Videos bleiben in deiner Bibliothek."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hides Shorts from search, recommendations, and channel lists, and hides the Shorts tab. Videos already saved remain in your library."
+            "value": "When disabled, hides Shorts from recommendations, search, subscriptions and channel lists, and hides the Shorts tab. Videos already saved remain in your library."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masque les Shorts dans la recherche, les recommandations et les chaînes, ainsi que l’onglet Shorts. Les vidéos déjà enregistrées restent dans la bibliothèque."
+            "value": "Si l’option est désactivée, les Shorts sont masqués dans les recommandations, la recherche, les abonnements et les chaînes, ainsi que l’onglet Shorts. Les vidéos déjà enregistrées restent dans la bibliothèque."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oculta Shorts en búsquedas, recomendaciones y canales, así como la pestaña Shorts. Los vídeos guardados permanecen en la biblioteca."
+            "value": "Al desactivar la opción, se ocultan los Shorts en recomendaciones, búsquedas, suscripciones y canales, además de la pestaña Shorts. Los vídeos guardados permanecen en la biblioteca."
           }
         }
       }
@@ -14902,25 +14902,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt auf der Videodetailseite den Reiter „Kommentare“ mit Antworten, Bildern und verfügbaren Sprachantworten. Ausschalten versteckt den Reiter; es löscht keine Kommentare auf dem Server."
+            "value": "Zeigt bei Aktivierung den Kommentar-Reiter auf der Videodetailseite mit Antworten, Bildern und verfügbaren Sprachantworten. Bei Deaktivierung wird nur der Reiter ausgeblendet; Kommentare werden nicht gelöscht."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows the Comments tab on video details, including replies, images, and available voice replies. Turning this off hides the tab; it does not delete comments on the server."
+            "value": "When enabled, shows the Comments tab on video details with replies, images and available voice replies. Disabling hides only the tab; comments are not deleted."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche l’onglet Commentaires sur la fiche vidéo, avec réponses, images et réponses vocales disponibles. Le désactiver masque l’onglet sans supprimer de commentaires du serveur."
+            "value": "Si l’option est activée, l’onglet Commentaires de la fiche vidéo affiche les réponses, les images et les réponses vocales disponibles. La désactiver masque uniquement l’onglet ; aucun commentaire n’est supprimé."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra la pestaña Comentarios en los detalles del vídeo, con respuestas, imágenes y respuestas de voz disponibles. Al desactivarlo se oculta la pestaña, pero no se borran comentarios del servidor."
+            "value": "Al activar la opción, la pestaña Comentarios de los detalles del vídeo muestra respuestas, imágenes y respuestas de voz disponibles. Al desactivarla, solo se oculta la pestaña; no se borran comentarios."
           }
         }
       }
@@ -14930,25 +14930,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Legt fest, ob NEUE Wiedergaben und Abspielpositionen gespeichert werden. Aus: Es werden keine neuen Verlaufseinträge oder Fortschritte geschrieben. Bereits gespeicherter Verlauf und alte Positionen bleiben sichtbar; du kannst weiterhin von diesen Positionen fortsetzen. Beim Videostart erscheint ein Hinweis."
+            "value": "Speichert bei Aktivierung neue Wiedergaben und Abspielpositionen. Bei Deaktivierung wird kein neuer Verlauf oder Fortschritt gespeichert; vorhandene Einträge und Positionen bleiben nutzbar. Beim Videostart erscheint dann ein Hinweis."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controls whether NEW plays and playback positions are saved. Off: no new history entries or progress updates are written. Existing history and saved positions remain visible and can still be used to resume. A notice appears when playback starts."
+            "value": "When enabled, saves new viewing activity and playback positions. When disabled, no new history or progress is saved; existing entries and positions remain usable. A notice then appears when playback starts."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Détermine si les NOUVELLES lectures et positions sont enregistrées. Désactivé : aucune nouvelle entrée ni mise à jour de progression. L’historique et les positions déjà enregistrés restent visibles et utilisables pour reprendre la lecture. Un avis apparaît au démarrage."
+            "value": "Si l’option est activée, les nouvelles lectures et positions sont enregistrées. Si elle est désactivée, aucun nouvel historique ni progrès n’est enregistré ; les entrées et positions existantes restent utilisables. Un avis apparaît alors au démarrage."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Controla si se guardan NUEVAS reproducciones y posiciones. Desactivado: no se escriben nuevas entradas ni avances. El historial y las posiciones ya guardados permanecen visibles y sirven para reanudar. Se muestra un aviso al iniciar la reproducción."
+            "value": "Al activar la opción, se guardan las nuevas reproducciones y posiciones. Al desactivarla, no se guarda historial ni progreso nuevo; las entradas y posiciones existentes siguen disponibles. En ese caso aparece un aviso al iniciar la reproducción."
           }
         }
       }
@@ -16302,25 +16302,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Blendet Videos aus, deren Titel das Schlüsselwort oder die Wortfolge enthält (Groß-/Kleinschreibung ist egal). Kanalnamen werden nicht gesperrt."
+            "value": "Beim Hinzufügen eines Schlüsselworts oder einer Wortfolge werden passende Videotitel ausgeblendet, unabhängig von Groß- und Kleinschreibung. Beim Entsperren entfällt dieser Filter. Kanalnamen sind davon nicht betroffen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hides videos whose titles contain the word or phrase (case-insensitive). Channel names are not blocked."
+            "value": "Adding a keyword or phrase hides matching video titles regardless of case. Unblocking removes that filter. Channel names are unaffected."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Masque les vidéos dont le titre contient le mot ou l’expression (sans distinction de casse). Les noms de chaînes ne sont pas bloqués."
+            "value": "Ajouter un mot-clé ou une expression masque les titres vidéo correspondants, sans distinction de casse. Le débloquer retire ce filtre. Les noms de chaînes ne sont pas concernés."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oculta vídeos cuyo título contiene la palabra o frase (sin distinguir mayúsculas). No bloquea nombres de canales."
+            "value": "Añadir una palabra clave o frase oculta los títulos de vídeo que coincidan, sin distinguir mayúsculas de minúsculas. Desbloquearla elimina ese filtro. Los nombres de canales no se ven afectados."
           }
         }
       }
@@ -17058,25 +17058,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wiedergabe vom Smartphone"
+            "value": "Wiedergabe von anderen Geräten"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playback from phone"
+            "value": "Playback from other devices"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lecture depuis le téléphone"
+            "value": "Lecture depuis d’autres appareils"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reproducción desde el teléfono"
+            "value": "Reproducción desde otros dispositivos"
           }
         }
       }
@@ -17086,25 +17086,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erlaubt Geräten im selben angemeldeten TypeType-Konto, Videos und Wiedergabelisten zu senden und die Wiedergabe zu starten, anzuhalten oder an eine Zeitposition zu springen. Nur bei geöffneter App."
+            "value": "Bei Aktivierung können andere Geräte im selben TypeType-Konto Videos und Wiedergabelisten senden sowie Play, Pause und Zeitsprünge steuern, solange die App geöffnet ist. Bei Deaktivierung nimmt dieser Apple TV keine Remote-Befehle an."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Allows devices signed into the same TypeType account to send videos and playlists and control playback with play, pause and seek. Only while the app is open."
+            "value": "When enabled, other devices signed into the same TypeType account can send videos and playlists and control play, pause and seeking while the app is open. When disabled, this Apple TV accepts no remote commands."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autorise les appareils connectés au même compte TypeType à envoyer des vidéos et playlists et à contrôler la lecture (lecture, pause, déplacement). Uniquement lorsque l’application est ouverte."
+            "value": "Si l’option est activée, les autres appareils connectés au même compte TypeType peuvent envoyer des vidéos et playlists et contrôler la lecture, la pause et les sauts tant que l’app est ouverte. Si elle est désactivée, cette Apple TV n’accepte aucune commande à distance."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Permite a los dispositivos conectados a la misma cuenta TypeType enviar vídeos y listas de reproducción y controlar la reproducción (reproducir, pausar y saltar a una posición). Solo mientras la aplicación esté abierta."
+            "value": "Al activar la opción, otros dispositivos de la misma cuenta de TypeType pueden enviar vídeos y listas y controlar la reproducción, la pausa y los saltos mientras la app esté abierta. Al desactivarla, este Apple TV no acepta órdenes remotas."
           }
         }
       }
@@ -17133,6 +17133,398 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recibir vídeos y controlar la reproducción"
+          }
+        }
+      }
+    },
+    "settings.deArrow.titleModeHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Original“ behält den Videotitel bei. „DeArrow-Titel“ verwendet einen geeigneten Community-Vorschlag, sofern vorhanden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Original” keeps the video title. “DeArrow titles” uses a suitable community suggestion when available."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Original » conserve le titre de la vidéo. « Titres DeArrow » utilise une suggestion adaptée de la communauté, si elle existe."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Original» conserva el título del vídeo. «Títulos DeArrow» usa una propuesta adecuada de la comunidad si está disponible."
+          }
+        }
+      }
+    },
+    "settings.deArrow.thumbnailModeHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Original“ nutzt das normale Vorschaubild; „DeArrow-Bild“ einen geeigneten Vorschlag; „Zufälliger Videoframe“ ein Zufallsbild. Die kombinierte Option bevorzugt DeArrow und nutzt sonst das Zufallsbild."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Original” uses the normal thumbnail, “DeArrow thumbnail” a suitable suggestion, and “Random video frame” a random image. The combined option prefers DeArrow and otherwise uses the random image."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Original » utilise la miniature habituelle, « Miniature DeArrow » une suggestion adaptée et « Image vidéo aléatoire » une image au hasard. L’option combinée privilégie DeArrow, puis l’image aléatoire."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Original» usa la miniatura normal; «Miniatura DeArrow», una propuesta adecuada; y «Fotograma aleatorio», una imagen al azar. La opción combinada prefiere DeArrow y, si no hay propuesta, usa la imagen aleatoria."
+          }
+        }
+      }
+    },
+    "settings.deArrow.trustModeHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Akzeptierte Vorschläge“ erlaubt fixierte oder nicht negativ bewertete Vorschläge. „Nur fixierte Vorschläge“ beschränkt die Auswahl auf fixierte Titel und Bilder."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Accepted suggestions” allows locked or non-negatively rated suggestions. “Locked suggestions only” restricts the selection to locked titles and images."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Propositions acceptées » autorise les propositions verrouillées ou sans note négative. « Propositions verrouillées uniquement » limite le choix aux titres et images verrouillés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Sugerencias aceptadas» permite sugerencias bloqueadas o sin valoración negativa. «Solo sugerencias bloqueadas» limita la selección a títulos e imágenes bloqueados."
+          }
+        }
+      }
+    },
+    "settings.maxResolutionHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Begrenzt die auswählbare SABR-Videoqualität auf diese Auflösung. Niedrigere Auflösungen bleiben möglich; die Hardware muss das jeweilige Videoformat unterstützen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limits selectable SABR video quality to this resolution. Lower resolutions remain available; the hardware must support the video format."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite la qualité vidéo SABR sélectionnable à cette résolution. Les résolutions inférieures restent possibles ; le matériel doit prendre en charge le format vidéo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limita la calidad de vídeo SABR seleccionable a esta resolución. Las resoluciones inferiores siguen disponibles; el hardware debe admitir el formato de vídeo."
+          }
+        }
+      }
+    },
+    "settings.resetHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setzt Videoqualität, Sprungweite, Meldungsdauer, SABR-Puffer, Menüanimationen und Bildcache auf die Standardwerte zurück. Konten, Sprache und Remote-Empfang bleiben unverändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resets video quality, skip length, notice duration, SABR buffering, menu animations and image cache to their defaults. Accounts, language and remote receiving remain unchanged."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rétablit les valeurs par défaut de la qualité vidéo, des sauts, de la durée des messages, du tampon SABR, des animations et du cache d’images. Les comptes, la langue et la réception à distance restent inchangés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablece los valores predeterminados de calidad de vídeo, saltos, duración de avisos, búfer SABR, animaciones y caché de imágenes. Las cuentas, el idioma y la recepción remota no cambian."
+          }
+        }
+      }
+    },
+    "sponsor.modeHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Automatisch überspringen“ erlaubt automatische Sprünge, „Nur markieren“ zeigt Segmente ohne automatische Sprünge, „Aus“ deaktiviert SponsorBlock. Eine neue Auswahl setzt alle Kategorien auf den gewählten Modus."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“Auto skip” allows automatic skips, “Mark only” shows segments without automatic skipping, and “Off” disables SponsorBlock. Selecting a mode sets every category to that mode."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Ignorer automatiquement » autorise les sauts automatiques, « Signaler seulement » affiche les segments sans saut automatique et « Désactivé » désactive SponsorBlock. Choisir un mode applique ce choix à toutes les catégories."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Omitir automáticamente» permite saltos automáticos, «Solo marcar» muestra segmentos sin omitirlos automáticamente y «Desactivado» desactiva SponsorBlock. Elegir un modo aplica esa opción a todas las categorías."
+          }
+        }
+      }
+    },
+    "sponsor.categoriesHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passe die Kategorien nach der Auswahl des globalen Modus einzeln an. Automatisches Überspringen ist nur im globalen Automatikmodus möglich."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Customize each category after choosing the global mode. Automatic skipping is possible only in the global automatic mode."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnalisez chaque catégorie après avoir choisi le mode global. Les sauts automatiques ne sont possibles qu’en mode automatique global."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personaliza cada categoría después de elegir el modo global. Los saltos automáticos solo son posibles en el modo automático global."
+          }
+        }
+      }
+    },
+    "sponsor.minimumHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoriert Segmente, die kürzer als die gewählte Dauer sind. Bei 0 Sekunden gilt keine Mindestdauer."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignores segments shorter than the selected duration. At 0 seconds, there is no minimum duration."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignore les segments plus courts que la durée choisie. À 0 seconde, aucune durée minimale ne s’applique."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignora los segmentos más cortos que la duración elegida. Con 0 segundos no hay duración mínima."
+          }
+        }
+      }
+    },
+    "sponsor.showCurrentHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeigt bei Aktivierung einen Hinweis zum aktuellen SponsorBlock-Segment. Bei Deaktivierung bleibt die automatische Verarbeitung der Segmente unverändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, shows a notice for the current SponsorBlock segment. Disabling leaves automatic segment handling unchanged."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si l’option est activée, un avis indique le segment SponsorBlock en cours. La désactiver ne change pas le traitement automatique des segments."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al activar la opción, se muestra un aviso del segmento actual de SponsorBlock. Al desactivarla, no cambia el tratamiento automático de segmentos."
+          }
+        }
+      }
+    },
+    "sponsor.showChaptersHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blendet bei Deaktivierung SponsorBlock-Kapitel aus. Kapitel des Videoerstellers sind davon nicht betroffen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When disabled, hides SponsorBlock chapters. Chapters supplied by the video creator are unaffected."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si l’option est désactivée, les chapitres SponsorBlock sont masqués. Les chapitres fournis par l’auteur de la vidéo ne sont pas concernés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al desactivar la opción, se ocultan los capítulos de SponsorBlock. Los capítulos del creador del vídeo no se ven afectados."
+          }
+        }
+      }
+    },
+    "sponsor.showFullHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blendet bei Deaktivierung SponsorBlock-Markierungen aus, die nahezu das gesamte Video betreffen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When disabled, hides SponsorBlock labels that cover almost the entire video."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si l’option est désactivée, les marquages SponsorBlock couvrant presque toute la vidéo sont masqués."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al desactivar la opción, se ocultan las marcas de SponsorBlock que abarcan casi todo el vídeo."
+          }
+        }
+      }
+    },
+    "sponsor.manualFullHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei Aktivierung sind Vollvideo-Segmente nur für manuelles Überspringen vorgesehen. Sicherheitsgrenzen verhindern auch bei Deaktivierung automatische Sprünge über große Teile eines Videos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, full-video segments are reserved for manual skipping. Even when disabled, safety limits prevent automatic skips over large portions of a video."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si l’option est activée, les segments couvrant toute la vidéo sont réservés au saut manuel. Même si elle est désactivée, des limites de sécurité empêchent les sauts automatiques sur de grandes parties d’une vidéo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al activar la opción, los segmentos de vídeo completo se reservan para la omisión manual. Incluso al desactivarla, los límites de seguridad impiden saltos automáticos sobre grandes partes de un vídeo."
+          }
+        }
+      }
+    },
+    "sponsor.musicHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beschränkt bei Aktivierung das automatische Überspringen von Nicht-Musik-Segmenten auf als Musik erkannte Videos. Bei Deaktivierung gilt die Kategorie auch für andere Videos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, automatically skips non-music segments only in videos identified as music. When disabled, this category also applies to other videos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si l’option est activée, les segments non musicaux ne sont passés automatiquement que dans les vidéos identifiées comme musicales. Si elle est désactivée, cette catégorie s’applique aussi aux autres vidéos."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al activar la opción, los segmentos sin música solo se omiten automáticamente en vídeos identificados como música. Al desactivarla, la categoría también se aplica a otros vídeos."
+          }
+        }
+      }
+    },
+    "sponsor.muteHelp": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schaltet bei Aktivierung automatisch zu überspringende Abschnitte stumm, statt die Wiedergabeposition zu ändern. Bei Deaktivierung werden diese Abschnitte wieder übersprungen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, mutes segments marked for automatic skipping instead of changing playback position. When disabled, those segments are skipped again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si l’option est activée, le son des segments à passer automatiquement est coupé sans modifier la position de lecture. Si elle est désactivée, ces segments sont de nouveau passés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al activar la opción, se silencian los segmentos que se omitirían automáticamente sin cambiar la posición de reproducción. Al desactivarla, esos segmentos vuelven a omitirse."
           }
         }
       }
