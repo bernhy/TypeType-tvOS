@@ -2,12 +2,29 @@ import SwiftUI
 import AVKit
 import UIKit
 
+/// A resolved, provider-supplied channel destination. Replace playback in
+/// the existing navigation destination instead of presenting a player behind it.
+struct TVPlayerChannelRoute: Equatable {
+    let url: String
+    let name: String
+
+    static func resolved(video: VideoItem, stream: StreamInfo?) -> Self? {
+        guard let url = TVVideoMetadata.channelURL(for: video, stream: stream) else { return nil }
+        let name = [video.uploaderName, stream?.uploaderName]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? ""
+        return Self(url: url, name: name)
+    }
+}
+
 struct PlaybackView: View {
     let api: TypeTypeAPI
     let video: VideoItem
     var playlist: TVPlaylistPlayerContext? = nil
+    var onOpenChannel: ((TVPlayerChannelRoute) -> Void)? = nil
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var openedChannel: TVPlayerChannelRoute?
     @State private var hlsURL: URL?
     @State private var liveBootstrap: SabrBootstrap?
     @State private var hlsMetadata: StreamInfo?
@@ -15,13 +32,28 @@ struct PlaybackView: View {
     @State private var blockedProblem: TVStreamProblem?
 
     var body: some View {
+        if let openedChannel {
+            TVSubscriptionsView(api: api, directChannelURL: openedChannel.url,
+                                directChannelName: openedChannel.name)
+        } else {
+            playbackContent
+        }
+    }
+
+    private func openChannel(_ channel: TVPlayerChannelRoute) {
+        if let onOpenChannel { onOpenChannel(channel) }
+        else { openedChannel = channel }
+    }
+
+    private var playbackContent: some View {
         Group {
             if VideoAddress.youtubeID(video.url) != nil && !TVYouTubeStreamRouting.isLiveHLS(video) {
                 SabrPlayerView(api: api, video: video, playlist: playlist,
-                               onPlaybackEvent: onPlaybackEvent)
+                               onPlaybackEvent: onPlaybackEvent, onOpenChannel: openChannel)
             } else if let liveBootstrap {
                 SabrPlayerView(api: api, video: video, playlist: playlist,
-                               onPlaybackEvent: onPlaybackEvent, initialBootstrap: liveBootstrap)
+                               onPlaybackEvent: onPlaybackEvent, initialBootstrap: liveBootstrap,
+                               onOpenChannel: openChannel)
             } else if let hlsURL {
                 TVHLSPlaybackView(api: api, video: video, url: hlsURL,
                                   streamMetadata: hlsMetadata, playlist: playlist,

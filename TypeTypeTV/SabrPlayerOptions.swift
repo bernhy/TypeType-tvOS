@@ -296,3 +296,265 @@ enum SabrStreamSizeLabel {
         return " · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
+
+/// The HUD remains a passive remote-controlled surface. Only the open
+/// popup owns native focus and observes account membership.
+struct TVSabrHUDMenu: View {
+    let api: TypeTypeAPI
+    let video: VideoItem
+    let panel: TVSabrHUDPanel
+    @Binding var hudSeconds: Int
+    @Binding var skipSeconds: Int
+    @Binding var showDiagnostics: Bool
+    @Binding var mainFocus: String
+    let onPanel: (TVSabrHUDPanel) -> Void
+    let onBack: () -> Void
+    let onNotice: (String) -> Void
+    let onOpenChannel: (TVPlayerChannelRoute) -> Void
+
+    @ObservedObject private var watchLater = TVWatchLaterMembership.shared
+    @FocusState private var focusedRow: String?
+    @State private var watchLaterPending = false
+    @State private var channelRequested = false
+
+    private var title: LocalizedStringKey {
+        switch panel {
+        case .duration: return "settings.hudDuration"
+        case .skip: return "settings.skipLength"
+        default: return "player.hudMenu"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Text(title).font(.title3.bold())
+                Spacer()
+                Button(action: onBack) {
+                    Text(panel == .menu ? LocalizedStringKey("common.close") : LocalizedStringKey("common.back"))
+                }
+                    .buttonStyle(.bordered)
+                    .font(.caption)
+                    .focused($focusedRow, equals: "back")
+            }
+            .padding(.bottom, 8)
+            switch panel {
+            case .duration, .skip:
+                secondsRows
+            default:
+                menuRows
+            }
+        }
+        .padding(28)
+        .frame(width: 720)
+        .tvGlassPopup()
+        .focusSection()
+        .defaultFocus($focusedRow, preferredFocus, priority: .userInitiated)
+        .onAppear { focusedRow = preferredFocus }
+        .onChange(of: panel) { _, _ in focusedRow = preferredFocus }
+        .onExitCommand(perform: onBack)
+        .task {
+            guard !api.isGuestSession else { return }
+            await watchLater.ensureLoaded(api: api)
+        }
+        .task(id: channelRequested) {
+            guard channelRequested else { return }
+            await resolveChannel()
+        }
+        .accessibilityIdentifier("player-hud-menu-panel")
+    }
+
+    private var preferredFocus: String {
+        switch panel {
+        case .duration: return "seconds.\(TVPlayerHUDPreferences.seconds(hudSeconds))"
+        case .skip:
+            return "seconds.\(TVPlayerHUDPreferences.skipChoices.contains(skipSeconds) ? skipSeconds : 10)"
+        default: return mainFocus
+        }
+    }
+
+    private var secondsRows: some View {
+        let duration = panel == .duration
+        let choices = duration ? TVPlayerHUDPreferences.choices : TVPlayerHUDPreferences.skipChoices
+        let selected = duration ? TVPlayerHUDPreferences.seconds(hudSeconds) : skipSeconds
+        return ForEach(choices, id: \.self) { seconds in
+            row(TVL10n.formatted("common.seconds", seconds),
+                symbol: selected == seconds ? "checkmark.circle.fill" : "circle",
+                id: "seconds.\(seconds)") {
+                if duration {
+                    if hudSeconds != seconds { hudSeconds = seconds }
+                } else if skipSeconds != seconds {
+                    skipSeconds = seconds
+                }
+                onPanel(.menu)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var menuRows: some View {
+        row(TVL10n.value("settings.hudDuration"), symbol: "timer", id: "duration",
+            value: TVL10n.formatted("common.seconds", TVPlayerHUDPreferences.seconds(hudSeconds))) {
+            mainFocus = "duration"
+            onPanel(.duration)
+        }
+        row(TVL10n.value("settings.skipLength"), symbol: "goforward", id: "skip",
+            value: TVL10n.formatted("common.seconds", skipSeconds)) {
+            mainFocus = "skip"
+            onPanel(.skip)
+        }
+        row(TVL10n.value("settings.hudDiagnostics"), symbol: "waveform.path.ecg",
+            id: "debug", value: TVL10n.value(showDiagnostics ? "player.hudOn" : "player.optionsOff")) {
+            showDiagnostics.toggle()
+        }
+        Divider().padding(.vertical, 3)
+        if !api.isGuestSession {
+            watchLaterRow
+            row(TVL10n.value("action.addPlaylist"), symbol: "text.badge.plus", id: "playlist") {
+                mainFocus = "playlist"
+                onPanel(.playlist)
+            }
+        }
+        row(TVL10n.value("player.hudDescription"), symbol: "text.alignleft", id: "description") {
+            mainFocus = "description"
+            onPanel(.description)
+        }
+        row(TVL10n.value("player.hudChannel"), symbol: "person.crop.rectangle", id: "channel",
+            enabled: !channelRequested, value: channelRequested ? "…" : nil) {
+            channelRequested = true
+        }
+    }
+
+    private var watchLaterRow: some View {
+        let status = watchLater.menuStatus(for: video.url, api: api)
+        let saved = status == .saved
+        let title: String
+        switch status {
+        case .saved: title = TVL10n.value("action.removeWatchLater")
+        case .notSaved: title = TVL10n.value("action.watchLater")
+        case .loading: title = TVL10n.value("action.watchLaterLoading")
+        case .failed: title = TVL10n.value("action.watchLaterRetry")
+        }
+        return row(title, symbol: saved ? "bookmark.slash" : "bookmark",
+                   id: "watch-later", enabled: status != .loading) {
+            guard !watchLaterPending else { return }
+            if status == .failed {
+                Task { await watchLater.retryLoading(api: api) }
+            } else {
+                Task { await changeWatchLater(enabled: !saved) }
+            }
+        }
+    }
+
+    private func row(_ title: String, symbol: String, id: String,
+                     enabled: Bool = true, value: String? = nil,
+                     action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).frame(width: 34)
+                Text(title).lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 10)
+                if let value {
+                    Text(value).monospacedDigit().font(.callout)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(.bordered)
+        .font(.callout)
+        .disabled(!enabled || channelRequested)
+        .focused($focusedRow, equals: id)
+        .accessibilityIdentifier("player-hud-" + id)
+    }
+
+    @MainActor
+    private func changeWatchLater(enabled: Bool) async {
+        guard !watchLaterPending else { return }
+        watchLaterPending = true
+        defer { watchLaterPending = false }
+        let scope = api.metadataCacheScope
+        do {
+            try await watchLater.setSaved(video, enabled: enabled, api: api)
+            guard scope == api.metadataCacheScope else { return }
+            TVVideoMutationCenter.shared.record(
+                api: api, video: video, kind: .watchLater(added: enabled)
+            )
+            onNotice(TVL10n.value(enabled ? "action.savedWatchLater" : "action.removedWatchLater"))
+        } catch is CancellationError {
+            // Account changed or a matching write is already running.
+        } catch {
+            if scope == api.metadataCacheScope { onNotice(error.localizedDescription) }
+        }
+    }
+
+    @MainActor
+    private func resolveChannel() async {
+        defer { channelRequested = false }
+        let scope = api.metadataCacheScope
+        // Most tiles already contain a safe channel URL. Only an explicit
+        // selection lacking it needs the coalesced stream metadata lookup.
+        let stream: StreamInfo?
+        if TVVideoMetadata.channelURL(for: video, stream: nil) != nil {
+            stream = nil
+        } else {
+            stream = await TVStreamMetadataCache.shared.details(for: video, api: api)
+        }
+        guard !Task.isCancelled, scope == api.metadataCacheScope else { return }
+        guard let channel = TVPlayerChannelRoute.resolved(video: video, stream: stream) else {
+            onNotice(TVL10n.value("action.channelUnavailable"))
+            focusedRow = "channel"
+            return
+        }
+        onOpenChannel(channel)
+    }
+}
+
+/// A dedicated in-player overlay, not a sheet/full-screen presentation:
+/// the running decoder, A/V clock and seek buffer remain mounted.
+struct TVSabrHUDDescription: View {
+    let api: TypeTypeAPI
+    let video: VideoItem
+    let onClose: () -> Void
+    @State private var loading = true
+    @State private var text: String?
+    @State private var unavailable = false
+    @FocusState private var closeFocused: Bool
+
+    var body: some View {
+        Group {
+            if let text {
+                TVFullDescriptionPanel(description: text, onClose: onClose)
+            } else {
+                VStack(alignment: .leading, spacing: 24) {
+                    HStack {
+                        Text("video.descriptionHeading").font(.title2.bold())
+                        Spacer()
+                        Button("common.close", action: onClose)
+                            .buttonStyle(.bordered)
+                            .focused($closeFocused)
+                    }
+                    if loading {
+                        ProgressView()
+                    } else {
+                        Text(TVL10n.value(unavailable ? "player.hudDescriptionUnavailable" : "player.hudDescriptionEmpty"))
+                            .foregroundStyle(TTTheme.muted)
+                    }
+                }
+                .padding(34)
+                .frame(width: 900)
+                .tvGlassPopup(transparent: true)
+                .defaultFocus($closeFocused, true)
+                .onAppear { closeFocused = true }
+            }
+        }
+        .onExitCommand(perform: onClose)
+        .task(id: video.url) {
+            let stream = await TVStreamMetadataCache.shared.details(for: video, api: api)
+            guard !Task.isCancelled else { return }
+            let description = stream?.description?.trimmingCharacters(in: .whitespacesAndNewlines)
+            text = description.flatMap { $0.isEmpty ? nil : $0 }
+            unavailable = stream == nil
+            loading = false
+        }
+    }
+}

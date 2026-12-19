@@ -590,7 +590,7 @@ struct PreferencesView: View {
                     "settings.skipLength", selection: $skipSeconds,
                     focus: $focusedControl, focusTarget: "device.skip"
                 ) {
-                    ForEach([5, 10, 15, 20], id: \.self) { seconds in
+                    ForEach(TVPlayerHUDPreferences.skipChoices, id: \.self) { seconds in
                         Text(TVL10n.formatted("common.seconds", seconds)).tag(seconds)
                     }
                 }

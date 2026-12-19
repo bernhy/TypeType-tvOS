@@ -6558,25 +6558,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Berühren: Statusleiste. Links oder rechts: springen. Auswahl: Pause oder Wiedergabe."
+            "value": "Berühren zeigt das OSD. Links oder rechts drücken: springen. Nach oben und links wischen: Videomenü auswählen. OK bestätigt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touch: show status bar. Left or right: seek. Select: pause or play."
+            "value": "Touch shows the OSD. Press Left or Right to seek. Swipe Up then Left to select the video menu. Select confirms."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toucher : afficher la barre. Gauche ou droite : avancer. Sélection : pause ou lecture."
+            "value": "Toucher affiche l’OSD. Appuyer à gauche ou à droite pour sauter. Balayer vers le haut puis la gauche pour choisir le menu vidéo. OK confirme."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocar: mostrar barra. Izquierda o derecha: saltar. Selección: pausa o reproducción."
+            "value": "Tocar muestra el OSD. Pulsa izquierda o derecha para saltar. Desliza arriba y a la izquierda para seleccionar el menú. OK confirma."
           }
         }
       }
@@ -17674,25 +17674,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Playlist-/Reaktionsaktion auswählen"
+            "value": "Playlist-/OSD-Aktion auswählen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Select playlist/reaction action"
+            "value": "Select playlist/OSD action"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sélectionner une action de playlist/réaction"
+            "value": "Choisir une action de playlist/OSD"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seleccionar acción de lista/reacción"
+            "value": "Seleccionar acción de lista/OSD"
           }
         }
       }
@@ -17730,25 +17730,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vorheriges/Nächstes bzw. Aktion auswählen"
+            "value": "Menü, Daumen oder Playlist-Aktion auswählen"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Select previous/next or action"
+            "value": "Select menu, reaction or playlist action"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sélectionner précédent/suivant ou action"
+            "value": "Sélectionner menu, réaction ou action de playlist"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seleccionar anterior/siguiente o acción"
+            "value": "Seleccionar menú, reacción o acción de lista"
           }
         }
       }
@@ -17926,25 +17926,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Berühren blendet das OSD ein. Zurück blendet es aus; erneut Zurück verlässt die Wiedergabe. Bei Livestreams öffnet Unten die Optionen."
+            "value": "Berühren blendet das OSD ein. Für das Videomenü nach oben und dann bis zum Menü-Symbol links neben den Daumen wischen, mit OK öffnen. Zurück schließt Popups bzw. blendet das OSD aus. Bei Livestreams öffnet Unten die Optionen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touch reveals the OSD. Back hides it; press Back again to leave playback. For live streams, Down opens options."
+            "value": "Touch reveals the OSD. To open the video menu, swipe up, then left to the menu icon next to the thumbs and press Select. Back closes popups or the OSD. For live streams, Down opens options."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toucher affiche l’OSD. Retour le masque ; un nouvel appui quitte la lecture. En direct, Bas ouvre les options."
+            "value": "Toucher affiche l’OSD. Pour ouvrir le menu vidéo, balayer vers le haut, puis à gauche jusqu’à l’icône près des pouces et appuyer sur OK. Retour ferme les fenêtres ou l’OSD. En direct, Bas ouvre les options."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocar muestra el OSD. Atrás lo oculta; otra pulsación sale de la reproducción. En directo, Abajo abre las opciones."
+            "value": "Tocar muestra el OSD. Para abrir el menú, desliza hacia arriba y luego hacia la izquierda hasta el icono junto a los pulgares y pulsa OK. Atrás cierra ventanas o el OSD. En directo, Abajo abre las opciones."
           }
         }
       }
@@ -18066,25 +18066,193 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt bei Aktivierung Cachegröße, Vorlauf, A/V und Renderer-Puffer im OSD an. Bei Deaktivierung bleiben Wiedergabestatus, Videoqualität und Pufferleiste sichtbar."
+            "value": "Zeigt bei Aktivierung Codec, Auflösung, Cachegröße, Vorlauf, A/V und Renderer-Puffer im OSD an. Bei Deaktivierung bleiben Wiedergabestatus, Zeit und Pufferleiste sichtbar."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When enabled, shows cache size, ahead time, A/V and renderer buffer in the OSD. When disabled, playback status, video quality and the buffer bar remain visible."
+            "value": "When enabled, shows codec, resolution, cache size, ahead time, A/V and renderer buffer in the OSD. When disabled, playback status, time and the buffer bar remain visible."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si activé, affiche la taille du cache, l’avance, A/V et le tampon du rendu dans l’OSD. Sinon, l’état de lecture, la qualité vidéo et la barre du tampon restent visibles."
+            "value": "Si activé, affiche codec, résolution, taille du cache, avance, A/V et tampon du rendu dans l’OSD. Sinon, l’état de lecture, le temps et la barre du tampon restent visibles."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al activar, muestra tamaño de caché, tiempo adelantado, A/V y búfer de renderizado en el OSD. Al desactivar, el estado, calidad de vídeo y barra de búfer siguen visibles."
+            "value": "Al activar, muestra códec, resolución, tamaño de caché, tiempo adelantado, A/V y búfer de renderizado en el OSD. Al desactivar, el estado, tiempo y barra de búfer siguen visibles."
+          }
+        }
+      }
+    },
+    "player.hudMenu": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videomenü"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video menu"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menu vidéo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menú de vídeo"
+          }
+        }
+      }
+    },
+    "player.hudOn": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activado"
+          }
+        }
+      }
+    },
+    "player.hudDescription": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beschreibung anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show description"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher la description"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar descripción"
+          }
+        }
+      }
+    },
+    "player.hudDescriptionUnavailable": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Beschreibung konnte nicht geladen werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The description could not be loaded."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de charger la description."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo cargar la descripción."
+          }
+        }
+      }
+    },
+    "player.hudDescriptionEmpty": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für dieses Video ist keine Beschreibung verfügbar."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No description is available for this video."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune description disponible pour cette vidéo."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay descripción disponible para este vídeo."
+          }
+        }
+      }
+    },
+    "player.hudChannel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Kanal wechseln"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to channel"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accéder à la chaîne"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir al canal"
           }
         }
       }

@@ -11,6 +11,7 @@ struct SabrPlayerView: View {
     var playlist: TVPlaylistPlayerContext? = nil
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     var initialBootstrap: SabrBootstrap? = nil
+    let onOpenChannel: (TVPlayerChannelRoute) -> Void
     @StateObject private var engine = SabrPlayerController()
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
@@ -22,18 +23,20 @@ struct SabrPlayerView: View {
 
     private var hudAutoHideSchedule: TVPlayerHUDAutoHideSchedule {
         TVPlayerHUDAutoHideSchedule(revealIndex: revealIndex, selectedSeconds: hudSeconds,
-            visible: controlsVisible, playing: engine.isPlaying, optionsVisible: optionsVisible,
+            visible: controlsVisible, playing: engine.isPlaying,
+            optionsVisible: optionsVisible || hudPanel != nil,
             scrubbing: timelineTargetMs != nil, failed: engine.failure != nil)
     }
     @ObservedObject private var reactionMembership = TVFavoriteMembership.shared
     @State private var reactionSaving = false
     private var showsReactions: Bool { !api.isGuestSession }
-    private var showsHUDActionRow: Bool { showsReactions || playlist != nil }
     private var reactionsReady: Bool {
         reactionMembership.hasSnapshot(api: api)
     }
     @State private var revealIndex = 0
     @State private var optionsVisible = false
+    @State private var hudPanel: TVSabrHUDPanel?
+    @State private var hudMenuFocus = "duration"
     @State private var hudSelection: TVPlayerHUDSelection?
     @State private var timelineTargetMs: Int64?
     @State private var storyboardPages: [URL: UIImage] = [:]
@@ -99,7 +102,8 @@ struct SabrPlayerView: View {
         let candidates = all.filter { $0.visible(at: at) }
         if candidates.isEmpty { dismissedEndScreens = false }
         let enabled = engine.sponsorSettings?.hideEndScreens != true &&
-            !optionsVisible && timelineTargetMs == nil && engine.failure == nil && !dismissedEndScreens
+            !optionsVisible && hudPanel == nil && timelineTargetMs == nil &&
+            engine.failure == nil && !dismissedEndScreens
         let next = enabled ? Array(candidates.prefix(8)) : []
         if next != visibleEndScreens {
             visibleEndScreens = next
@@ -123,7 +127,7 @@ struct SabrPlayerView: View {
     }
 
     private func sponsorNoticeVisible(_ segment: TVSponsorBlockActive) -> Bool {
-        !optionsVisible && engine.failure == nil &&
+        !optionsVisible && hudPanel == nil && engine.failure == nil &&
             dismissedSponsorSegmentID != segment.id
     }
 
@@ -176,7 +180,9 @@ struct SabrPlayerView: View {
 
     private func handleBack() {
         // Dialogs and end screens retain their own Back semantics.
-        if optionsVisible {
+        if hudPanel != nil {
+            backFromHUDPanel()
+        } else if optionsVisible {
             optionsVisible = false
             reveal()
         } else if !visibleEndScreens.isEmpty {
@@ -196,8 +202,26 @@ struct SabrPlayerView: View {
         }
     }
 
+    private func backFromHUDPanel() {
+        guard let hudPanel else { return }
+        self.hudPanel = hudPanel.backTarget
+        if self.hudPanel == nil {
+            hudSelection = .menu
+            reveal()
+        }
+    }
+
+    private func openChannelFromHUD(_ channel: TVPlayerChannelRoute) {
+        guard hudPanel == .menu, engine.failure == nil else { return }
+        hudPanel = nil
+        TVSabrNowPlayingCenter.shared.deactivate(for: engine)
+        // stop records progress, detaches remote playback and releases SABR.
+        engine.stop()
+        onOpenChannel(channel)
+    }
+
     private func selectHUDAction(_ direction: TVRemoteSwipeDirection) {
-        guard controlsVisible, !optionsVisible, timelineTargetMs == nil,
+        guard controlsVisible, !optionsVisible, hudPanel == nil, timelineTargetMs == nil,
               engine.failure == nil, visibleEndScreens.isEmpty else { return }
         hudSelection = TVPlayerHUDSelection.moved(from: hudSelection,
             swipe: direction, hasPrevious: playlist?.onPrevious != nil,
@@ -208,6 +232,9 @@ struct SabrPlayerView: View {
     private func confirmHUDAction() -> Bool {
         guard controlsVisible, let selection = hudSelection else { return false }
         switch selection {
+        case .menu:
+            hudPanel = .menu
+            reveal()
         case .like, .dislike:
             guard showsReactions else { return false }
             reveal()
@@ -332,7 +359,7 @@ struct SabrPlayerView: View {
                     .frame(maxWidth: 1300)
                     .frame(maxWidth: .infinity, maxHeight: .infinity,
                            alignment: .bottom)
-                    .padding(.bottom, controlsVisible ? (showsHUDActionRow ? 195 : 150) : 16)
+                    .padding(.bottom, controlsVisible ? 195 : 16)
             }
         }
         .allowsHitTesting(false)
@@ -340,7 +367,7 @@ struct SabrPlayerView: View {
 
     @ViewBuilder
     private var remoteControlContent: some View {
-        if !optionsVisible && engine.failure == nil &&
+        if !optionsVisible && hudPanel == nil && engine.failure == nil &&
            visibleEndScreens.isEmpty {
             SiriRemotePlayerInput(
                 onTouch: reveal,
@@ -454,7 +481,7 @@ struct SabrPlayerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.7), lineWidth: 2))
                 .shadow(radius: 8)
-                .offset(x: x, y: -previewHeight - (showsHUDActionRow ? 105 : 62))
+                .offset(x: x, y: -previewHeight - 105)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
@@ -544,6 +571,9 @@ struct SabrPlayerView: View {
         let symbol: String
         let label: String
         switch action {
+        case .menu:
+            symbol = "line.3.horizontal"
+            label = TVL10n.value("player.hudMenu")
         case .like:
             symbol = reacted ? "hand.thumbsup.fill" : "hand.thumbsup"
             label = TVL10n.value("action.like")
@@ -576,6 +606,11 @@ struct SabrPlayerView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(label))
                 .accessibilityValue(Text(counts.label(dislike: dislike, estimated: estimated) ?? ""))
+            } else if action == .menu {
+                Image(systemName: symbol)
+                    .font(.system(size: 24, weight: .medium))
+                    .frame(minWidth: 32, minHeight: 36)
+                    .accessibilityLabel(Text(label))
             } else {
                 Label(label, systemImage: symbol)
             }
@@ -611,36 +646,37 @@ struct SabrPlayerView: View {
                     }
                 }
                 Spacer()
-                Text(engine.selectionDescription)
-                    .font(.caption).foregroundStyle(.white.opacity(0.8))
+                if hudShowDiagnostics {
+                    Text(engine.selectionDescription)
+                        .font(.caption).foregroundStyle(.white.opacity(0.8))
+                }
             }
             Spacer()
             VStack(spacing: 20) {
-                if showsHUDActionRow {
-                    HStack(spacing: 20) {
-                        if showsReactions {
-                            hudAction(.like)
-                            hudAction(.dislike)
+                HStack(spacing: 20) {
+                    hudAction(.menu)
+                    if showsReactions {
+                        hudAction(.like)
+                        hudAction(.dislike)
+                    }
+                    Spacer(minLength: 0)
+                    if let playlist {
+                        Text(playlist.progressLabel)
+                            .font(.callout.weight(.medium))
+                        if playlist.onPrevious != nil {
+                            hudAction(.previous)
                         }
-                        Spacer(minLength: 0)
-                        if let playlist {
-                            Text(playlist.progressLabel)
-                                .font(.callout.weight(.medium))
-                            if playlist.onPrevious != nil {
-                                hudAction(.previous)
-                            }
-                            if playlist.onNext != nil {
-                                hudAction(.next)
-                            }
+                        if playlist.onNext != nil {
+                            hudAction(.next)
                         }
                     }
-                    .font(.caption)
-                    .foregroundStyle(.white.opacity(0.9))
-                    // The single native remote capture owns click and swipe
-                    // input. Highlight only the selected logical HUD action.
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
                 }
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.9))
+                // The single native remote capture owns click and swipe
+                // input. Highlight only the selected logical HUD action.
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
                 HStack(spacing: 18) {
                     Text(engine.state).font(.callout)
                     Spacer()
@@ -900,6 +936,42 @@ struct SabrPlayerView: View {
         }
         .animation(TVStableMotion.noticeAnimation(reduceMotion: reduceMotion),
                    value: optionsVisible)
+        .overlay(alignment: .bottomLeading) {
+            if let hudPanel, engine.failure == nil {
+                Group {
+                    switch hudPanel {
+                    case .menu, .duration, .skip:
+                        TVSabrHUDMenu(api: api, video: video, panel: hudPanel,
+                            hudSeconds: $hudSeconds, skipSeconds: $skipSeconds,
+                            showDiagnostics: $hudShowDiagnostics, mainFocus: $hudMenuFocus,
+                            onPanel: { self.hudPanel = $0 },
+                            onBack: backFromHUDPanel,
+                            onNotice: { engine.postPlayerNotice($0) },
+                            onOpenChannel: openChannelFromHUD)
+                        .padding(.leading, 80)
+                        .padding(.bottom, 218)
+                        .transition(TVStableMotion.noticeTransition(reduceMotion: reduceMotion))
+                    case .playlist:
+                        TVPlaylistPickerView(api: api, video: video,
+                            onSaved: { message in
+                                engine.postPlayerNotice(message)
+                                if self.hudPanel == .playlist { backFromHUDPanel() }
+                            },
+                            onCancel: backFromHUDPanel)
+                        .onExitCommand(perform: backFromHUDPanel)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    case .description:
+                        TVSabrHUDDescription(api: api, video: video, onClose: backFromHUDPanel)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .onPlayPauseCommand {
+                    TVSabrNowPlayingCenter.shared.localToggle(for: engine)
+                }
+            }
+        }
+        .animation(TVStableMotion.noticeAnimation(reduceMotion: reduceMotion),
+                   value: hudPanel)
         .fullScreenCover(item: $chosenEndScreen, onDismiss: {
             dismiss()
         }) { element in
@@ -990,6 +1062,7 @@ struct SabrPlayerView: View {
             if failure != nil {
                 hudSelection = nil
                 optionsVisible = false
+                hudPanel = nil
                 timelineTargetMs = nil
             }
         }

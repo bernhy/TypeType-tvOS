@@ -4,6 +4,7 @@ import SwiftUI
 /// escape to the related-video cards halfway through scrolling.
 struct TVFullDescriptionPanel: View {
     let description: String
+    var onClose: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @FocusState private var descriptionFocused: Bool
     @State private var scrollCommand = 0
@@ -13,7 +14,7 @@ struct TVFullDescriptionPanel: View {
             HStack {
                 Text("video.descriptionHeading").font(.title2.bold())
                 Spacer()
-                Button("common.close") { dismiss() }
+                Button("common.close", action: close)
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("video-full-description-close")
             }
@@ -37,6 +38,11 @@ struct TVFullDescriptionPanel: View {
         .frame(width: 1060)
         .tvGlassPopup(transparent: true)
         .defaultFocus($descriptionFocused, true, priority: .automatic)
-        .onExitCommand { dismiss() }
+        .onExitCommand(perform: close)
+    }
+
+    private func close() {
+        if let onClose { onClose() }
+        else { dismiss() }
     }
 }

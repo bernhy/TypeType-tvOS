@@ -54,8 +54,8 @@ final class TVPlaylistAdvanceTests: XCTestCase {
             hasPrevious: true, hasNext: false), .previous)
         XCTAssertNil(TVPlayerHUDSelection.moved(from: .next, swipe: .down,
             hasPrevious: true, hasNext: true))
-        XCTAssertNil(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
-            hasPrevious: false, hasNext: false))
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
+            hasPrevious: false, hasNext: false), .menu)
     }
 
     func testHUDReactionNavigationPreservesPlaylistEntryAndUsesAdjacentActions() {
@@ -71,6 +71,47 @@ final class TVPlaylistAdvanceTests: XCTestCase {
             hasPrevious: false, hasNext: false, hasReactions: true), .like)
         XCTAssertNil(TVPlayerHUDSelection.moved(from: .like, swipe: .down,
             hasPrevious: false, hasNext: false, hasReactions: true))
+    }
+
+    func testHUDMenuIsLeftOfLikeAndReachableWithoutAccountOrPlaylist() {
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .like, swipe: .left,
+            hasPrevious: true, hasNext: true, hasReactions: true), .menu)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .menu, swipe: .right,
+            hasPrevious: false, hasNext: false, hasReactions: true), .like)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .previous, swipe: .left,
+            hasPrevious: true, hasNext: true), .menu)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
+            hasPrevious: false, hasNext: false), .menu)
+        XCTAssertNil(TVPlayerHUDSelection.moved(from: .menu, swipe: .down,
+            hasPrevious: false, hasNext: false))
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .menu, swipe: .right,
+            hasPrevious: false, hasNext: false), .menu)
+    }
+
+    func testHUDMenuBackReturnsToMenuBeforeReturningToPlayback() {
+        for panel in [TVSabrHUDPanel.duration, .skip, .playlist, .description] {
+            XCTAssertEqual(panel.backTarget, .menu)
+        }
+        XCTAssertNil(TVSabrHUDPanel.menu.backTarget)
+        XCTAssertEqual(TVPlayerHUDPreferences.skipChoices, [5, 10, 15, 20])
+    }
+
+    func testPlayerChannelRoutePrefersTrustedProvidedURLAndFallsBackToMetadata() throws {
+        let direct = VideoItem(id: "1", title: "Video", url: "https://youtube.com/watch?v=1",
+            thumbnailUrl: nil, uploaderName: " Creator ", duration: nil, isLive: false,
+            uploaderUrl: "https://youtube.com/@creator")
+        XCTAssertEqual(TVPlayerChannelRoute.resolved(video: direct, stream: nil),
+            TVPlayerChannelRoute(url: "https://youtube.com/@creator", name: "Creator"))
+
+        var incomplete = direct
+        incomplete.uploaderUrl = "file:///tmp/channel"
+        XCTAssertNil(TVPlayerChannelRoute.resolved(video: incomplete, stream: nil))
+        let metadata = try JSONDecoder().decode(StreamInfo.self, from: Data(
+            #"{"uploaderUrl":"https://youtube.com/channel/UC123","uploaderName":"Channel"}"#.utf8))
+        XCTAssertEqual(TVPlayerChannelRoute.resolved(video: incomplete, stream: metadata)?.url,
+            "https://youtube.com/channel/UC123")
+        XCTAssertEqual(TVPlayerChannelRoute.resolved(video: direct, stream: metadata)?.url,
+            "https://youtube.com/@creator")
     }
 
     func testHUDOpacityTargetChangesWithoutCompletingFadeOrAllowingEarlyExit() {

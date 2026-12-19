@@ -516,7 +516,7 @@ struct TVRemoteQueueView: View {
             onQueueState: { index, finished in
                 guard queue.revision == revision else { return }
                 queue.update(index: index, finished: finished)
-            })
+            }, channelNeedsNavigationStack: true)
             .id(revision)
     }
 }

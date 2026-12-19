@@ -26,11 +26,12 @@ enum TVPlaylistAdvancePolicy {
 /// Selection within the passive HUD is owned by the remote capture,
 /// not a second focus environment. Direction clicks keep their semantics.
 enum TVPlayerHUDSelection: Equatable {
-    case like, dislike, previous, next
+    case menu, like, dislike, previous, next
 
     static func moved(from selection: Self?, swipe: TVRemoteSwipeDirection,
                       hasPrevious: Bool, hasNext: Bool, hasReactions: Bool = false) -> Self? {
-        var available: [Self] = hasReactions ? [.like, .dislike] : []
+        var available: [Self] = [.menu]
+        if hasReactions { available += [.like, .dislike] }
         if hasPrevious { available.append(.previous) }
         if hasNext { available.append(.next) }
         let current = selection.flatMap { available.firstIndex(of: $0) }
@@ -39,10 +40,10 @@ enum TVPlayerHUDSelection: Equatable {
         case .up:
             if let current { return available[current] }
             // Preserve the established entry into the playlist controls.
-            return hasPrevious ? .previous : (hasNext ? .next : available.first)
+            return hasPrevious ? .previous : (hasNext ? .next : (hasReactions ? .like : .menu))
         case .left:
             if let current { return available[max(0, current - 1)] }
-            return hasReactions ? .dislike : available.first
+            return hasReactions ? .dislike : (hasPrevious ? .previous : (hasNext ? .next : .menu))
         case .right:
             if let current { return available[min(available.count - 1, current + 1)] }
             return available.last
@@ -58,10 +59,17 @@ enum TVPlayerHUDPreferences {
     static let defaultSeconds = 5
     static let defaultDiagnostics = true
     static let choices = [3, 5, 8, 10, 15, 20, 30]
+    static let skipChoices = [5, 10, 15, 20]
 
     static func seconds(_ selected: Int) -> Int {
         choices.contains(selected) ? selected : defaultSeconds
     }
+}
+
+enum TVSabrHUDPanel: Equatable {
+    case menu, duration, skip, playlist, description
+
+    var backTarget: Self? { self == .menu ? nil : .menu }
 }
 
 /// A change of eligibility (pause, options, timeline selection) invalidates
@@ -159,19 +167,23 @@ struct TVPlaylistPlaybackView: View {
     let videos: [VideoItem]
     var startIndex = 0
     var onQueueState: ((Int, Bool) -> Void)? = nil
+    var channelNeedsNavigationStack = false
 
     @Environment(\.dismiss) private var dismiss
+    @State private var openedChannel: TVPlayerChannelRoute?
     @State private var index: Int
     @State private var finished: Bool
     @State private var skipNotice = false
     @State private var skipTask: Task<Void, Never>?
 
     init(api: TypeTypeAPI, videos: [VideoItem], startIndex: Int = 0,
-         onQueueState: ((Int, Bool) -> Void)? = nil) {
+         onQueueState: ((Int, Bool) -> Void)? = nil,
+         channelNeedsNavigationStack: Bool = false) {
         self.api = api
         self.videos = videos
         self.startIndex = startIndex
         self.onQueueState = onQueueState
+        self.channelNeedsNavigationStack = channelNeedsNavigationStack
         _index = State(initialValue: TVPlaylistAdvancePolicy.validIndex(startIndex,
             count: videos.count) ?? 0)
         _finished = State(initialValue: videos.isEmpty)
@@ -195,14 +207,37 @@ struct TVPlaylistPlaybackView: View {
     }
 
     var body: some View {
+        if let openedChannel {
+            if channelNeedsNavigationStack {
+                NavigationStack {
+                    channelView(openedChannel)
+                }
+            } else {
+                channelView(openedChannel)
+            }
+        } else {
+            queueContent
+        }
+    }
+
+    private func channelView(_ channel: TVPlayerChannelRoute) -> some View {
+        TVSubscriptionsView(api: api, directChannelURL: channel.url,
+                            directChannelName: channel.name)
+    }
+
+    private var queueContent: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let active {
                 let playingIndex = index
                 PlaybackView(api: api, video: active,
-                             playlist: playlistContext(for: playingIndex)) { event in
-                    handle(event, from: playingIndex)
-                }
+                             playlist: playlistContext(for: playingIndex),
+                             onOpenChannel: { channel in
+                                 openChannel(channel, from: playingIndex)
+                             },
+                             onPlaybackEvent: { event in
+                                 handle(event, from: playingIndex)
+                             })
                 .id("\(playingIndex)|\(active.url)")
 
                 // Only an actual unavailable-item notification can appear
@@ -231,7 +266,9 @@ struct TVPlaylistPlaybackView: View {
             onQueueState?(index, finished)
         }
         .onChange(of: index) { _, _ in onQueueState?(index, finished) }
-        .onChange(of: finished) { _, _ in onQueueState?(index, finished) }
+        .onChange(of: finished) { _, _ in
+            if openedChannel == nil { onQueueState?(index, finished) }
+        }
         .onDisappear {
             TVPlaybackVisibility.shared.leave()
             skipTask?.cancel()
@@ -240,8 +277,20 @@ struct TVPlaylistPlaybackView: View {
         .onExitCommand { dismiss() }
     }
 
+    private func openChannel(_ channel: TVPlayerChannelRoute, from playingIndex: Int) {
+        guard openedChannel == nil, playingIndex == index, !finished else { return }
+        skipTask?.cancel()
+        skipTask = nil
+        skipNotice = false
+        openedChannel = channel
+        // End the queue without advancing; remote queue ownership is notified
+        // even though the playback subtree (and its onChange) disappears.
+        finished = true
+        onQueueState?(index, true)
+    }
+
     private func handle(_ event: TVPlaybackEvent, from playingIndex: Int) {
-        guard playingIndex == index && !finished else { return }
+        guard openedChannel == nil, playingIndex == index, !finished else { return }
         switch event {
         case .finished:
             advance()
