@@ -1012,14 +1012,24 @@ struct VideoCard: View {
         .frame(minHeight: 322, alignment: .top)
         .background(TTTheme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 12))
+        // Keep the focus outline on the same surface as the touch highlight
+        // so the border never occupies layout space or moves independently.
+        .overlay {
+            if isFocused {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(.white.opacity(0.7), lineWidth: 1.5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         // The entire rounded card is the native touch-reflection surface.
         // Apply it outside the clip so it cannot independently enlarge the
         // thumbnail within a fixed mask or hide its progress and badges.
         .modifier(TVFocusedCardGlint())
         // Keep the established layout-neutral outer focus zoom.
         .scaleEffect(isFocused ? 1.065 : 1, anchor: .center)
-        .shadow(color: isFocused ? Color.black.opacity(0.55) : .clear,
-                radius: 19, y: 10)
+        .shadow(color: isFocused ? Color.black.opacity(0.75) : .clear,
+                radius: 19, y: 8)
         .animation(.easeOut(duration: 0.13), value: isFocused)
         .foregroundStyle(.white)
         .modifier(TVVideoCardMetadataTask(

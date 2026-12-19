@@ -213,7 +213,8 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
     }
 
     private func resumeEntries(railScroll: ScrollViewProxy) -> some View {
-        ForEach(snapshot.items.enumerated().map {
+        let focusedID = focus.wrappedValue
+        return ForEach(snapshot.items.enumerated().map {
             TVHomeResumeGridEntry(index: $0.offset, video: $0.element,
                                   focusID: resumeIdentities.id(for: $0.element.url))
         }) { entry in
@@ -242,9 +243,9 @@ private struct TVHomeBaselineVideoCollection: View, Equatable {
                 // video. Its metadata lifecycle follows the new content.
                 onResumeAppear(entry.index, snapshot.items)
             }
-            // Raise the complete shelf child, including the native hover
-            // surface, above adjacent cards rather than only its Button.
-            .modifier(TVFocusedVideoTileLayer(focus: focus, focusID: id))
+            // Publish the depth directly to LazyHStack, at the same level
+            // as its other cards, rather than via an indirect modifier.
+            .zIndex(focusedID == id ? 10 : 0)
         }
     }
 }
