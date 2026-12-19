@@ -80,6 +80,51 @@ final class TVAPIWireTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testServerAvailabilityDistinguishesGatewayFailureFromRecoveredInstance() async throws {
+        let host = "server-reachability-wire.invalid"
+        let api = try fixtureAPI(host: host)
+        let availability = TVServerAvailability()
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/instance")
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            return (503, Data())
+        }
+        let unavailable = await availability.check(api: api)
+        XCTAssertFalse(unavailable)
+        XCTAssertTrue(availability.isUnavailable(api.origin))
+
+        TVAPIWireProtocol.install(host: host) { _ in
+            return (200, Data(#"{"name":"TypeType","version":"1.24.0","apiVersion":1}"#.utf8))
+        }
+        let recovered = await availability.check(api: api, force: true)
+        XCTAssertTrue(recovered)
+        XCTAssertFalse(availability.isUnavailable(api.origin))
+
+        // A proxy's successful HTML page is not a TypeType instance.
+        TVAPIWireProtocol.install(host: host) { _ in
+            (200, Data("<html>Proxy page</html>".utf8))
+        }
+        let invalid = await availability.check(api: api, force: true)
+        XCTAssertFalse(invalid)
+
+        // Authentication problems are separate from transport outages.
+        TVAPIWireProtocol.install(host: host) { _ in (401, Data()) }
+        let unauthorized = await availability.check(api: api, force: true)
+        XCTAssertTrue(unauthorized)
+        XCTAssertFalse(availability.isUnavailable(api.origin))
+    }
+
+    func testServerAvailabilityOnlyProbesSuspectTransportFailures() {
+        XCTAssertTrue(TVServerAvailability.warrantsProbe(URLError(.cannotConnectToHost)))
+        XCTAssertTrue(TVServerAvailability.warrantsProbe(URLError(.timedOut)))
+        XCTAssertTrue(TVServerAvailability.warrantsProbe(URLError(.notConnectedToInternet)))
+        XCTAssertFalse(TVServerAvailability.warrantsProbe(URLError(.cancelled)))
+        XCTAssertFalse(TVServerAvailability.warrantsProbe(TypeTypeError.http(401, "auth/me")))
+        XCTAssertFalse(TVServerAvailability.warrantsProbe(TypeTypeError.videoUnavailable))
+    }
+
     func testCommentTranslationUsesRawTextAndLanguage() async throws {
         let host = "comment-translation-wire.invalid"
         TVAPIWireProtocol.install(host: host) { request in

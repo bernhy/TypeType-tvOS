@@ -283,6 +283,11 @@ struct BrowseView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(TTTheme.ink.ignoresSafeArea())
+            .overlay(alignment: .bottomTrailing) {
+                TVServerAvailabilityBanner(api: api, section: section,
+                    active: scenePhase == .active && !playbackVisibility.isVisible &&
+                        previewVideos == nil)
+            }
             .task { await reloadSidebarIdentity(api: api) }
             .task(id: remoteTaskID) {
                 guard remoteQueueEnabled, scenePhase == .active, !recoveringSession,

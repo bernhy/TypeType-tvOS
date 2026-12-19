@@ -339,8 +339,10 @@ struct TVHomeSubscriptionsBaselineView: View {
     @State private var recentNeedsLogin = false
     @State private var nextCursor: String?
     @State private var loading = false
+    @State private var refreshing = false
     @State private var loadingMore = false
     @State private var error: String?
+    @State private var serverUnavailable = false
     @State private var pageError: String?
     @State private var loadedOnce = false
     @State private var handledRefreshRequest = 0
@@ -468,11 +470,14 @@ struct TVHomeSubscriptionsBaselineView: View {
                                 .font(.system(size: 45, weight: .bold))
                         }
                         Spacer()
-                        Button("common.refresh") { Task { await refresh() } }
+                        Button("common.refresh") { Task { await refresh(forceCheck: true) } }
                             .buttonStyle(.bordered)
-                            .disabled(loading || loadingMore || loadingRecent ||
-                                      historyLoadingMore)
+                            // Never remove the only focus target on an empty
+                            // screen. refresh() coalesces repeated presses.
                             .focused($focusedRefresh)
+                            .onMoveCommand { direction in
+                                if direction == .left && firstCardID == nil { onRevealMenu() }
+                            }
                             .accessibilityIdentifier("home-refresh")
                     }
                     // Full-width native section bridges the empty space
@@ -484,7 +489,7 @@ struct TVHomeSubscriptionsBaselineView: View {
                         VStack(alignment: .leading, spacing: 19) {
                             Text("home.continueWatching")
                                 .font(.system(size: 35, weight: .bold))
-                            if loadingRecent && recentVideos.isEmpty {
+                            if (loadingRecent || !historyLoadedOnce) && recentVideos.isEmpty && recentError == nil {
                                 TVPulsingPlaceholder()
                                     .frame(maxWidth: .infinity, minHeight: 135)
                             } else if !visibleRecent.isEmpty {
@@ -515,16 +520,21 @@ struct TVHomeSubscriptionsBaselineView: View {
                         VStack(alignment: .leading, spacing: 19) {
                             Text("home.recommendations")
                                 .font(.system(size: 35, weight: .bold))
-                            if loading && videos.isEmpty {
+                            if (loading || !recommendationsLoaded) && videos.isEmpty && error == nil {
                                 TVPulsingPlaceholder()
                                     .frame(maxWidth: .infinity, minHeight: 180)
                             } else if let error, visibleVideos.isEmpty {
                                 TVContentMessage(
                                     symbol: "wifi.exclamationmark",
-                                    title: TVL10n.value("home.serverUnavailable"),
+                                    title: TVL10n.value(serverUnavailable
+                                        ? "home.serverUnavailable" : "home.loadError"),
                                     detail: error,
-                                    action: { Task { await refresh() } }
+                                    action: { Task { await refresh(forceCheck: true) } }
                                 )
+                                .focusSection()
+                                .onMoveCommand { direction in
+                                    if direction == .left && firstCardID == nil { onRevealMenu() }
+                                }
                             } else if !loading && visibleVideos.isEmpty {
                                 TVContentMessage(
                                     symbol: "play.rectangle",
@@ -634,9 +644,7 @@ struct TVHomeSubscriptionsBaselineView: View {
                 _ = await (playlists, favorites)
             }
             .task(id: refreshRequest) {
-                guard previewVideos == nil else { return }
-                await contentPreferences.ensureLoaded(api: api)
-                guard !Task.isCancelled else { return }
+                guard previewVideos == nil, !Task.isCancelled else { return }
                 guard !loadedOnce || handledRefreshRequest != refreshRequest else { return }
                 await refresh()
                 guard !Task.isCancelled else { return }
@@ -741,6 +749,7 @@ struct TVHomeSubscriptionsBaselineView: View {
             .onChange(of: loading) { _, _ in claimInitialFocus() }
             .onChange(of: loadingRecent) { _, _ in claimInitialFocus() }
             .onChange(of: recommendationsLoaded) { _, _ in claimInitialFocus() }
+            .onChange(of: historyLoadedOnce) { _, _ in claimInitialFocus() }
             .onExitCommand { handleHomeBack(scroll: scroll) }
             .onDisappear { resumeMetadata.stop() }
         }
@@ -956,7 +965,7 @@ struct TVHomeSubscriptionsBaselineView: View {
 
     @MainActor
     private func claimInitialFocus() {
-        guard initialFocusPending else { return }
+        guard initialFocusPending, focusRequest > 0 else { return }
         if let firstCardID {
             initialFocusPending = false
             // Re-enter the exact row/card we left; use the first only if
@@ -970,6 +979,9 @@ struct TVHomeSubscriptionsBaselineView: View {
         } else if recommendationsLoaded &&
                   (!showRecent || (!loadingRecent && historyLoadedOnce)) {
             initialFocusPending = false
+            // A successful empty feed and an offline feed both have no
+            // video target. Hand focus to the actual native Refresh button.
+            focusedRefresh = true
             onInitialFocusReady()
         }
     }
@@ -1068,8 +1080,29 @@ struct TVHomeSubscriptionsBaselineView: View {
     }
 
     @MainActor
-    private func refresh() async {
+    private func refresh(forceCheck: Bool = false) async {
+        guard !refreshing, !loading, !loadingMore, !loadingRecent,
+              !historyLoadingMore else { return }
+        refreshing = true
+        defer { refreshing = false }
+        // Confirm reachability before waiting on several slow data requests
+        // or showing an empty recommendation collection. On normal startup
+        // the browse shell shares this same lightweight check.
+        let available = await TVServerAvailability.shared.check(api: api, force: forceCheck)
+        guard !Task.isCancelled else { return }
+        serverUnavailable = !available
+        guard available else {
+            error = TVL10n.value("home.offlineHelp")
+            recentError = TVL10n.value("home.serverUnavailable")
+            recentNeedsLogin = false
+            recommendationsLoaded = true
+            historyLoadedOnce = true
+            TVTopShelfPublisher.shared.serverUnavailable(api: api, unauthorized: false)
+            claimInitialFocus()
+            return
+        }
         await contentPreferences.ensureLoaded(api: api)
+        guard !Task.isCancelled else { return }
         if !showRecommendations {
             // Honor the setting without ever querying /recommendations/home.
             recommendationsLoaded = true
@@ -1120,6 +1153,7 @@ struct TVHomeSubscriptionsBaselineView: View {
         do {
             let page = try await api.home()
             try Task.checkCancellation()
+            serverUnavailable = false
             videos = page.items
             nextCursor = TVHomePagingPolicy.nextCursor(page)
             // Publication/view fields already arrived in the feed. Reuse
@@ -1139,6 +1173,13 @@ struct TVHomeSubscriptionsBaselineView: View {
             return
         } catch {
             guard !Task.isCancelled else { return }
+            // A provider or account error is not automatically an outage.
+            if TVServerAvailability.warrantsProbe(error) ||
+                [502, 503, 504].contains(TVServerErrorMapping.httpStatus(error) ?? 0) {
+                let available = await TVServerAvailability.shared.check(api: api, force: true)
+                guard !Task.isCancelled else { return }
+                serverUnavailable = !available
+            }
             self.error = error.localizedDescription
         }
     }

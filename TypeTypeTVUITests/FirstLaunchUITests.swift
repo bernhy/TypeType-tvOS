@@ -93,6 +93,41 @@ final class TypeTypeTVUITests: XCTestCase {
         screenshot.lifetime = .keepAlways
         add(screenshot)
     }
+    func testOfflineHomeKeepsNativeRefreshAndGlobalStatus() throws {
+        let app = XCUIApplication()
+        // Loopback port 1 has no TypeType server, without needing private
+        // infrastructure or changing network settings on the simulator.
+        app.launchArguments = [
+            "-typetype.instanceOrigin", "http://127.0.0.1:1",
+            "-typetype.uiLanguage", "de",
+            "-typetype.remoteQueueEnabled", "NO"
+        ]
+        app.launch()
+        let status = app.descendants(matching: .any)["server-offline-indicator"].firstMatch
+        let refresh = app.buttons["home-refresh"]
+        XCTAssertTrue(status.waitForExistence(timeout: 20))
+        XCTAssertTrue(waitForFocus(refresh, timeout: 10))
+        XCTAssertTrue(refresh.isEnabled)
+        XCTAssertFalse(app.staticTexts["Noch keine Empfehlungen"].exists)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(waitForFocus(refresh))
+        XCTAssertTrue(refresh.isEnabled)
+        XCTAssertTrue(status.exists)
+        let retry = app.buttons["Erneut versuchen"]
+        XCTAssertTrue(retry.exists)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(retry), "Empty Home must have usable vertical focus")
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(refresh))
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(app.buttons["main-nav-home"]))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(app.buttons["main-nav-search"]))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(status.waitForExistence(timeout: 8),
+                      "The shared status also belongs to Search")
+    }
+
     func testHomeUsesOptimizedGridWithoutExperimentalMode() throws {
         let app = XCUIApplication()
         app.launchArguments = [

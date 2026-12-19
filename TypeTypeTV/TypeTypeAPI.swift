@@ -377,6 +377,7 @@ struct TypeTypeAPI {
     private let base: URL
     private let session: URLSession
     private let injectedToken: String?
+    private let tracksServerAvailability: Bool
     // A deferred operation must not pick up a different profile's token.
     // Keep renewal available for the original JWT subject.
     private let accountBinding: String?
@@ -412,6 +413,7 @@ struct TypeTypeAPI {
         base = api.base
         session = api.session
         injectedToken = api.injectedToken
+        tracksServerAvailability = api.tracksServerAvailability
         self.accountBinding = accountBinding
     }
 
@@ -443,6 +445,7 @@ struct TypeTypeAPI {
         base = origin.appendingPathComponent("api", isDirectory: true)
         session = injectedSession ?? TVNetwork.session(for: origin)
         self.injectedToken = injectedToken
+        tracksServerAvailability = injectedSession == nil
         accountBinding = nil
     }
 
@@ -481,6 +484,23 @@ struct TypeTypeAPI {
 
     func instance(timeout: TimeInterval? = nil) async throws -> InstanceInfo {
         try await get("instance", timeout: timeout)
+    }
+
+    /// Public, lightweight health check. Do not retry authentication or
+    /// run provider extraction to decide whether the instance is reachable.
+    func probeServerAvailability() async -> Bool {
+        var request = URLRequest(url: base.appendingPathComponent("instance"))
+        request.timeoutInterval = 5
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return false }
+            // An authentication/authorization failure is not a network outage.
+            if [401, 403].contains(http.statusCode) { return true }
+            guard (200..<300).contains(http.statusCode) else { return false }
+            return (try? JSONDecoder().decode(InstanceInfo.self, from: data)) != nil
+        } catch { return false }
     }
 
     func validate() async throws {
@@ -1259,7 +1279,7 @@ struct TypeTypeAPI {
     /// never persisted to the real Apple TV Keychain.
     private func authenticatedData(for request: URLRequest) async throws -> (Data, URLResponse) {
         guard isCurrentAccount else { throw CancellationError() }
-        let first = try await session.data(for: request)
+        let first = try await observedAPIData(for: request)
         guard isCurrentAccount else { throw CancellationError() }
         guard injectedToken == nil,
               let http = first.1 as? HTTPURLResponse, http.statusCode == 401,
@@ -1273,9 +1293,27 @@ struct TypeTypeAPI {
         var retry = request
         retry.setValue("Bearer \(updated)", forHTTPHeaderField: "Authorization")
         guard isCurrentAccount else { throw CancellationError() }
-        let result = try await session.data(for: retry)
+        let result = try await observedAPIData(for: retry)
         guard isCurrentAccount else { throw CancellationError() }
         return result
+    }
+
+    private func observedAPIData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        do {
+            let result = try await session.data(for: request)
+            if tracksServerAvailability, !Task.isCancelled,
+               let http = result.1 as? HTTPURLResponse,
+               [502, 503, 504].contains(http.statusCode) {
+                await TVServerAvailability.shared.suspectFailure(api: self)
+            }
+            return result
+        } catch {
+            if tracksServerAvailability, !Task.isCancelled,
+               TVServerAvailability.warrantsProbe(error) {
+                await TVServerAvailability.shared.suspectFailure(api: self)
+            }
+            throw error
+        }
     }
 
     private func authorizedRequest(_ url: URL, method: String) -> URLRequest {
