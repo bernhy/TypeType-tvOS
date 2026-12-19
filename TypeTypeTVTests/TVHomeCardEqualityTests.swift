@@ -681,6 +681,122 @@ final class TVHomeCardEqualityTests: XCTestCase {
         XCTAssertNil(TVHomePagingPolicy.nextCursor(empty))
     }
 
+    private func pagingVideo(_ id: String, short: Bool = false) -> VideoItem {
+        var item = VideoItem(
+            id: id, title: id, url: "https://youtu.be/" + id,
+            thumbnailUrl: nil, uploaderName: nil, duration: 300, isLive: false
+        )
+        item.isShortFormContent = short
+        return item
+    }
+
+    @MainActor
+    func testHomePagingTraversesEmptyDuplicateAndFilteredPages() async throws {
+        let existing = pagingVideo("existing001")
+        let hidden = pagingVideo("hidden00001", short: true)
+        let fresh = pagingVideo("fresh000001")
+        var requests: [String?] = []
+        let batch = try await TVHomePagingPolicy.collect(
+            after: "first", existingURLs: [existing.url],
+            isVisible: { $0.contains { !$0.isShort } },
+            fetch: { cursor in
+                requests.append(cursor)
+                switch cursor {
+                case "first":
+                    return HomeRecommendations(items: [], nextCursor: "second", hasMore: true)
+                case "second":
+                    return HomeRecommendations(items: [existing, hidden, hidden], nextCursor: "third", hasMore: true)
+                default:
+                    return HomeRecommendations(items: [hidden, fresh], nextCursor: "fourth", hasMore: true)
+                }
+            }
+        )
+        XCTAssertEqual(requests, ["first", "second", "third"])
+        XCTAssertEqual(batch.items.map(\.url), [hidden.url, fresh.url])
+        XCTAssertTrue(batch.hasVisibleItems)
+        XCTAssertEqual(batch.nextCursor, "fourth")
+    }
+
+    @MainActor
+    func testHomePagingStopsAtVisiblePageWithoutSpeculativeRequests() async throws {
+        let video = pagingVideo("visible0001")
+        var requests: [String?] = []
+        let batch = try await TVHomePagingPolicy.collect(
+            after: nil, isVisible: { !$0.isEmpty },
+            fetch: { cursor in
+                requests.append(cursor)
+                return HomeRecommendations(items: [video], nextCursor: "next", hasMore: true)
+            }
+        )
+        XCTAssertEqual(requests, [nil])
+        XCTAssertEqual(batch.items, [video])
+        XCTAssertTrue(batch.hasVisibleItems)
+        XCTAssertEqual(batch.nextCursor, "next")
+    }
+
+    @MainActor
+    func testHomePagingKeepsManualContinuationAfterBoundedEmptyPages() async throws {
+        var requests: [String?] = []
+        let batch = try await TVHomePagingPolicy.collect(
+            after: nil, isVisible: { !$0.isEmpty },
+            fetch: { cursor in
+                requests.append(cursor)
+                return HomeRecommendations(items: [], nextCursor: "page-\(requests.count)", hasMore: true)
+            }
+        )
+        XCTAssertEqual(requests, [nil, "page-1", "page-2"])
+        XCTAssertFalse(batch.hasVisibleItems)
+        XCTAssertEqual(batch.nextCursor, "page-3")
+        XCTAssertTrue(batch.items.isEmpty)
+    }
+
+    @MainActor
+    func testHomePagingStopsOnCursorCycleOrLowMemory() async throws {
+        var requests: [String?] = []
+        let cycle = try await TVHomePagingPolicy.collect(
+            after: "first", isVisible: { !$0.isEmpty },
+            fetch: { cursor in
+                requests.append(cursor)
+                return HomeRecommendations(items: [], nextCursor: cursor == "first" ? "second" : "first", hasMore: true)
+            }
+        )
+        XCTAssertEqual(requests, ["first", "second"])
+        XCTAssertNil(cycle.nextCursor)
+
+        requests.removeAll()
+        let constrained = try await TVHomePagingPolicy.collect(
+            after: "first", isVisible: { !$0.isEmpty },
+            mayFetchAnother: { false },
+            fetch: { cursor in
+                requests.append(cursor)
+                return HomeRecommendations(items: [], nextCursor: "second", hasMore: true)
+            }
+        )
+        XCTAssertEqual(requests, ["first"])
+        XCTAssertEqual(constrained.nextCursor, "second")
+        XCTAssertTrue(constrained.deferredByMemory)
+    }
+
+    func testHomePagingFocusFallbackOnlyRequestsNearTheVisibleTail() {
+        let items = (0..<16).map { pagingVideo("video-\($0)") }
+        XCTAssertFalse(TVHomePagingPolicy.isNearEnd(focusedID: nil, items: items, loadAhead: 5))
+        XCTAssertFalse(TVHomePagingPolicy.isNearEnd(
+            focusedID: "recent-" + items[15].url, items: items, loadAhead: 5
+        ))
+        XCTAssertFalse(TVHomePagingPolicy.isNearEnd(
+            focusedID: "recommendation-" + items[10].url, items: items, loadAhead: 5
+        ))
+        XCTAssertTrue(TVHomePagingPolicy.isNearEnd(
+            focusedID: "recommendation-" + items[11].url, items: items, loadAhead: 5
+        ))
+        XCTAssertTrue(TVHomePagingPolicy.isNearEnd(
+            focusedID: "recommendation-" + items[15].url, items: items, loadAhead: 5
+        ))
+        XCTAssertFalse(TVHomePagingPolicy.isNearEnd(
+            focusedID: "recommendation-" + items[15].url, items: [], loadAhead: 5
+        ))
+    }
+
     @MainActor
     func testResolvedShortDurationEnablesCorrectWatchedAndUnwatchedMenuStates() {
         var short = VideoItem(

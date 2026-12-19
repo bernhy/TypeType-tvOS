@@ -11033,6 +11033,62 @@
         }
       }
     },
+    "home.pagingMemory": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weitere Empfehlungen können derzeit wegen zu wenig verfügbarem Speicher nicht geladen werden. Versuche es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough available memory to load more recommendations right now. Try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mémoire disponible insuffisante pour charger d’autres recommandations. Réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay suficiente memoria disponible para cargar más recomendaciones en este momento. Inténtalo de nuevo."
+          }
+        }
+      }
+    },
+    "home.moreAvailable": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf den geladenen Seiten sind keine sichtbaren Empfehlungen. Weitere Seiten sind verfügbar."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No visible recommendations on the loaded pages. More pages are available."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune recommandation visible sur les pages chargées. D’autres pages sont disponibles."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay recomendaciones visibles en las páginas cargadas. Hay más páginas disponibles."
+          }
+        }
+      }
+    },
     "settings.groupAccounts": {
       "localizations": {
         "de": {

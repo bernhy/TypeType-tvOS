@@ -75,7 +75,7 @@ The tvOS client uses public tvOS 26 SwiftUI, AVFoundation/CoreMedia/VideoToolbox
 
 | Area | User-visible behavior / source | State and important caveat |
 | --- | --- | --- |
-| Home | Recommendations; **Ansehen fortsetzen** as a single horizontal shelf; paged history/recommendations; resume focus/scroll restoration | Implemented. Only started, incomplete VOD with known duration; full History remains separate. Server setting may hide either shelf |
+| Home | Recommendations; **Ansehen fortsetzen** as a single horizontal shelf; paged history/recommendations (bounded lookahead across empty, duplicate or filtered pages; native focus-tail fallback; manual continuation and memory feedback); resume focus/scroll restoration | Implemented. Only started, incomplete VOD with known duration; full History remains separate. Server setting may hide either shelf |
 | Navigation | Collapsible global sidebar, synchronised resize animation; native focus sections/entry and return-to-card focus | Implemented, device feedback positive. No timer-driven corrective move in the main sidebar; some specialised SponsorBlock controls still have a bounded focus correction |
 | Cards and menus | Seen/unseen and watch-progress, Shorts, live and members-only indicators; playlist/Watch Later/favorite badges; per-video context actions | Implemented. Focus-only motion avoids broad data re-fetches; mutation journal updates only affected rows |
 | Search | Server filters and sort/group controls, suggestions/corrections, channels/public playlists, pagination, server-backed recent terms and clear-history | Implemented; provider results may not contain every content type |

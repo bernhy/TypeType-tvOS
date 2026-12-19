@@ -708,6 +708,38 @@ final class TVAPIWireTests: XCTestCase {
         XCTAssertEqual(parameters.first(where: { $0.name == "limit" })?.value, "30")
     }
 
+    @MainActor
+    func testHomePagingUsesEveryOpaqueCursorUntilVisibleResults() async throws {
+        let lock = NSLock()
+        var cursors: [String?] = []
+        TVAPIWireProtocol.install(host: "recommendations-filtered.example") { request in
+            let cursor = request.url.flatMap {
+                URLComponents(url: $0, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first(where: { $0.name == "cursor" })?.value
+            }
+            lock.withLock { cursors.append(cursor) }
+            switch cursor {
+            case nil:
+                return (200, Data(#"{"items":[],"nextCursor":"rec.A-_2","hasMore":true}"#.utf8))
+            case "rec.A-_2":
+                return (200, Data(#"{"items":[{"id":"hidden","title":"Short","url":"https://youtu.be/hidden00001","isShortFormContent":true}],"nextCursor":"rec.B-_3","hasMore":true}"#.utf8))
+            case "rec.B-_3":
+                return (200, Data(#"{"items":[{"id":"visible","title":"Video","url":"https://youtu.be/visible0001"}],"nextCursor":null,"hasMore":false}"#.utf8))
+            default:
+                return (400, Data())
+            }
+        }
+        let api = try fixtureAPI(host: "recommendations-filtered.example")
+        let batch = try await TVHomePagingPolicy.collect(
+            after: nil, isVisible: { $0.contains { !$0.isShort } },
+            fetch: { try await api.home(cursor: $0) }
+        )
+        XCTAssertEqual(lock.withLock { cursors }, [nil, "rec.A-_2", "rec.B-_3"])
+        XCTAssertEqual(batch.items.map(\.id), ["hidden", "visible"])
+        XCTAssertTrue(batch.hasVisibleItems)
+        XCTAssertNil(batch.nextCursor)
+    }
+
     func testPasswordLoginRejectsIncorrectCredentials() async throws {
         TVAPIWireProtocol.install(host: "password-reject.example") { _ in
             (401, Data(#"{"error":"Invalid credentials"}"#.utf8))

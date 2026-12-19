@@ -261,6 +261,58 @@ enum TVHomePagingPolicy {
               cursor != previous else { return nil }
         return cursor
     }
+
+    // A server page is filtered AFTER its cursor has been assigned. A page
+    // with no visible new cards is not an end-of-feed signal. Bound automatic
+    // lookahead just as we do for the subscription feed.
+    static let maximumEmptyPages = 3
+
+    struct Batch {
+        let items: [VideoItem]
+        let nextCursor: String?
+        let hasVisibleItems: Bool
+        let deferredByMemory: Bool
+    }
+
+    @MainActor
+    static func collect(
+        after previous: String?, existingURLs: Set<String> = [],
+        isVisible: ([VideoItem]) -> Bool,
+        mayFetchAnother: () -> Bool = { true },
+        fetch: (String?) async throws -> HomeRecommendations
+    ) async throws -> Batch {
+        var cursor = previous
+        var requested = Set<String>()
+        var known = existingURLs
+        var items: [VideoItem] = []
+        var hasVisibleItems = false
+        var deferredByMemory = false
+        for attempt in 0..<maximumEmptyPages {
+            if let cursor { requested.insert(cursor) }
+            let page = try await fetch(cursor)
+            try Task.checkCancellation()
+            let added = page.items.filter { known.insert($0.url).inserted }
+            items.append(contentsOf: added)
+            let next = nextCursor(page, after: cursor)
+            cursor = next.flatMap { requested.contains($0) ? nil : $0 }
+            hasVisibleItems = isVisible(added)
+            if hasVisibleItems || cursor == nil || attempt + 1 == maximumEmptyPages { break }
+            if !mayFetchAnother() {
+                deferredByMemory = true
+                break
+            }
+        }
+        return Batch(items: items, nextCursor: cursor, hasVisibleItems: hasVisibleItems,
+                     deferredByMemory: deferredByMemory)
+    }
+
+    // On tvOS a lazy cell may already be mounted when paging becomes
+    // available again. Use the actual focused tail card as a second trigger,
+    // with at most one row plus one card examined, not the whole feed.
+    static func isNearEnd(focusedID: String?, items: [VideoItem], loadAhead: Int) -> Bool {
+        guard let focusedID, focusedID.hasPrefix("recommendation-") else { return false }
+        return items.suffix(loadAhead).contains { "recommendation-" + $0.url == focusedID }
+    }
 }
 
 /// The sidebar keeps its native HStack layout. The Home grid's width comes
@@ -338,6 +390,7 @@ struct TVHomeSubscriptionsBaselineView: View {
     @State private var recentError: String?
     @State private var recentNeedsLogin = false
     @State private var nextCursor: String?
+    @State private var automaticPagingPaused = false
     @State private var loading = false
     @State private var refreshing = false
     @State private var loadingMore = false
@@ -375,6 +428,17 @@ struct TVHomeSubscriptionsBaselineView: View {
     }
     private var visibleVideos: [VideoItem] {
         contentPreferences.displayed(videos)
+    }
+    private var canAutomaticallyPageRecommendations: Bool {
+        previewVideos == nil && showRecommendations && nextCursor != nil &&
+            !loading && !loadingMore && !refreshing && pageError == nil && !automaticPagingPaused
+    }
+    private func recommendationPagingDemand(items: [VideoItem]) -> String? {
+        guard canAutomaticallyPageRecommendations,
+              items.isEmpty || TVHomePagingPolicy.isNearEnd(
+                focusedID: focusedVideo, items: items, loadAhead: columns.count + 1
+              ) else { return nil }
+        return nextCursor
     }
     private var visibleRecent: [VideoItem] {
         resumeDetailShelfSnapshot ?? filteredRecent()
@@ -458,6 +522,7 @@ struct TVHomeSubscriptionsBaselineView: View {
     var body: some View {
         GeometryReader { viewport in
         let layoutWidth = fixedLayoutWidth ?? viewport.size.width
+        let recommendationItems = visibleVideos
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: 27) {
@@ -523,7 +588,7 @@ struct TVHomeSubscriptionsBaselineView: View {
                             if (loading || !recommendationsLoaded) && videos.isEmpty && error == nil {
                                 TVPulsingPlaceholder()
                                     .frame(maxWidth: .infinity, minHeight: 180)
-                            } else if let error, visibleVideos.isEmpty {
+                            } else if let error, recommendationItems.isEmpty {
                                 TVContentMessage(
                                     symbol: "wifi.exclamationmark",
                                     title: TVL10n.value(serverUnavailable
@@ -535,24 +600,35 @@ struct TVHomeSubscriptionsBaselineView: View {
                                 .onMoveCommand { direction in
                                     if direction == .left && firstCardID == nil { onRevealMenu() }
                                 }
-                            } else if !loading && visibleVideos.isEmpty {
-                                TVContentMessage(
-                                    symbol: "play.rectangle",
-                                    title: TVL10n.value("home.noRecommendations"),
-                                    detail: TVL10n.value("home.emptyHelp")
-                                )
                             } else {
-                                videoCollection(visibleVideos, resume: false,
-                                                scroll: scroll)
+                                if recommendationItems.isEmpty {
+                                    if !loading && !loadingMore {
+                                        TVContentMessage(
+                                            symbol: "play.rectangle",
+                                            title: TVL10n.value("home.noRecommendations"),
+                                            detail: TVL10n.value(nextCursor == nil ? "home.emptyHelp" : "home.moreAvailable")
+                                        )
+                                    }
+                                } else {
+                                    videoCollection(recommendationItems, resume: false,
+                                                    scroll: scroll)
+                                }
                                 if loadingMore {
                                     ProgressView("settings.remoteLoading")
                                         .frame(maxWidth: .infinity)
-                                } else if nextCursor != nil || pageError != nil {
+                                } else if nextCursor != nil {
+                                    // Even an entirely filtered page has a
+                                    // native retry target after bounded lookahead.
                                     Button("home.loadMore") {
-                                        Task { await loadMore() }
+                                        Task { await loadMore(manual: true) }
                                     }
                                     .buttonStyle(.bordered)
                                     .frame(maxWidth: .infinity)
+                                    .focusSection()
+                                    .onMoveCommand { direction in
+                                        if direction == .left && firstCardID == nil { onRevealMenu() }
+                                    }
+                                    .accessibilityIdentifier("home-load-more")
                                 }
                                 if let pageError {
                                     Text(pageError)
@@ -746,6 +822,15 @@ struct TVHomeSubscriptionsBaselineView: View {
                 NSLog("TypeType HOME FOCUS transfer target=%d actual=%d matched=%d",
                       targetIndex, actualIndex, current == transfer.target ? 1 : 0)
             }
+            .onChange(of: recommendationPagingDemand(items: recommendationItems), initial: true) { _, cursor in
+                guard let cursor else { return }
+                Task {
+                    // Ignore a demand captured before another load advanced
+                    // the cursor. The grid's onAppear remains our prefetch.
+                    guard nextCursor == cursor else { return }
+                    await loadMore()
+                }
+            }
             .onChange(of: loading) { _, _ in claimInitialFocus() }
             .onChange(of: loadingRecent) { _, _ in claimInitialFocus() }
             .onChange(of: recommendationsLoaded) { _, _ in claimInitialFocus() }
@@ -898,7 +983,7 @@ struct TVHomeSubscriptionsBaselineView: View {
             columns: columns.count,
             canLoadMore: resume
                 ? (historyHasMore && !loadingRecent && !historyLoadingMore)
-                : (nextCursor != nil && !loading && !loadingMore && pageError == nil)
+                : canAutomaticallyPageRecommendations
         )
         return TVHomeBaselineVideoCollection(
             snapshot: snapshot, api: api, focus: $focusedVideo,
@@ -1151,22 +1236,33 @@ struct TVHomeSubscriptionsBaselineView: View {
         }
         #endif
         do {
-            let page = try await api.home()
+            let batch = try await TVHomePagingPolicy.collect(
+                after: nil,
+                isVisible: { !contentPreferences.displayed($0).isEmpty },
+                mayFetchAnother: {
+                    TVHomeMemoryPagingPolicy.allowsNextPage(
+                        source: "recommendations", loadedItems: videos.count
+                    )
+                },
+                fetch: { try await api.home(cursor: $0) }
+            )
             try Task.checkCancellation()
             serverUnavailable = false
-            videos = page.items
-            nextCursor = TVHomePagingPolicy.nextCursor(page)
+            videos = batch.items
+            nextCursor = batch.nextCursor
+            automaticPagingPaused = !batch.hasVisibleItems && batch.nextCursor != nil
+            if batch.deferredByMemory { pageError = TVL10n.value("home.pagingMemory") }
             // Publication/view fields already arrived in the feed. Reuse
             // them before progress/batch, so matching history cards can
             // discard queued stream metadata lookups as early as possible.
             let updated = TVVideoMetadata.reusingRecommendationMetadata(
-                recentVideos, from: page.items
+                recentVideos, from: batch.items
             )
             if updated != recentVideos {
                 recentVideos = updated
                 resumeMetadata.reconcile(with: updated)
             }
-            let enriched = await api.withProgress(page.items)
+            let enriched = await api.withProgress(batch.items)
             guard !Task.isCancelled else { return }
             videos = enriched
         } catch is CancellationError {
@@ -1185,30 +1281,43 @@ struct TVHomeSubscriptionsBaselineView: View {
     }
 
     @MainActor
-    private func loadMore() async {
-        guard !loading && !loadingMore, let cursor = nextCursor else { return }
+    private func loadMore(manual: Bool = false) async {
+        guard previewVideos == nil, showRecommendations, !refreshing,
+              !loading, !loadingMore, let cursor = nextCursor,
+              manual || canAutomaticallyPageRecommendations else { return }
         guard TVHomeMemoryPagingPolicy.allowsNextPage(
             source: "recommendations", loadedItems: videos.count
-        ) else { return }
+        ) else {
+            // Keep the cursor and existing cards; no silent dead end.
+            pageError = TVL10n.value("home.pagingMemory")
+            return
+        }
         loadingMore = true
         pageError = nil
         defer { loadingMore = false }
         do {
-            let page = try await api.home(cursor: cursor)
+            let batch = try await TVHomePagingPolicy.collect(
+                after: cursor, existingURLs: Set(videos.map(\.url)),
+                isVisible: { !contentPreferences.displayed($0).isEmpty },
+                mayFetchAnother: {
+                    TVHomeMemoryPagingPolicy.allowsNextPage(
+                        source: "recommendations", loadedItems: videos.count
+                    )
+                },
+                fetch: { try await api.home(cursor: $0) }
+            )
             try Task.checkCancellation()
             guard nextCursor == cursor else { return }
-            // Avoid TWO full LazyVGrid updates for every page. First
-            // resolve progress off the UI path, then append only the new
-            // video rows in a single state mutation. Existing cards and
-            // their focus/thumbnail state are never replaced.
-            var known = Set(videos.map(\.url))
-            let added = page.items.filter { known.insert($0.url).inserted }
-            let enriched = await api.withProgress(added)
+            // One progress batch and one grid append even if hidden or
+            // duplicate-only server pages had to be traversed first.
+            let enriched = await api.withProgress(batch.items)
             // A manual refresh or another navigation may invalidate this
             // request while the progress/batch endpoint is in flight.
             guard !Task.isCancelled, !loading, nextCursor == cursor else { return }
-            nextCursor = TVHomePagingPolicy.nextCursor(page, after: cursor)
-            videos.append(contentsOf: enriched)
+            nextCursor = batch.nextCursor
+            automaticPagingPaused = !batch.hasVisibleItems && batch.nextCursor != nil
+            if batch.deferredByMemory { pageError = TVL10n.value("home.pagingMemory") }
+            if !enriched.isEmpty { videos.append(contentsOf: enriched) }
             // Paginated recommendations may match older resume entries.
             let updated = TVVideoMetadata.reusingRecommendationMetadata(
                 recentVideos, from: enriched
