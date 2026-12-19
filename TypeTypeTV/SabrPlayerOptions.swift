@@ -69,7 +69,8 @@ struct SabrPlayerOptions: View {
                                 optionRow(
                                     "\(track.height ?? 0)p · \(track.fps ?? 0) fps" +
                                         SabrStreamSizeLabel.suffix(track.contentLength),
-                                    checked: engine.fixedVideoItag == track.itag
+                                    checked: SabrPlayerOptionSelection.qualityMatches(
+                                        current: engine.fixedVideoItag, requested: track.itag)
                                 ) { onQuality(track.itag) }
                                 .focused($focusedQualityRow, equals: "quality.video.\(track.itag)")
                             }
@@ -78,7 +79,8 @@ struct SabrPlayerOptions: View {
                                 .font(.headline)
                             optionRow(
                                 TVL10n.value("player.optionsAuto"),
-                                checked: engine.fixedVideoItag == nil
+                                checked: SabrPlayerOptionSelection.qualityMatches(
+                                    current: engine.fixedVideoItag, requested: nil)
                             ) { onQuality(nil) }
                             .focused($focusedQualityRow, equals: "quality.auto")
                             ForEach(SabrVideoQualityGroups.codecs(
@@ -102,8 +104,10 @@ struct SabrPlayerOptions: View {
                             let track = item.element
                             optionRow(
                                 SabrAudioOptionLabel.text(for: track),
-                                checked: engine.currentAudioItag == track.itag &&
-                                    engine.currentAudioTrackId == track.audioTrackId
+                                checked: SabrPlayerOptionSelection.audioMatches(
+                                    currentItag: engine.currentAudioItag,
+                                    currentTrackID: engine.currentAudioTrackId,
+                                    requestedItag: track.itag, requestedTrackID: track.audioTrackId)
                             ) { onAudio(track) }
                         }
                     } else {
@@ -189,6 +193,25 @@ struct SabrPlayerOptions: View {
 }
 
     
+/// The checkmark and controller use the same choice identity. In particular,
+/// automatic quality is a mode (nil), and audio itags alone do not identify
+/// languages. Only an actual change may initiate media or caption work.
+enum SabrPlayerOptionSelection {
+    static func qualityMatches(current: Int?, requested: Int?) -> Bool {
+        current == requested
+    }
+
+    static func audioMatches(currentItag: Int?, currentTrackID: String?,
+                             requestedItag: Int, requestedTrackID: String?) -> Bool {
+        currentItag == requestedItag && currentTrackID == requestedTrackID
+    }
+
+    static func shouldLoadSubtitle(current: String?, requested: String?,
+                                   failed: Bool, restore: Bool = false) -> Bool {
+        current != requested || (requested != nil && (failed || restore))
+    }
+}
+
 /// The quality menu has only two levels: codec, then resolution.
 /// Multiple representations of the same codec, height and frame rate are
 /// deliberately folded into one choice; the ranked stream is preferred,
