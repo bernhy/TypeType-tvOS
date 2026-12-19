@@ -646,6 +646,10 @@ struct BrowseView: View {
             if section == .settings { open(.account) }
             return
         }
+        // An explicit exit from a still-loading Home also releases its
+        // startup gate. Otherwise both regions can be disabled while the
+        // pending offline probe is finishing.
+        homeStartupFocusPending = false
         // Make the rail eligible for native focus before restoring the
         // selected section. No delayed correction or icon suppression.
         focusRegion = .sidebar
