@@ -15,6 +15,18 @@ struct TVFocusedCardGlint: ViewModifier {
     }
 }
 
+/// Apply depth at the collection's outer child, not inside a NavigationLink,
+/// identity wrapper or context-menu host. Only this modifier reads the
+/// existing native focus binding; the Equatable collection snapshot does not.
+struct TVFocusedVideoTileLayer: ViewModifier {
+    let focus: FocusState<String?>.Binding
+    let focusID: String
+
+    func body(content: Content) -> some View {
+        content.zIndex(focus.wrappedValue == focusID ? 5 : 0)
+    }
+}
+
 /// Stable tvOS transition choices, separate from the remaining experiments.
 enum TVStableMotion {
     /// Bottom-leading anchor of the actual menu surface (outside its

@@ -81,21 +81,6 @@ private struct TVSharedVideoGridEntry: Identifiable {
     var id: String { video.url }
 }
 
-/// Expose stable video identities and indices without allocating a new
-/// array of every recommendation whenever the focus depth changes.
-private struct TVSharedVideoGridEntries: RandomAccessCollection {
-    let videos: [VideoItem]
-    var startIndex: Int { videos.startIndex }
-    var endIndex: Int { videos.endIndex }
-    func index(after i: Int) -> Int { i + 1 }
-    func index(before i: Int) -> Int { i - 1 }
-    func index(_ i: Int, offsetBy distance: Int) -> Int { i + distance }
-    func distance(from start: Int, to end: Int) -> Int { end - start }
-    subscript(position: Int) -> TVSharedVideoGridEntry {
-        TVSharedVideoGridEntry(index: position, video: videos[position])
-    }
-}
-
 /// The card keeps the same native NavigationLink and focus binding for its
 /// entire lifetime. Menus observe shared status ONLY when opened; there are
 /// no per-card timers, presentation states or mutation of parent focus state.
@@ -184,21 +169,18 @@ struct TVSharedVideoGrid: View, Equatable {
     }
 
     var body: some View {
-        // Read native focus in the layout owner. A zIndex hidden in a
-        // custom modifier did not change LazyVGrid sibling ordering on tvOS.
-        // Only the depth is dynamic; the data/identity snapshot stays stable.
-        let focusedID = focus.wrappedValue
         LazyVGrid(
             columns: Array(repeating: GridItem(
                 .flexible(), spacing: snapshot.columnSpacing
             ), count: snapshot.columns),
             spacing: snapshot.rowSpacing
         ) {
-            ForEach(TVSharedVideoGridEntries(videos: snapshot.videos)) { entry in
-                let focusID = snapshot.focusPrefix + entry.video.url
+            ForEach(snapshot.videos.enumerated().map {
+                TVSharedVideoGridEntry(index: $0.offset, video: $0.element)
+            }) { entry in
                 TVSharedVideoGridTile(
                     entry: entry, api: api, focus: focus, menu: menu,
-                    focusID: focusID,
+                    focusID: snapshot.focusPrefix + entry.video.url,
                     columns: snapshot.columns,
                     accessibilityPrefix: snapshot.accessibilityPrefix,
                     lookupMissingMetadata: snapshot.lookupMissingMetadata,
@@ -217,9 +199,10 @@ struct TVSharedVideoGrid: View, Equatable {
                               snapshot.loadAhead else { return }
                     onApproachEnd()
                 }
-                // The native layout trait belongs directly to the ForEach
-                // child, outside its identity and context-menu wrappers.
-                .zIndex(focusedID == focusID ? 10 : 0)
+                // LazyVGrid must see the focus depth on its direct child.
+                .modifier(TVFocusedVideoTileLayer(
+                    focus: focus, focusID: snapshot.focusPrefix + entry.video.url
+                ))
             }
         }
         .focusSection()

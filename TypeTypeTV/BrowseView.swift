@@ -1026,8 +1026,8 @@ struct VideoCard: View {
         // Apply it outside the clip so it cannot independently enlarge the
         // thumbnail within a fixed mask or hide its progress and badges.
         .modifier(TVFocusedCardGlint())
-        // Keep the established layout-neutral outer focus zoom.
-        .scaleEffect(isFocused ? 1.065 : 1, anchor: .center)
+        // Let tvOS provide the only focus lift. An additional scale here
+        // compounds the native lift and can extend behind neighboring cells.
         .shadow(color: isFocused ? Color.black.opacity(0.75) : .clear,
                 radius: 19, y: 8)
         .animation(.easeOut(duration: 0.13), value: isFocused)
