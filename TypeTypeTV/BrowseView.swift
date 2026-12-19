@@ -1017,7 +1017,7 @@ struct VideoCard: View {
         .overlay {
             if isFocused {
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(.white.opacity(0.7), lineWidth: 1.5)
+                    .strokeBorder(Color(white: 0.34), lineWidth: 1)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
