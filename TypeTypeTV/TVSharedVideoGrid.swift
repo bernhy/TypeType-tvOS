@@ -119,6 +119,7 @@ private struct TVSharedVideoGridTile: View {
                 lookupMissingMetadata: lookupMissingMetadata
             )
             .id(video.url)
+            .modifier(TVRecommendationTestZoom(enabled: accessibilityPrefix == "home-baseline-video-"))
             .modifier(TVRecommendationDepth(enabled: accessibilityPrefix == "home-baseline-video-"))
         }
         .buttonStyle(TVRailButtonStyle())
@@ -229,5 +230,20 @@ enum TVVideoGridBackPolicy {
     static func firstTarget(focused: String?, first: String?) -> String? {
         guard let focused, let first, focused != first else { return nil }
         return first
+    }
+}
+
+/// Extra visual overlap for the three comparison builds. Leave the layout,
+/// focus rectangle, and the system's Reduce Motion path unchanged.
+private struct TVRecommendationTestZoom: ViewModifier {
+    let enabled: Bool
+    @Environment(\.isFocused) private var focused
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    func body(content: Content) -> some View {
+        let zoom = enabled && focused && !reduced
+        content
+            .scaleEffect(zoom ? 1.06 : 1)
+            .animation(reduced ? nil : .easeOut(duration: 0.13), value: zoom)
     }
 }
