@@ -119,6 +119,7 @@ private struct TVSharedVideoGridTile: View {
                 lookupMissingMetadata: lookupMissingMetadata
             )
             .id(video.url)
+            .modifier(TVRecommendationDepth(enabled: accessibilityPrefix == "home-baseline-video-"))
         }
         .buttonStyle(TVRailButtonStyle())
         .focusEffectDisabled(true)

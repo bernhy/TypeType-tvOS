@@ -173,6 +173,10 @@ final class TypeTypeTVUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.9)
         XCTAssertTrue(third.hasFocus,
                       "Delayed startup/scroll restoration must not move focus to item 0")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Home-Focus-Third-Card-With-Neighbors"
+        shot.lifetime = .keepAlways
+        add(shot)
         XCTAssertFalse(app.buttons["main-nav-home"].hasFocus)
     }
 
