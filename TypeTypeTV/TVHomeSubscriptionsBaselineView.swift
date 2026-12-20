@@ -1103,7 +1103,27 @@ struct TVHomeSubscriptionsBaselineView: View {
         if videos.contains(where: { item in pending.contains { $0.removes(item) } }) {
             videos.removeAll { item in pending.contains { $0.removes(item) } }
         }
-        let updated = recentVideos.filter { item in !pending.contains { $0.removes(item) } }
+        if pending.contains(where: { $0.kind == .historyRemoved }) {
+            // Do not keep an offset from before the server removed all
+            // viewings. A pending page must not resurrect the deleted row.
+            let restart = loadingRecent
+            let more = historyHasMore || historyLoadingMore
+            historyRequestID = UUID()
+            let revision = historyRequestID
+            historyOffset = 0
+            historyHasMore = more
+            historyLoadingMore = false
+            if restart {
+                loadingRecent = false
+                Task { @MainActor in
+                    guard historyRequestID == revision else { return }
+                    await loadHistory()
+                }
+            }
+        }
+        let updated = recentVideos.filter { item in
+            !pending.contains { $0.removes(item) || $0.removesFromHistory(item) }
+        }
             .map { item in
                 pending.reduce(item) { row, event in event.applyingHidden(to: row, place: .continueWatching) }
             }

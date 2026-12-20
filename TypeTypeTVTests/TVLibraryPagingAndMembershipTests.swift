@@ -36,6 +36,38 @@ final class TVLibraryPagingAndMembershipTests: XCTestCase {
         XCTAssertEqual(memory.target(for: "b", visibleIDs: ["a"]), "a")
     }
 
+    @MainActor
+    func testHistoryRemovalIsNotBlockingOrRemovingOtherLibraryMembership() {
+        let target = video("a", url: "https://youtu.be/dQw4w9WgXcQ")
+        let alias = video("alias", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        let event = TVVideoMutationCenter.Event(id: 1, accountScope: "test",
+            videoURL: target.url, channelURL: nil, kind: .historyRemoved)
+        XCTAssertTrue(event.removesFromHistory(target))
+        XCTAssertFalse(event.removesFromHistory(alias), "Server DELETE matches the exact stored URL")
+        XCTAssertFalse(event.removes(target))
+        XCTAssertFalse(event.removesFromWatchLater(target))
+        XCTAssertFalse(event.removesFromFavorites(target))
+        XCTAssertFalse(event.removesFromDislikes(target))
+        XCTAssertFalse(event.removesFromPlaylist(target, id: "playlist"))
+    }
+
+    func testRescanningShiftedHistoryPagesDoesNotSkipOrDuplicateSurvivors() {
+        let removed = video("a", url: "https://example.test/a")
+        let b = video("b", url: "https://example.test/b")
+        let c = video("c", url: "https://example.test/c")
+        let d = video("d", url: "https://example.test/d")
+        let rawBeforeDelete = [removed, b, removed, c, d]
+        let mounted = TVHistoryDeduplicator.unique(Array(rawBeforeDelete.prefix(3)))
+            .filter { $0.url != removed.url }
+        let rawAfterDelete = rawBeforeDelete.filter { $0.url != removed.url }
+        XCTAssertEqual(mounted.map(\.id), ["b"])
+        // A stale raw offset of 3 misses both remaining unseen videos.
+        XCTAssertTrue(rawAfterDelete.dropFirst(3).isEmpty)
+        let first = TVHistoryDeduplicator.appendUnique(Array(rawAfterDelete.prefix(2)), to: mounted)
+        let next = TVHistoryDeduplicator.appendUnique(Array(rawAfterDelete.dropFirst(2)), to: mounted + first)
+        XCTAssertEqual((mounted + first + next).map(\.id), ["b", "c", "d"])
+    }
+
     func testSharedLibraryBadgesReflectMembershipChangesInStableOrder() {
         XCTAssertEqual(TVVideoBadge.library(watchLater: false, playlistCount: 0,
                                             liked: false, disliked: false), [])

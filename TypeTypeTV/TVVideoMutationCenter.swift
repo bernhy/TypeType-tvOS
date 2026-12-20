@@ -29,6 +29,7 @@ final class TVVideoMutationCenter: ObservableObject {
         case dislike(added: Bool)
         case hidden(place: TVHiddenVideoPlace, hidden: Bool)
         case playlist(id: String, added: Bool)
+        case historyRemoved
         case videoBlocked
         case channelBlocked
     }
@@ -63,6 +64,11 @@ final class TVVideoMutationCenter: ObservableObject {
             case .subscriptions: row.hiddenFromSubscriptions = hidden
             }
             return row
+        }
+
+        func removesFromHistory(_ video: VideoItem) -> Bool {
+            // Go deletes exact stored URLs, not all canonical YouTube aliases.
+            kind == .historyRemoved && video.url == videoURL
         }
 
         func removesFromWatchLater(_ video: VideoItem) -> Bool {

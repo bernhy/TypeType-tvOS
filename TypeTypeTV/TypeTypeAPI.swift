@@ -52,6 +52,8 @@ struct VideoItem: Decodable, Hashable, Identifiable {
     let isLive: Bool?
     var uploaderUrl: String? = nil
     var watchPositionMs: Int64? = nil
+    // The History row ID is distinct from media/grid identity.
+    var historyEntryID: String? = nil
     var watched: Bool? = nil
     var hiddenFromContinue: Bool? = nil
     var hiddenFromSubscriptions: Bool? = nil
@@ -1374,6 +1376,17 @@ struct TypeTypeAPI {
         try await savePosition(
             videoURL: video.url,
             milliseconds: watched ? Int64(duration) * 1_000 : 0
+        )
+    }
+
+    /// Go v1.24.1 removes every viewing for the selected history row's
+    /// exact stored URL and its progress. Do not send viewing=single.
+    func removeHistory(entryID: String) async throws {
+        guard !isGuestSession else { throw TypeTypeError.http(401, "history") }
+        guard UUID(uuidString: entryID) != nil else { throw TypeTypeError.unexpectedResponse }
+        try await writeLibrary(
+            base.appendingPathComponent("history").appendingPathComponent(entryID),
+            method: "DELETE", body: nil
         )
     }
 

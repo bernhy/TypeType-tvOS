@@ -58,6 +58,7 @@ struct TVHistoryDTO: Decodable {
         let boundedSeconds = min(Int64(max(0, progress)), Int64.max / 1_000)
         row.watchPositionMs = boundedSeconds * 1_000
         row.hiddenFromContinue = hiddenFromContinue
+        row.historyEntryID = id
         return row
     }
 }

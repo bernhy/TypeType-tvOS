@@ -364,6 +364,21 @@ final class TVHomeMenuCoordinator: ObservableObject {
         }
     }
 
+    func removeHistory(api: TypeTypeAPI, video: VideoItem, focusID: String) {
+        guard let entryID = video.historyEntryID, !api.isGuestSession else { return }
+        let scoped = api.boundToCurrentAccount()
+        run(focusID: focusID) {
+            try await scoped.removeHistory(entryID: entryID)
+            guard scoped.isCurrentAccount else { throw CancellationError() }
+            // Publish the row removal while the menu's native origin is
+            // registered, then clear the stale progress/badges everywhere.
+            TVVideoMutationCenter.shared.record(api: scoped, video: video, kind: .historyRemoved)
+            TVLocalProgress.shared.record(video.url, positionMs: 0)
+            TVTopShelfPublisher.shared.notePlayback(video, positionMs: 0, api: scoped)
+            return TVL10n.value("action.removedHistory")
+        }
+    }
+
     func removePlaylistEntry(focusID: String,
                              action: @escaping () async throws -> Void) {
         run(focusID: focusID) {
@@ -518,6 +533,7 @@ private struct TVHomeCardMenuContents: View {
     let model: TVHomeMenuCoordinator
     let focusID: String
     var isWatchLaterEntry = false
+    var isHistoryEntry = false
     var hiddenPlace: TVHiddenVideoPlace? = nil
     var onRemoveFromPlaylist: (() async throws -> Void)? = nil
     var beforeWatchedProgress: ((VideoItem, Int64) -> Void)? = nil
@@ -603,6 +619,14 @@ private struct TVHomeCardMenuContents: View {
                 } label: {
                     Label("action.addPlaylist", systemImage: "text.badge.plus")
                 }
+                if isHistoryEntry, !api.isGuestSession, let entryID = video.historyEntryID,
+                   UUID(uuidString: entryID) != nil {
+                    Button(role: .destructive) {
+                        model.removeHistory(api: api, video: video, focusID: focusID)
+                    } label: {
+                        Label("action.removeHistory", systemImage: "clock.badge.xmark")
+                    }
+                }
                 if let onRemoveFromPlaylist {
                     Button(role: .destructive) {
                         model.removePlaylistEntry(
@@ -643,6 +667,7 @@ struct TVHomeLightweightVideoActions: ViewModifier {
     let focus: FocusState<String?>.Binding
     let focusID: String
     var isWatchLaterEntry = false
+    var isHistoryEntry = false
     var hiddenPlace: TVHiddenVideoPlace? = nil
     var onRemoveFromPlaylist: (() async throws -> Void)? = nil
     var beforeWatchedProgress: ((VideoItem, Int64) -> Void)? = nil
@@ -654,7 +679,8 @@ struct TVHomeLightweightVideoActions: ViewModifier {
                 TVHomeCardMenuContents(
                     api: api, video: video, model: model,
                     focusID: focusID, isWatchLaterEntry: isWatchLaterEntry,
-                    hiddenPlace: hiddenPlace, onRemoveFromPlaylist: onRemoveFromPlaylist,
+                    isHistoryEntry: isHistoryEntry, hiddenPlace: hiddenPlace,
+                    onRemoveFromPlaylist: onRemoveFromPlaylist,
                     beforeWatchedProgress: beforeWatchedProgress
                 )
             }

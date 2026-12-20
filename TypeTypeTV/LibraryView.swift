@@ -277,7 +277,8 @@ struct LibraryView: View {
                                 loadAhead: 8,
                                 lookupMissingMetadata: selected == .standard(.history) || selected == .standard(.dislikes),
                                 isWatchLaterEntry: selected == .standard(.watchLater),
-                                playbackQueue: playbackQueue
+                                playbackQueue: playbackQueue,
+                                isHistoryEntry: selected == .standard(.history)
                             ),
                             api: api, focus: $focusedVideoURL, menu: videoMenu,
                             headerReturnID: preferredVideoID,
@@ -298,22 +299,22 @@ struct LibraryView: View {
                             onRemoveFromPlaylist: { removalAction(for: $0) }
                         )
                         .equatable()
-                        if selected == .standard(.history) && historyHasMore {
-                            HStack(spacing: 16) {
-                                if historyLoadingMore { ProgressView() }
-                                Button("library.loadMoreHistory") {
-                                    Task { await loadMoreHistory() }
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(historyLoadingMore)
-                                if let historyPageError {
-                                    Text(historyPageError)
-                                        .foregroundStyle(.orange)
-                                        .font(.callout)
-                                }
+                    }
+                    if !loading, statusMessage == nil, selected == .standard(.history), historyHasMore {
+                        HStack(spacing: 16) {
+                            if historyLoadingMore { ProgressView() }
+                            Button("library.loadMoreHistory") {
+                                Task { await loadMoreHistory() }
                             }
-                            .padding(.top, 8)
+                            .buttonStyle(.bordered)
+                            .disabled(historyLoadingMore)
+                            if let historyPageError {
+                                Text(historyPageError)
+                                    .foregroundStyle(.orange)
+                                    .font(.callout)
+                            }
                         }
+                        .padding(.top, 8)
                     }
                 }
                 .padding(.top, 38)
@@ -560,6 +561,26 @@ struct LibraryView: View {
         mutationCursor.lastID = max(mutationCursor.lastID, events.last?.id ?? 0)
         guard !pending.isEmpty else { return }
         let destination = selected
+        if destination == .standard(.history), pending.contains(where: { $0.kind == .historyRemoved }) {
+            // One DELETE can remove an unknown number of raw history rows.
+            // Re-scan from zero on the next page, deduplicating against the
+            // mounted grid instead of skipping shifted offsets or reloading it.
+            let restart = loading
+            let more = historyHasMore || historyLoadingMore
+            libraryRequestID = UUID()
+            let revision = libraryRequestID
+            historyOffset = 0
+            historyHasMore = more
+            historyLoadingMore = false
+            historyPageError = nil
+            if restart {
+                loading = false
+                Task { @MainActor in
+                    guard libraryRequestID == revision, selected == .standard(.history) else { return }
+                    await loadSelected()
+                }
+            }
+        }
         let shouldRemove: (VideoItem) -> Bool = { video in
             pending.contains { event in
                 if event.removes(video) { return true }
@@ -573,7 +594,7 @@ struct LibraryView: View {
                 case .playlist(let id):
                     return event.removesFromPlaylist(video, id: id)
                 case .standard(.history):
-                    return false
+                    return event.removesFromHistory(video)
                 }
             }
         }

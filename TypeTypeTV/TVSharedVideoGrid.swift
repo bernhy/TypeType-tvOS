@@ -73,6 +73,7 @@ struct TVSharedVideoGridSnapshot: Equatable {
     let lookupMissingMetadata: Bool
     let isWatchLaterEntry: Bool
     let playbackQueue: [VideoItem]?
+    var isHistoryEntry = false
 }
 
 private struct TVSharedVideoGridEntry: Identifiable {
@@ -94,6 +95,7 @@ private struct TVSharedVideoGridTile: View {
     let accessibilityPrefix: String
     let lookupMissingMetadata: Bool
     let isWatchLaterEntry: Bool
+    let isHistoryEntry: Bool
     let hiddenPlace: TVHiddenVideoPlace?
     let playbackQueue: [VideoItem]?
     let onReturnToList: (String) -> Void
@@ -124,7 +126,7 @@ private struct TVSharedVideoGridTile: View {
         .modifier(TVHomeLightweightVideoActions(
             api: api, video: video, model: menu,
             focus: focus, focusID: focusID,
-            isWatchLaterEntry: isWatchLaterEntry,
+            isWatchLaterEntry: isWatchLaterEntry, isHistoryEntry: isHistoryEntry,
             hiddenPlace: hiddenPlace, onRemoveFromPlaylist: onRemoveFromPlaylist
         ))
         .onMoveCommand { direction in
@@ -193,6 +195,7 @@ struct TVSharedVideoGrid: View, Equatable {
                     accessibilityPrefix: snapshot.accessibilityPrefix,
                     lookupMissingMetadata: snapshot.lookupMissingMetadata,
                     isWatchLaterEntry: snapshot.isWatchLaterEntry,
+                    isHistoryEntry: snapshot.isHistoryEntry,
                     hiddenPlace: snapshot.destination == "subscriptions-feed" ? .subscriptions : nil,
                     playbackQueue: snapshot.playbackQueue,
                     onReturnToList: onReturnToList,

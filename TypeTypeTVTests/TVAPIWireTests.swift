@@ -1176,6 +1176,57 @@ final class TVAPIWireTests: XCTestCase {
         XCTAssertFalse(membership.loaded, "A removed row does not prove complete membership")
     }
 
+    func testHistoryRemovalUsesServerRowIDAndDeletesAllViewings() async throws {
+        let host = "history-removal-go.invalid"
+        let entryID = "9cafc578-152b-470f-858f-7e53ba727fa3"
+        let videoURL = "https://youtu.be/abc123def45"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+            if request.httpMethod == "GET" {
+                XCTAssertEqual(request.url?.path, "/api/history")
+                return (200, Data("""
+                    [{"id":"\(entryID)","url":"\(videoURL)","title":"Video","thumbnail":"",
+                      "channelName":"Channel","duration":120,"progress":30}]
+                    """.utf8))
+            }
+            XCTAssertEqual(request.httpMethod, "DELETE")
+            XCTAssertEqual(request.url?.path, "/api/history/" + entryID)
+            XCTAssertNil(request.url?.query, "Do not request viewing=single")
+            XCTAssertNil(request.httpBody, "DELETE needs no body or second progress write")
+            return (204, Data())
+        }
+        let api = try fixtureAPI(host: host)
+        let rows = try await api.historyPage(offset: 0)
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.id, videoURL, "Preserve card identity")
+        XCTAssertEqual(row.historyEntryID, entryID)
+        XCTAssertEqual(row.watchPositionMs, 30_000)
+        try await api.removeHistory(entryID: try XCTUnwrap(row.historyEntryID))
+    }
+
+    func testHistoryRemovalRejectsInvalidIDAndServerFailure() async throws {
+        let host = "history-removal-failure.invalid"
+        let entryID = "9cafc578-152b-470f-858f-7e53ba727fa3"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.httpMethod, "DELETE")
+            XCTAssertEqual(request.url?.path, "/api/history/" + entryID)
+            return (404, Data())
+        }
+        let api = try fixtureAPI(host: host)
+        do {
+            try await api.removeHistory(entryID: "../history")
+            XCTFail("Invalid history ID must not be sent")
+        } catch {
+            XCTAssertTrue(error is TypeTypeError)
+        }
+        do {
+            try await api.removeHistory(entryID: entryID)
+            XCTFail("A failed delete must not report success")
+        } catch {
+            XCTAssertEqual(TVServerErrorMapping.httpStatus(error), 404)
+        }
+    }
+
     func testGoSponsorBlockIsReadThroughTheServerAndUsesMilliseconds() async throws {
         let host = "sponsorblock-go.invalid"
         TVAPIWireProtocol.install(host: host) { request in
