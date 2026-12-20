@@ -18,7 +18,10 @@ final class TVFavoriteMembership: ObservableObject {
         favoritesLoaded && dislikesLoaded && scope == api.metadataCacheScope
     }
 
-    func dislikes(_ url: String) -> Bool { dislikedKeys.contains(Self.videoKey(url)) }
+    func dislikes(_ url: String, scope: String? = nil) -> Bool {
+        guard scope == nil || self.scope == scope else { return false }
+        return dislikedKeys.contains(Self.videoKey(url))
+    }
 
     /// Keep the exact stored URL so a Go server can remove the opposite
     /// reaction atomically, even when cards use different YouTube aliases.
@@ -78,8 +81,9 @@ final class TVFavoriteMembership: ObservableObject {
         TVPlaylistMembership.videoKey(url)
     }
 
-    func contains(_ videoURL: String) -> Bool {
-        videoKeys.contains(Self.videoKey(videoURL))
+    func contains(_ videoURL: String, scope: String? = nil) -> Bool {
+        guard scope == nil || self.scope == scope else { return false }
+        return videoKeys.contains(Self.videoKey(videoURL))
     }
 
     func ensureLoaded(api: TypeTypeAPI) async {

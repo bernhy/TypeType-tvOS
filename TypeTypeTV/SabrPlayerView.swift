@@ -764,6 +764,14 @@ struct SabrPlayerView: View {
         }
     }
 
+    private var badgeVideo: VideoItem {
+        var result = video
+        if !engine.isLivePlayback && engine.durationMs >= 1_000 {
+            result.duration = Int(engine.durationMs / 1_000)
+        }
+        return result
+    }
+
     private var hudActionRow: some View {
         HStack(spacing: 20) {
             hudAction(.menu)
@@ -785,6 +793,14 @@ struct SabrPlayerView: View {
                 if playlist.onNext != nil {
                     hudAction(.next)
                 }
+            }
+            if hudVisibility.phase != .hidden {
+                TVPlayerStatusBadges(
+                    video: badgeVideo, scope: api.metadataCacheScope,
+                    showLibrary: showsReactions && api.isCurrentAccount,
+                    thresholdPercent: contentPreferences.watchedThresholdPercent,
+                    deArrowTitle: osdTitle != (engine.resolvedSeedTitle ?? video.title)
+                )
             }
         }
         .font(.system(size: 20))
@@ -1225,10 +1241,14 @@ struct SabrPlayerView: View {
             }
         }
         .task(id: engine.isPlaying) {
-            // Reuse the existing account cache. A cold Top Shelf start
-            // loads reactions only after playback is running.
-            guard engine.isPlaying, showsReactions else { return }
-            await reactionMembership.ensureLoaded(api: api)
+            // Reuse the snapshots shared by browsing and the OSD menus.
+            // A cold Top Shelf or remote start may need their initial load,
+            // but never put library requests on the media startup path.
+            guard engine.isPlaying, showsReactions, api.isCurrentAccount else { return }
+            async let reactions: Void = reactionMembership.ensureLoaded(api: api)
+            async let saved: Void = TVWatchLaterMembership.shared.ensureLoaded(api: api)
+            async let playlists: Void = TVPlaylistMembership.shared.ensureLoaded(api: api)
+            _ = await (reactions, saved, playlists)
         }
         .task(id: hudAutoHideSchedule) {
             let schedule = hudAutoHideSchedule

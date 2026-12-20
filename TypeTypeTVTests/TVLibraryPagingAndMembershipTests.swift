@@ -3,9 +3,56 @@ import XCTest
 @testable import TypeTypeTV
 
 final class TVLibraryPagingAndMembershipTests: XCTestCase {
-    private func video(_ id: String, url: String) -> VideoItem {
+    private func video(_ id: String, url: String, isLive: Bool = false) -> VideoItem {
         VideoItem(id: id, title: "Video \(id)", url: url, thumbnailUrl: nil,
-                  uploaderName: "Channel", duration: 95, isLive: false)
+                  uploaderName: "Channel", duration: 95, isLive: isLive)
+    }
+
+    func testSharedLibraryBadgesReflectMembershipChangesInStableOrder() {
+        XCTAssertEqual(TVVideoBadge.library(watchLater: false, playlistCount: 0,
+                                            liked: false, disliked: false), [])
+        XCTAssertEqual(TVVideoBadge.library(watchLater: true, playlistCount: 3,
+                                            liked: true, disliked: false),
+                       [.watchLater, .playlist, .liked])
+        XCTAssertEqual(TVVideoBadge.library(watchLater: true, playlistCount: 1,
+                                            liked: false, disliked: true),
+                       [.watchLater, .playlist, .disliked])
+        XCTAssertEqual(TVVideoBadge.library(watchLater: false, playlistCount: 0,
+                                            liked: false, disliked: true), [.disliked])
+        XCTAssertEqual(TVVideoBadge.library(watchLater: false, playlistCount: 0,
+                                            liked: true, disliked: true), [.liked])
+    }
+
+    func testPlayerBadgesUseCardWatchStateAndMediaClassification() {
+        var item = video("test", url: "https://youtu.be/dQw4w9WgXcQ")
+        item.requiresMembership = true
+        item.isShortFormContent = true
+        XCTAssertEqual(TVVideoBadge.playback(video: item, positionMs: 0,
+                                              thresholdPercent: 90, deArrowTitle: false),
+                       [.membersOnly, .shorts])
+        XCTAssertEqual(TVVideoBadge.playback(video: item, positionMs: 25_000,
+                                              thresholdPercent: 90, deArrowTitle: true),
+                       [.membersOnly, .shorts, .inProgress, .deArrowTitle])
+        XCTAssertEqual(TVVideoBadge.playback(video: item, positionMs: 90_000,
+                                              thresholdPercent: 90, deArrowTitle: false),
+                       [.membersOnly, .shorts, .watched])
+        var live = video("live", url: item.url, isLive: true)
+        live.requiresMembership = true
+        live.isShortFormContent = true
+        XCTAssertEqual(TVVideoBadge.playback(video: live, positionMs: 90_000,
+                                              thresholdPercent: 90, deArrowTitle: false),
+                       [.membersOnly, .live])
+        item.isLiveContent = true
+        item.duration = -1
+        XCTAssertEqual(TVVideoBadge.playback(video: item, positionMs: nil,
+                                              thresholdPercent: 90, deArrowTitle: false),
+                       [.membersOnly, .upcoming])
+        item.isPostLive = true
+        item.duration = 95
+        item.isShortFormContent = false
+        XCTAssertEqual(TVVideoBadge.playback(video: item, positionMs: 90_000,
+                                              thresholdPercent: 90, deArrowTitle: false),
+                       [.membersOnly, .recording, .watched])
     }
 
     func testHistoryDeduplicationWorksAcrossMultipleServerPages() {

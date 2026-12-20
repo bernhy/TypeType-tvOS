@@ -28,8 +28,9 @@ final class TVPlaylistMembership: ObservableObject {
         return "url:" + url
     }
 
-    func count(for videoURL: String) -> Int {
-        playlistIDsByVideo[Self.videoKey(videoURL)]?.count ?? 0
+    func count(for videoURL: String, scope: String? = nil) -> Int {
+        guard scope == nil || self.scope == scope else { return 0 }
+        return playlistIDsByVideo[Self.videoKey(videoURL)]?.count ?? 0
     }
 
     func contains(_ videoURL: String, in playlistID: String) -> Bool {

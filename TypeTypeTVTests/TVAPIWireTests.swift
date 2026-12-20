@@ -1112,10 +1112,18 @@ final class TVAPIWireTests: XCTestCase {
         membership.invalidate()
         await membership.ensureLoaded(api: first)
         XCTAssertTrue(membership.contains("https://youtu.be/abc123def45"))
+        XCTAssertTrue(membership.contains("https://youtu.be/abc123def45",
+                                          scope: first.metadataCacheScope))
+        XCTAssertFalse(membership.contains("https://youtu.be/abc123def45",
+                                           scope: second.metadataCacheScope))
         XCTAssertEqual(membership.menuStatus(for: "https://youtu.be/abc123def45", api: second), .failed)
         await membership.ensureLoaded(api: second)
         XCTAssertFalse(membership.contains("https://youtu.be/abc123def45"))
         XCTAssertTrue(membership.contains("https://youtu.be/def456ghi78"))
+        XCTAssertFalse(membership.contains("https://youtu.be/def456ghi78",
+                                           scope: first.metadataCacheScope))
+        XCTAssertTrue(membership.contains("https://youtu.be/def456ghi78",
+                                          scope: second.metadataCacheScope))
         membership.invalidate()
     }
 

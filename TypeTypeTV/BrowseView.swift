@@ -970,34 +970,12 @@ struct VideoCard: View {
                                    alignment: .topLeading)
                     }
                     .foregroundStyle(TTTheme.muted)
-                    // Compact library indicators on one metadata row:
-                    // red Watch Later, blue playlists, heart for favorites.
-                    HStack(spacing: 9) {
-                        if watchLaterMembership.contains(video.url) {
-                            Image(systemName: "bookmark.fill")
-                                .foregroundStyle(TTTheme.accent)
-                                .accessibilityLabel("library.watchLater")
-                        }
-                        if playlistMembership.count(for: video.url) > 0 {
-                            // Match the Library playlist menu symbol.
-                            Image(systemName: "list.bullet.rectangle")
-                                .foregroundStyle(Color(red: 0.26, green: 0.56, blue: 1))
-                                .accessibilityIdentifier("playlist-membership-badge")
-                                .accessibilityLabel("action.playlists")
-                        }
-                        if favoriteMembership.contains(video.url) {
-                            Image(systemName: "hand.thumbsup.fill")
-                                .foregroundStyle(Color(red: 0.96, green: 0.25, blue: 0.38))
-                                .accessibilityIdentifier("favorite-membership-badge")
-                                .accessibilityLabel("library.favorites")
-                        } else if favoriteMembership.dislikes(video.url) {
-                            Image(systemName: "hand.thumbsdown.fill")
-                                .foregroundStyle(TTTheme.muted)
-                                .accessibilityLabel("action.dislike")
-                        }
-                    }
-                    .font(.system(size: 19, weight: .semibold))
-                    .fixedSize(horizontal: true, vertical: false)
+                    TVVideoBadges(badges: TVVideoBadge.library(
+                        watchLater: watchLaterMembership.contains(video.url),
+                        playlistCount: playlistMembership.count(for: video.url),
+                        liked: favoriteMembership.contains(video.url),
+                        disliked: favoriteMembership.dislikes(video.url)
+                    ))
                     .padding(.trailing, 2)
                 }
             }

@@ -40,8 +40,9 @@ final class TVWatchLaterMembership: ObservableObject {
         api.metadataCacheScope
     }
 
-    func contains(_ videoURL: String) -> Bool {
-        storedURLsByKey[TVPlaylistMembership.videoKey(videoURL)]?.isEmpty == false
+    func contains(_ videoURL: String, scope: String? = nil) -> Bool {
+        guard scope == nil || self.scope == scope else { return false }
+        return storedURLsByKey[TVPlaylistMembership.videoKey(videoURL)]?.isEmpty == false
     }
 
     func menuStatus(for videoURL: String, api: TypeTypeAPI) -> TVWatchLaterMenuStatus {
