@@ -417,16 +417,6 @@ final class TypeTypeCredentials {
     }
 }
 
-// Do not follow redirects, in particular while sending bearer tokens.
-private final class SabrNoRedirectDelegate: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
-
 /// Only stable endpoint categories enter diagnostics. Playback session IDs,
 /// signed media URLs, query parameters, tokens and upstream error bodies must
 /// never appear in the device log. This is intentionally separate from the
@@ -823,7 +813,7 @@ final class SabrService: @unchecked Sendable {
     private func request<T: Decodable>(_ path: String, query: [URLQueryItem] = [], method: String = "GET",
         body: Data? = nil, allowedStatuses: Set<Int> = [200], allowEmpty: Bool = false) async throws -> T {
         var components = URLComponents(url: base.appendingPathComponent(path), resolvingAgainstBaseURL: false)
-        components?.queryItems = query.isEmpty ? nil : query
+        components?.setTypeTypeQueryItems(query.isEmpty ? nil : query)
         guard let address = components?.url else { throw SabrFailure.invalidResponse("URL") }
         let data = try await read(address, method: method, body: body,
                                   allowedStatuses: allowedStatuses, pathForError: path).data

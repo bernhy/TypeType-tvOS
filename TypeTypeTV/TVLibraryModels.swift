@@ -1,8 +1,6 @@
 import Foundation
 
-/// The three user-data endpoints have distinct wire contracts.
-/// The originals are declared in TypeType Server's HistoryItem, FavoriteItem,
-/// and WatchLaterItem Kotlin data classes.
+/// The Go API returns distinct item shapes for history, reactions and Watch Later.
 enum TVLibrarySection: String, CaseIterable, Identifiable {
     case history = "history"
     case favorites = "favorites"

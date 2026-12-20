@@ -203,7 +203,7 @@ enum SabrCaptionTrackRouting {
                 if let name = parameter("name"), !name.isEmpty {
                     query.append(URLQueryItem(name: "name", value: name))
                 }
-                address?.queryItems = query
+                address?.setTypeTypeQueryItems(query)
                 guard let url = address?.url else { return nil }
                 candidate = SabrBootstrap.Subtitle(
                     url: url.absoluteString, mimeType: "text/vtt",

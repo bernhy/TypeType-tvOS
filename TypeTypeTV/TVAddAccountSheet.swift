@@ -246,7 +246,7 @@ struct TVAddAccountSheet: View {
             deviceCode = flow.userCode
             var link = api.origin.appendingPathComponent("link")
             if var parts = URLComponents(url: link, resolvingAgainstBaseURL: false) {
-                parts.queryItems = [URLQueryItem(name: "code", value: flow.userCode)]
+                parts.setTypeTypeQueryItems([URLQueryItem(name: "code", value: flow.userCode)])
                 if let resolved = parts.url { link = resolved }
             }
             deviceLink = link

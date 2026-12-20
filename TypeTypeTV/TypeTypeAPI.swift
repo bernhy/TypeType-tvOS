@@ -218,7 +218,7 @@ struct TVSeekStoryboard: Decodable, Equatable {
             // Use the same dedicated Go storyboard proxy as the web client.
             var proxy = URLComponents(url: origin.appendingPathComponent("api")
                 .appendingPathComponent("proxy/image"), resolvingAgainstBaseURL: false)
-            proxy?.queryItems = [URLQueryItem(name: "url", value: remoteURL.absoluteString)]
+            proxy?.setTypeTypeQueryItems([URLQueryItem(name: "url", value: remoteURL.absoluteString)])
             guard let url = proxy?.url else { continue }
             let cell = index % perPage
             return Frame(url: url, x: (cell % board.framesPerPageX) * board.frameWidth,
@@ -321,7 +321,7 @@ enum TVChapterTimeline {
               let remote = parts.url else { return nil }
         var proxy = URLComponents(url: origin.appendingPathComponent("api")
             .appendingPathComponent("proxy"), resolvingAgainstBaseURL: false)
-        proxy?.queryItems = [URLQueryItem(name: "url", value: remote.absoluteString)]
+        proxy?.setTypeTypeQueryItems([URLQueryItem(name: "url", value: remote.absoluteString)])
         return proxy?.url
     }
 }
@@ -403,6 +403,19 @@ enum TypeTypeError: LocalizedError {
         case .providerAccessBlocked(let recovering, _):
             return TVL10n.value(recovering ? "player.youtubeRecovering" : "player.youtubeBlocked")
         }
+    }
+}
+
+extension URLComponents {
+    /// Foundation leaves these characters literal. Go decodes "+" as a
+    /// space and rejects a parameter containing an unescaped semicolon.
+    mutating func setTypeTypeQueryItems(_ items: [URLQueryItem]?) {
+        queryItems = items
+        guard let encoded = percentEncodedQuery,
+              encoded.contains("+") || encoded.contains(";") else { return }
+        percentEncodedQuery = encoded
+            .replacingOccurrences(of: "+", with: "%2B")
+            .replacingOccurrences(of: ";", with: "%3B")
     }
 }
 
@@ -748,7 +761,7 @@ struct TypeTypeAPI {
             url: base.appendingPathComponent("subscriptions"),
             resolvingAgainstBaseURL: false
         )
-        parts?.queryItems = [URLQueryItem(name: "url", value: channelURL)]
+        parts?.setTypeTypeQueryItems([URLQueryItem(name: "url", value: channelURL)])
         guard let url = parts?.url else { throw TypeTypeError.invalidServerAddress }
         try await writeLibrary(url, method: "DELETE", body: nil)
     }
@@ -973,8 +986,10 @@ struct TypeTypeAPI {
         guard !isGuestSession, isCurrentAccount else { throw CancellationError() }
         var parts = URLComponents(url: base.appendingPathComponent("remote/tv/commands"),
                                   resolvingAgainstBaseURL: false)
-        parts?.queryItems = [URLQueryItem(name: "deviceId", value: deviceID),
-                             URLQueryItem(name: "name", value: name)]
+        parts?.setTypeTypeQueryItems([
+            URLQueryItem(name: "deviceId", value: deviceID),
+            URLQueryItem(name: "name", value: name)
+        ])
         guard let url = parts?.url else { throw TypeTypeError.invalidServerAddress }
         var request = authorizedRequest(url, method: "GET")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
@@ -1331,7 +1346,7 @@ struct TypeTypeAPI {
             url: base.appendingPathComponent("progress"),
             resolvingAgainstBaseURL: false
         ) else { throw TypeTypeError.invalidServerAddress }
-        parts.queryItems = [URLQueryItem(name: "url", value: videoURL)]
+        parts.setTypeTypeQueryItems([URLQueryItem(name: "url", value: videoURL)])
         guard let url = parts.url else { throw TypeTypeError.invalidServerAddress }
         let body = try JSONEncoder().encode(TVSaveProgressWrite(
             position: max(0, milliseconds)
@@ -1544,7 +1559,7 @@ struct TypeTypeAPI {
             url: base.appendingPathComponent("comments/voice"),
             resolvingAgainstBaseURL: false
         )
-        parts?.queryItems = [URLQueryItem(name: "url", value: watchURL)]
+        parts?.setTypeTypeQueryItems([URLQueryItem(name: "url", value: watchURL)])
         guard let address = parts?.url else { throw TypeTypeError.invalidServerAddress }
         var request = authorizedRequest(address, method: "GET")
         request.setValue("audio/mp4", forHTTPHeaderField: "Accept")
@@ -1607,7 +1622,7 @@ struct TypeTypeAPI {
         timeout: TimeInterval? = nil
     ) async throws -> T {
         var parts = URLComponents(url: base.appendingPathComponent(endpoint), resolvingAgainstBaseURL: false)
-        parts?.queryItems = query.isEmpty ? nil : query
+        parts?.setTypeTypeQueryItems(query.isEmpty ? nil : query)
         guard let url = parts?.url else { throw TypeTypeError.invalidServerAddress }
         var request = URLRequest(url: url)
         if let timeout { request.timeoutInterval = timeout }

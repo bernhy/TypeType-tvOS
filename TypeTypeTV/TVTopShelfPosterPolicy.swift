@@ -117,7 +117,7 @@ enum TVTopShelfPosterPolicy {
             url: origin, resolvingAgainstBaseURL: false
         ), parts.user == nil, parts.password == nil else { return nil }
         parts.path = "/api/" + path
-        parts.queryItems = queryItems
+        parts.setTypeTypeQueryItems(queryItems)
         return parts.url
     }
 

@@ -15,7 +15,7 @@ enum TVChannelSearchAddress {
         }
         guard !segments.isEmpty else { throw TypeTypeError.invalidServerAddress }
         parts.path = "/" + (segments + ["search"]).joined(separator: "/")
-        parts.queryItems = [URLQueryItem(name: "query", value: clean)]
+        parts.setTypeTypeQueryItems([URLQueryItem(name: "query", value: clean)])
         parts.fragment = nil
         guard let url = parts.url else { throw TypeTypeError.invalidServerAddress }
         return url.absoluteString

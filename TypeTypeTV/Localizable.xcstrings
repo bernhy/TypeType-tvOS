@@ -673,34 +673,6 @@
         }
       }
     },
-    "action.reactionRemoved": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bewertung entfernt"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reaction removed"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Réaction retirée"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reacción eliminada"
-          }
-        }
-      }
-    },
     "library.dislikes": {
       "localizations": {
         "de": {
@@ -746,7 +718,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous n’avez aucune vidéo non aimée."
+            "value": "Vous n’avez marqué aucune vidéo avec « Je n’aime pas »."
           }
         },
         "es": {
@@ -3865,34 +3837,6 @@
         }
       }
     },
-    "settings.account": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Konto und Server"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account and server"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compte et serveur"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cuenta y servidor"
-          }
-        }
-      }
-    },
     "settings.accountHelp": {
       "localizations": {
         "de": {
@@ -5718,7 +5662,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "In deiner Merkliste sind noch keine Videos."
+            "value": "„Später ansehen“ enthält noch keine Videos."
           }
         },
         "en": {
@@ -6441,90 +6385,6 @@
         }
       }
     },
-    "player.timelineHelp": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeitleiste · Links / Rechts oder Wischen: Position wählen · OK: Springen · Zurück: Abbrechen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Timeline · Left / right or swipe: choose position · Select: seek · Back: cancel"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chronologie · Gauche / droite ou balayage : choisir · Sélection : accéder · Retour : annuler"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cronología · Izquierda/derecha o deslizar: elegir posición · Selección: saltar · Atrás: cancelar"
-          }
-        }
-      }
-    },
-    "player.timelineEntryHelp": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Links / Rechts: springen · Mitte: Pause / Start · Unten: Zeitleiste · Oben: Optionen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Left / right: skip · Select: pause / play · Down: timeline · Up: options"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gauche / droite : sauter · Sélection : pause / lecture · Bas : chronologie · Haut : options"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Izquierda/derecha: saltar · Selección: pausa/reproducir · Abajo: cronología · Arriba: opciones"
-          }
-        }
-      }
-    },
-    "player.remoteHelp": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Touch: Steuerung einblenden · Links / Rechts: springen · Mitte: Pause / Start"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Touch: show controls · Left / right: seek · Select: pause / play"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toucher : afficher les commandes · Gauche / droite : sauter · Sélection : pause / lecture"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tocar: mostrar controles · Izquierda/derecha: saltar · Selección: pausa/reproducir"
-          }
-        }
-      }
-    },
     "player.remoteAccessibility": {
       "localizations": {
         "de": {
@@ -6633,62 +6493,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Precargado %d s"
-          }
-        }
-      }
-    },
-    "player.playPause": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pause / Fortsetzen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pause / Resume"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pause / Reprendre"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pausar / Reanudar"
-          }
-        }
-      }
-    },
-    "player.resume": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fortsetzen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resume"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reprendre"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reanudar"
           }
         }
       }
@@ -9013,34 +8817,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No hay dirección de canal para este vídeo."
-          }
-        }
-      }
-    },
-    "action.confirmBlock": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Sperre für dein Konto speichern?"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apply this block to your account?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enregistrer ce blocage sur votre compte ?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿Aplicar este bloqueo a tu cuenta?"
           }
         }
       }
@@ -11845,34 +11621,6 @@
         }
       }
     },
-    "video.likes": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gefällt mir"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "likes"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "j’aime"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Me gusta"
-          }
-        }
-      }
-    },
     "sponsor.skip": {
       "localizations": {
         "de": {
@@ -12429,34 +12177,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No se pudo reproducir el formato elegido %1$@. Se utiliza %2$@."
-          }
-        }
-      }
-    },
-    "settings.playerNoticeTitle": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Player-Meldungen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Player notifications"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notifications du lecteur"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Avisos del reproductor"
           }
         }
       }
@@ -16489,62 +16209,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Si se desactiva, oculta los vídeos cuya etiqueta de IA de YouTube ya conoce el servidor."
-          }
-        }
-      }
-    },
-    "video.estimatedDislikes": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "geschätzte Dislikes (RYD)"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "estimated dislikes (RYD)"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "dislikes estimés (RYD)"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No me gusta estimados (RYD)"
-          }
-        }
-      }
-    },
-    "video.dislikes": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gefällt mir nicht"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "dislikes"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "je n’aime pas"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No me gusta"
           }
         }
       }

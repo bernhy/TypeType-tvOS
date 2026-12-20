@@ -1,6 +1,14 @@
 # TypeType tvOS — implementation and server compatibility
 
-> Current server contract audited 2026-12-19: **Go only**, TypeType v1.24.0; see [the v1.24 change analysis](#typetype-v1240) below. Previous verification checkpoints are historical.
+## TypeType v1.24.1
+
+The 2026-12-20 source review compared 98 tvOS HTTP method and path combinations with the [Go server at v1.24.1](https://github.com/TypeType-Video/TypeType-Server/tree/e987b435a7c3703354637ecffab94e41c17b4246/internal/api). All matched registered routes. This checks route availability. Response data, server configuration and actual playback still need integration testing.
+
+- The [Go changes since the previous review](https://github.com/TypeType-Video/TypeType-Server/compare/4b142313c7e01f55851195892c712c3e18edef75...e987b435a7c3703354637ecffab94e41c17b4246) change the scope of `DELETE /history/{id}`. The app reads and records history and uses `PUT /progress?url=…` for watched state. It does not issue this delete request.
+- Search, continuation tokens and embedded URLs escape literal plus signs and semicolons for Go query parsing. Repeated filters keep their original order.
+- On an ongoing YouTube stream, the app requests `liveSabr=true` on the SABR bootstrap. Without a usable live selection, it tries `/streams/youtube/live` for HLS. Verify both the actual server response and playback on Apple TV before claiming live support.
+
+Earlier checkpoints below refer to their respective revisions.
 
 ## TypeType v1.24.0
 

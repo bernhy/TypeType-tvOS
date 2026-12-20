@@ -71,13 +71,6 @@ enum SabrPlaybackPreferences {
         return [requested] + alternatives + lower
     }
 
-    static func preferredVideo(_ candidates: [SabrSelection],
-                               defaultQuality: String?,
-                               deviceMax: Int) -> SabrSelection? {
-        orderedAutomaticVideos(candidates, defaultQuality: defaultQuality,
-                               deviceMax: deviceMax).first
-    }
-
     static func preferredAudio(
         _ tracks: [SabrBootstrap.Audio],
         language: String?, preferOriginal: Bool

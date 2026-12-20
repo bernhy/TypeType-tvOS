@@ -411,14 +411,6 @@ final class TVHomeMenuCoordinator: ObservableObject {
         }
     }
 
-    func react(api: TypeTypeAPI, video: VideoItem, focusID: String, dislike: Bool, enabled: Bool) {
-        run(focusID: focusID) {
-            try await TVFavoriteMembership.shared.setReaction(video: video, dislike: dislike,
-                                                              enabled: enabled, api: api)
-            return TVL10n.value(enabled ? (dislike ? "action.dislike" : "action.like") : "action.reactionRemoved")
-        }
-    }
-
     func presentPlaylist(api: TypeTypeAPI, video: VideoItem,
                          focusID: String) {
         lastFocusID = focusID

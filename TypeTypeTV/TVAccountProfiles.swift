@@ -82,16 +82,6 @@ extension TypeTypeCredentials {
         return true
     }
 
-    /// Migrate a legacy single-user login into the multi-account Keychain the
-    /// first time an up-to-date client successfully resolves /auth/me.
-    @discardableResult
-    func rememberActive(_ identity: TVAccountIdentity, for origin: URL) -> Bool {
-        guard let current = token(for: origin), !identity.isGuest else { return false }
-        return remember(identity, token: current,
-                        displayIdentifier: displayIdentifier(for: origin),
-                        for: origin)
-    }
-
     /// Keep a previously saved household profile synchronized with the
     /// rotated access token. Never implicitly create profiles from JWT claims.
     @discardableResult

@@ -112,11 +112,11 @@ enum TVDeArrowPolicy {
                 url: origin.appendingPathComponent("api/dearrow/thumbnail"),
                 resolvingAgainstBaseURL: false
             )
-            components?.queryItems = [
+            components?.setTypeTypeQueryItems([
                 URLQueryItem(name: "videoId", value: videoID),
                 URLQueryItem(name: "time", value: String(format: "%.3f", locale:
                     Locale(identifier: "en_US_POSIX"), timestamp))
-            ]
+            ])
             thumbnail = components?.url
         }
         if title == nil && thumbnail == nil { return nil }

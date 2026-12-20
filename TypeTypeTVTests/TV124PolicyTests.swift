@@ -5,6 +5,35 @@ import XCTest
 final class TV124PolicyTests: XCTestCase {
     let origin = URL(string: "https://type.example")!
 
+    func testGoQueryPreservesSearchTokensAndNestedURLs() throws {
+        var parts = try XCTUnwrap(URLComponents(string: "https://type.example/api/search"))
+        let items = [
+            URLQueryItem(name: "q", value: "C++ ; café"),
+            URLQueryItem(name: "nextpage", value: "a+b/="),
+            URLQueryItem(name: "url", value: "https://example.org/a%2Bb?v=a+b&x=1;2"),
+            URLQueryItem(name: "filter", value: "a"),
+            URLQueryItem(name: "filter", value: "b")
+        ]
+        parts.setTypeTypeQueryItems(items)
+        let encoded = try XCTUnwrap(parts.percentEncodedQuery)
+        XCTAssertFalse(encoded.contains("+"))
+        XCTAssertFalse(encoded.contains(";"))
+        XCTAssertTrue(encoded.contains("C%2B%2B"))
+        XCTAssertTrue(encoded.contains("%3B"))
+        XCTAssertTrue(encoded.contains("a%252Bb"))
+        let url = try XCTUnwrap(parts.url)
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, items)
+        parts.setTypeTypeQueryItems(nil)
+        XCTAssertNil(parts.percentEncodedQuery)
+    }
+
+    func testChannelSearchEscapesTermBeforeEmbeddingInServerQuery() throws {
+        let address = try TVChannelSearchAddress.url(
+            channelURL: "https://www.youtube.com/@sample/videos", term: " C++;Swift "
+        )
+        XCTAssertEqual(address, "https://www.youtube.com/@sample/search?query=C%2B%2B%3BSwift")
+    }
+
     func testReactionCountsUnknownZeroAndEstimates() {
         let missing = TVVideoReactionCounts(likes: nil, dislikes: -1)
         XCTAssertNil(missing.label(dislike: false, language: "en"))

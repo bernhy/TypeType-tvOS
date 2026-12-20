@@ -1567,7 +1567,11 @@ extension TVAPIWireTests {
         let lock = NSLock()
         var queries: [[URLQueryItem]] = []
         TVAPIWireProtocol.install(host: "new-search.example") { request in
-            let params = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let parts = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)
+            let raw = parts?.percentEncodedQuery ?? ""
+            XCTAssertFalse(raw.contains("+"))
+            XCTAssertFalse(raw.contains(";"))
+            let params = parts?.queryItems ?? []
             lock.withLock { queries.append(params) }
             if request.url?.path == "/api/search/filters" {
                 return (200, Data(#"{"contentFilters":[{"value":"videos","label":"Videos"}],"sortFilters":[{"value":"date","label":"Date"}],"filterGroups":[{"key":"duration","label":"Duration","multiSelect":true,"options":[{"value":"long","label":"Long"}]}]}"#.utf8))
@@ -1578,7 +1582,7 @@ extension TVAPIWireTests {
         let filters = try await api.searchFilters(contentFilter: "videos")
         XCTAssertEqual(filters.contentFilters.first?.value, "videos")
         XCTAssertEqual(filters.filterGroups.first?.key, "duration")
-        let page = try await api.search("keyword", nextpage: "cursor1",
+        let page = try await api.search("C++; Swift", nextpage: "cursor+1/=",
                                         contentFilter: "videos", filters: ["date", "long"])
         XCTAssertEqual(page.nextpage, "cursor2")
         XCTAssertEqual(page.channels?.first?.name, "Channel")
@@ -1588,8 +1592,9 @@ extension TVAPIWireTests {
         let all = lock.withLock { queries }
         XCTAssertEqual(all.count, 2)
         XCTAssertEqual(all[0].first(where: { $0.name == "contentFilter" })?.value, "videos")
+        XCTAssertEqual(all[1].first(where: { $0.name == "q" })?.value, "C++; Swift")
         XCTAssertEqual(all[1].filter { $0.name == "filter" }.map(\.value), ["date", "long"])
-        XCTAssertEqual(all[1].first(where: { $0.name == "nextpage" })?.value, "cursor1")
+        XCTAssertEqual(all[1].first(where: { $0.name == "nextpage" })?.value, "cursor+1/=")
     }
 
     func testChannelExtrasWireRoutesAndSort() async throws {

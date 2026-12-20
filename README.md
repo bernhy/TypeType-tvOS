@@ -2,7 +2,7 @@
 
 Native, GPL-3.0 Apple TV client for [TypeType](https://github.com/TypeType-Video/TypeType), based on the Android TV reference (dev branch, 2026-11-13).
 
-**Status (2026-12-19):** Native Apple TV client on `main`; current TypeType Go server contract, audited against v1.24.0. v1.24 changes and limits are documented in [docs/CAPABILITIES.md](docs/CAPABILITIES.md#typetype-v1240) and the [device checklist](docs/TEST_1_24.md). CI and physical Apple TV verification of this update are pending.
+**Release candidate (2026-12-20)** — The [server compatibility review](docs/CAPABILITIES.md#typetype-v1241) covers TypeType Go v1.24.1. Check the [CI run for the commit being built](https://github.com/bernhy/TypeType-tvOS/actions?query=branch%3Amain) and the [device checklist](docs/TEST_1_24.md). Live playback still needs verification on a physical Apple TV.
 
 
 ## Attribution and third-party licenses
@@ -38,9 +38,9 @@ For a detailed current Go-server-to-tvOS implementation matrix, explicit native-
 - Guest login when supported, device-code account pairing, and per-origin Keychain token storage.
 - Hardware codec indicators for H.264, HEVC, VP9 and AV1; maximum resolution setting; software-decoding override.
 - **Native YouTube SABR player:** bootstrap/session/combined window/targeted prefetch/media fragments, direct in-memory ISO BMFF demux (`avc1`/`hvc1`/`vp09`/`av01`), compressed samples sent directly to Apple video/audio renderers with independently scheduled A/V feeding and a shared clock. Play/pause, quality/audio selection and seek with keyframe preroll are supported.
-- Native HLS AVPlayer path for compatible non-YouTube sources.
+- Live YouTube playback probes SABR first and falls back to native HLS when the bootstrap offers no playable combination. Compatible non-YouTube sources also use AVPlayer.
 - Multilingual interface using Apple's single Xcode String Catalog (TypeTypeTV/Localizable.xcstrings), with semantic keys, dynamic language discovery and an in-app language picker. German is the default; English, French and Spanish are included. See LOCALIZATION.md.
-- CI validates translation resources, builds unsigned simulator and Apple TV Debug/Release targets and runs native SABR/network tests plus the evolving tvOS UI test suite. The last fully passing historical combined checkpoint was [#44111404428](https://github.com/bernhy/TypeType-tvOS/actions/runs/44111404428). More recent [#45062229700](https://github.com/bernhy/TypeType-tvOS/actions/runs/45062229700) passed builds and all 350 unit tests but failed one of 57 UI tests; see [current verification status](docs/CAPABILITIES.md#verification-checkpoint-2026-11-24).
+- CI validates translations, builds unsigned simulator and Apple TV targets and runs native contract, playback and tvOS UI tests.
 
 ## Technical playback path
 

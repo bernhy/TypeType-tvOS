@@ -6,6 +6,13 @@ import SwiftUI
 private enum TVLibraryDestination: Hashable {
     case standard(TVLibrarySection)
     case playlist(String)
+
+    var emptyMessage: String {
+        switch self {
+        case .standard(let section): return section.emptyMessage
+        case .playlist: return TVL10n.value("remote.playlistEmpty")
+        }
+    }
 }
 
 struct LibraryView: View {
@@ -192,7 +199,7 @@ struct LibraryView: View {
                         TVContentMessage(
                             symbol: "rectangle.stack",
                             title: title,
-                            detail: TVL10n.value("library.historyEmpty")
+                            detail: selected.emptyMessage
                         )
                     } else {
                         TVSharedVideoGrid(

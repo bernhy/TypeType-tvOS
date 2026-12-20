@@ -90,6 +90,7 @@ struct TVSubscriptionsView: View {
     }
 
     var body: some View {
+        let entryVideoID = preferredVideoID
         HStack(alignment: .top, spacing: 25) {
             if directChannelURL == nil {
                 channelRail
@@ -99,7 +100,7 @@ struct TVSubscriptionsView: View {
                     .focusSection()
                     .defaultFocus(
                         $focusedSubscription, selectedChannelURL,
-                        priority: preferredVideoID == nil ? .userInitiated : .automatic
+                        priority: entryVideoID == nil ? .userInitiated : .automatic
                     )
             }
             GeometryReader { viewport in
@@ -300,7 +301,7 @@ struct TVSubscriptionsView: View {
                                 playbackQueue: nil
                             ),
                             api: api, focus: $focusedVideo, menu: videoMenu,
-                            headerReturnID: headerReturnVideoID,
+                            headerReturnID: entryVideoID,
                             onReturnToList: { id in
                                 detailReturnVideoID = id
                                 focusedVideo = id
@@ -356,8 +357,8 @@ struct TVSubscriptionsView: View {
         // though the secondary navigation sits geometrically to its left.
         // A nil saved ID leaves first-entry rail focus unchanged.
         .defaultFocus(
-            $focusedVideo, preferredVideoID,
-            priority: preferredVideoID == nil ? .automatic : .userInitiated
+            $focusedVideo, entryVideoID,
+            priority: entryVideoID == nil ? .automatic : .userInitiated
         )
         .background(TTTheme.ink)
         .rememberListHeaderFocus($listHeaderFocus,
@@ -404,10 +405,12 @@ struct TVSubscriptionsView: View {
             guard focusRequest >= 0,
                   handledFocusRequest != focusRequest else { return }
             handledFocusRequest = focusRequest
-            // The selected tile is already registered as a native default
-            // focus target. Reassigning a rail focus after this would
-            // produce the old visible two-step jump.
-            if preferredVideoID != nil { return }
+            // A mounted rail can retain focus even when the grid has a
+            // default. Handle an explicit return from the main menu once.
+            if let target = preferredVideoID {
+                if focusedVideo != target { focusedVideo = target }
+                return
+            }
             await Task.yield()
             guard !Task.isCancelled else { return }
             if directChannelURL != nil {
