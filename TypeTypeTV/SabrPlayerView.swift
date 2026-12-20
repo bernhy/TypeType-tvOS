@@ -47,7 +47,7 @@ struct SabrPlayerView: View {
     }
     @State private var revealIndex = 0
     @State private var hudPanel: TVSabrHUDPanel?
-    @State private var hudMenuFocus = "chapters"
+    @State private var hudMenuFocus = "watch-later"
     @State private var chapterBrowserChapters: [TVVideoChapter] = []
     @State private var chapterBrowserInitialID: Int64 = 0
     @State private var hudSelection: TVPlayerHUDSelection?

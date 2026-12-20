@@ -3562,25 +3562,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Sprungweite bestimmt den Zeitsprung mit Links/Rechts. Die folgende Übersicht beschreibt die Siri Remote bei der SABR-Wiedergabe."
+            "value": "Die Sprungweite bestimmt den Zeitsprung mit Links/Rechts."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Skip length sets the Left/Right time jump. The guide below describes the Siri Remote during SABR playback."
+            "value": "Skip interval determines how far Left/Right jumps during playback."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La durée du saut définit le déplacement gauche/droite. Le guide ci-dessous décrit la Siri Remote pendant la lecture SABR."
+            "value": "L’intervalle de saut détermine le déplacement avec Gauche/Droite pendant la lecture."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La duración del salto determina el avance o retroceso con izquierda/derecha. La guía describe el mando Siri Remote durante la reproducción SABR."
+            "value": "El intervalo de salto determina cuánto se avanza o retrocede con Izquierda/Derecha durante la reproducción."
           }
         }
       }

@@ -554,30 +554,6 @@ struct PreferencesView: View {
         }
     }
 
-    /// A compact, non-focusable guide inside the existing Remote card.
-    /// Direction presses and touchpad swipes are intentionally distinguished.
-    private func remoteGuideRow(_ action: LocalizedStringKey,
-                                _ effect: LocalizedStringKey) -> some View {
-        GridRow(alignment: .firstTextBaseline) {
-            Text(action)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(TTTheme.muted)
-            Text(effect)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.9))
-        }
-    }
-
-    private var remoteGuide: some View {
-        Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 6) {
-            ForEach(TVRemoteControlGuide.rows, id: \.action) { entry in
-                remoteGuideRow(LocalizedStringKey(entry.action), LocalizedStringKey(entry.effect))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-    }
-
     private var devicePanel: some View {
         VStack(spacing: 24) {
             TVSettingsCard("settings.remote", summary: "settings.remoteHelp") {
@@ -589,8 +565,6 @@ struct PreferencesView: View {
                         Text(TVL10n.formatted("common.seconds", seconds)).tag(seconds)
                     }
                 }
-                remoteGuide
-                TVSettingsHelpText("settings.remote.touchHelp")
             }
             TVSettingsCard("settings.remoteQueueTitle", summary: "settings.remoteQueueHelp") {
                 TVSettingsSwitchRow("settings.remoteQueueEnabled", isOn: $remoteQueueEnabled,

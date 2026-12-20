@@ -379,7 +379,7 @@ private struct TVSabrPopupRows<Content: View>: View {
     }
 }
 
-/// Shared localized guide used by device settings and the player.
+/// Localized press/swipe guide for the player help.
 enum TVRemoteControlGuide {
     struct Row {
         let action: String
@@ -494,7 +494,11 @@ struct TVSabrHUDMenu: View {
         case .helpDeArrow: return "help.dearrow"
         case .helpSponsorBlock: return sponsorCategories.first.map { "help.sponsor." + $0 } ?? "back"
         default:
-            if mainFocus == "chapters" && chapterCount == 0 { return "description" }
+            if mainFocus == "watch-later" {
+                if api.isGuestSession { return "description" }
+                if watchLater.menuStatus(for: video.url, api: api) == .loading { return "playlist" }
+            }
+            if mainFocus == "chapters" && chapterCount == 0 { return "track.quality" }
             if mainFocus == "help-dearrow" && deArrowTitle == nil { return "help-osd" }
             if mainFocus == "help-sponsorblock" && sponsorCategories.isEmpty { return "help-osd" }
             return mainFocus
@@ -534,13 +538,6 @@ struct TVSabrHUDMenu: View {
 
     @ViewBuilder
     private var menuRows: some View {
-        row(TVL10n.value("player.chapters"), symbol: "list.bullet.rectangle",
-            id: "chapters", enabled: chapterCount > 0,
-            value: chapterCount > 0 ? String(chapterCount) : nil) {
-            mainFocus = "chapters"
-            onPanel(.chapters(fromMenu: true))
-        }
-        .opacity(chapterCount > 0 ? 1 : 0.45)
         if !api.isGuestSession {
             watchLaterRow
             row(TVL10n.value("action.addPlaylist"), symbol: "text.badge.plus", id: "playlist") {
@@ -557,6 +554,13 @@ struct TVSabrHUDMenu: View {
             channelRequested = true
         }
         Divider().padding(.vertical, 3)
+        row(TVL10n.value("player.chapters"), symbol: "list.bullet.rectangle",
+            id: "chapters", enabled: chapterCount > 0,
+            value: chapterCount > 0 ? String(chapterCount) : nil) {
+            mainFocus = "chapters"
+            onPanel(.chapters(fromMenu: true))
+        }
+        .opacity(chapterCount > 0 ? 1 : 0.45)
         ForEach(SabrPlayerOptionSection.allCases, id: \.self) { section in
             let id = "track.\(section.rawValue)"
             row(TVL10n.value(section.titleKey), symbol: section.symbol, id: id) {
