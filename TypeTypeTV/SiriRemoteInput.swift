@@ -6,7 +6,7 @@ private final class TVRemoteCaptureView: UIView {
     var onDirection: ((Int) -> Void)?
     var onTogglePlayback: (() -> Void)?
     var onSelect: (() -> Void)?
-    var onOptions: (() -> Void)?
+    var onUp: (() -> Void)?
     var onTimeline: (() -> Void)?
     var onExit: (() -> Void)?
 
@@ -21,9 +21,8 @@ private final class TVRemoteCaptureView: UIView {
             case .playPause: onTogglePlayback?()
             case .select: onSelect?()
             case .menu: onExit?()
-            case .upArrow: onOptions?()
-            case .downArrow:
-                if let onTimeline { onTimeline() } else { onOptions?() }
+            case .upArrow: onUp?()
+            case .downArrow: onTimeline?()
             default: unhandled.insert(item)
             }
         }
@@ -48,7 +47,7 @@ struct SiriRemotePlayerInput: UIViewRepresentable {
     let onDirection: (Int) -> Void
     let onTogglePlayback: () -> Void
     let onSelect: () -> Void
-    let onOptions: () -> Void
+    let onUp: () -> Void
     var onTimeline: (() -> Void)? = nil
     var onTimelinePan: ((Double) -> Void)? = nil
     var onSwipe: ((TVRemoteSwipeDirection) -> Void)? = nil
@@ -103,7 +102,7 @@ struct SiriRemotePlayerInput: UIViewRepresentable {
         view.onDirection = onDirection
         view.onTogglePlayback = onTogglePlayback
         view.onSelect = onSelect
-        view.onOptions = onOptions
+        view.onUp = onUp
         view.onTimeline = onTimeline
         context.coordinator.onTimelinePan = onTimelinePan
         context.coordinator.onSwipe = onSwipe
@@ -122,7 +121,7 @@ struct SiriRemotePlayerInput: UIViewRepresentable {
         view.onDirection = onDirection
         view.onTogglePlayback = onTogglePlayback
         view.onSelect = onSelect
-        view.onOptions = onOptions
+        view.onUp = onUp
         view.onTimeline = onTimeline
         context.coordinator.onTimelinePan = onTimelinePan
         context.coordinator.onSwipe = onSwipe

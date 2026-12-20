@@ -570,7 +570,7 @@ struct PreferencesView: View {
 
     private var remoteGuide: some View {
         Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 6) {
-            remoteGuideRow("settings.remote.pressUp", "settings.remote.effectOptions")
+            remoteGuideRow("settings.remote.pressUp", "settings.remote.effectChapters")
             remoteGuideRow("settings.remote.pressDown", "settings.remote.effectSeek")
             remoteGuideRow("settings.remote.pressHorizontal", "settings.remote.effectSkip")
             remoteGuideRow("settings.remote.swipeUp", "settings.remote.effectActions")

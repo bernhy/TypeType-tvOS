@@ -89,7 +89,7 @@ final class TVPlaylistAdvanceTests: XCTestCase {
     }
 
     func testHUDMenuBackReturnsToMenuBeforeReturningToPlayback() {
-        for panel in [TVSabrHUDPanel.duration, .skip, .noticeDuration, .playlist, .description, .chapters] {
+        for panel in [TVSabrHUDPanel.duration, .skip, .noticeDuration, .playlist, .description, .chapters(fromMenu: true)] {
             XCTAssertEqual(panel.backTarget, .menu)
         }
         XCTAssertNil(TVSabrHUDPanel.menu.backTarget)
@@ -111,10 +111,13 @@ final class TVPlaylistAdvanceTests: XCTestCase {
             }
         }
         for section in SabrPlayerOptionSection.allCases {
-            let panel = TVSabrHUDPanel.tracks(section)
+            let panel = TVSabrHUDPanel.tracks(section, fromMenu: false)
             XCTAssertNil(panel.backTarget)
             XCTAssertEqual(panel.returnSelection, .track(section))
             XCTAssertTrue(panel.returnSelection.iconOnly)
+            let submenu = TVSabrHUDPanel.tracks(section, fromMenu: true)
+            XCTAssertEqual(submenu.backTarget, .menu)
+            XCTAssertEqual(submenu.returnSelection, .menu)
         }
         XCTAssertEqual(TVSabrHUDPanel.menu.returnSelection, .menu)
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: .track(.audio), swipe: .right,
@@ -123,6 +126,47 @@ final class TVPlaylistAdvanceTests: XCTestCase {
             hasPrevious: false, hasNext: false), .track(.subtitles))
         XCTAssertNil(TVPlayerHUDSelection.moved(from: .track(.quality), swipe: .down,
             hasPrevious: false, hasNext: false))
+    }
+
+    func testChapterIconIsSelectableOnlyWithPlayableChapters() {
+        for signedIn in [false, true] {
+            for hasChapters in [false, true] {
+                var actions: [TVPlayerHUDSelection] = [.menu]
+                if signedIn { actions += [.like, .dislike] }
+                if hasChapters { actions.append(.chapters) }
+                actions += [.track(.quality), .track(.audio), .track(.subtitles), .previous, .next]
+                for (index, action) in actions.enumerated() {
+                    XCTAssertEqual(TVPlayerHUDSelection.moved(from: action, swipe: .left,
+                        hasPrevious: true, hasNext: true, hasReactions: signedIn,
+                        hasChapters: hasChapters), actions[max(0, index - 1)])
+                    XCTAssertEqual(TVPlayerHUDSelection.moved(from: action, swipe: .right,
+                        hasPrevious: true, hasNext: true, hasReactions: signedIn,
+                        hasChapters: hasChapters), actions[min(actions.count - 1, index + 1)])
+                }
+                XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
+                    hasPrevious: true, hasNext: true, hasReactions: signedIn,
+                    hasChapters: hasChapters), .previous)
+            }
+        }
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .menu, swipe: .right,
+            hasPrevious: false, hasNext: false, hasChapters: true), .chapters)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .menu, swipe: .right,
+            hasPrevious: false, hasNext: false, hasChapters: false), .track(.quality))
+    }
+
+    func testChapterPanelBackFollowsItsEntryPoint() {
+        let direct = TVSabrHUDPanel.chapters(fromMenu: false)
+        XCTAssertTrue(direct.isChapterBrowser)
+        XCTAssertNil(direct.backTarget)
+        XCTAssertEqual(direct.returnSelection, .chapters)
+        XCTAssertTrue(direct.returnSelection.iconOnly)
+
+        let submenu = TVSabrHUDPanel.chapters(fromMenu: true)
+        XCTAssertTrue(submenu.isChapterBrowser)
+        XCTAssertEqual(submenu.backTarget, .menu)
+        XCTAssertEqual(submenu.returnSelection, .menu)
+        XCTAssertFalse(TVSabrHUDPanel.menu.isChapterBrowser)
+        XCTAssertFalse(TVSabrHUDPanel.tracks(.quality, fromMenu: true).isChapterBrowser)
     }
 
     func testNoticeDurationKeepsExistingDevicePreferenceAndChoices() {

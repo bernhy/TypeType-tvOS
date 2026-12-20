@@ -6558,25 +6558,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Berühren zeigt das OSD. Links oder rechts drücken: springen. Nach oben und links wischen: Videomenü auswählen. OK bestätigt."
+            "value": "Berühren zeigt das OSD. Oben drücken: Kapitel öffnen, falls verfügbar. Links oder rechts drücken: springen. Wischen wählt die OSD-Aktionen aus. OK bestätigt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touch shows the OSD. Press Left or Right to seek. Swipe Up then Left to select the video menu. Select confirms."
+            "value": "Touch shows the OSD. Press Up to open chapters if available. Press Left or Right to seek. Swipe to choose OSD actions. Select confirms."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toucher affiche l’OSD. Appuyer à gauche ou à droite pour sauter. Balayer vers le haut puis la gauche pour choisir le menu vidéo. OK confirme."
+            "value": "Toucher affiche l’OSD. Appuyer en haut pour ouvrir les chapitres si disponibles. Appuyer à gauche ou à droite pour sauter. Balayer pour choisir les actions OSD. OK confirme."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocar muestra el OSD. Pulsa izquierda o derecha para saltar. Desliza arriba y a la izquierda para seleccionar el menú. OK confirma."
+            "value": "Tocar muestra el OSD. Pulsa arriba para abrir capítulos si están disponibles. Pulsa izquierda o derecha para saltar. Desliza para elegir acciones del OSD. OK confirma."
           }
         }
       }
@@ -8341,34 +8341,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Cuenta"
-          }
-        }
-      }
-    },
-    "player.optionsTitle": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wiedergabeoptionen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Playback options"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Options de lecture"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opciones de reproducción"
           }
         }
       }
@@ -17501,30 +17473,30 @@
         }
       }
     },
-    "settings.remote.effectOptions": {
+    "settings.remote.effectChapters": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wiedergabeoptionen öffnen"
+            "value": "Kapitel öffnen (falls verfügbar)"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open playback options"
+            "value": "Open chapters (if available)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ouvrir les options de lecture"
+            "value": "Ouvrir les chapitres (si disponibles)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abrir opciones de reproducción"
+            "value": "Abrir capítulos (si están disponibles)"
           }
         }
       }
@@ -17926,25 +17898,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Berühren blendet das OSD ein. Für das Videomenü nach oben und dann bis zum Menü-Symbol links neben den Daumen wischen, mit OK öffnen. Zurück schließt Popups bzw. blendet das OSD aus. Bei Livestreams öffnet Unten die Optionen."
+            "value": "Berühren blendet das OSD ein. Für das Videomenü nach oben und dann bis zum Menü-Symbol links neben den Daumen wischen, mit OK öffnen. Zurück schließt Popups bzw. blendet das OSD aus. Ohne Kapitel bleibt Oben ohne Funktion. Bei Livestreams ist kein Leisten-Seek verfügbar."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touch reveals the OSD. To open the video menu, swipe up, then left to the menu icon next to the thumbs and press Select. Back closes popups or the OSD. For live streams, Down opens options."
+            "value": "Touch reveals the OSD. To open the video menu, swipe up, then left to the menu icon next to the thumbs and press Select. Back closes popups or the OSD. Without chapters, Up does nothing. Timeline seeking is unavailable during live streams."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toucher affiche l’OSD. Pour ouvrir le menu vidéo, balayer vers le haut, puis à gauche jusqu’à l’icône près des pouces et appuyer sur OK. Retour ferme les fenêtres ou l’OSD. En direct, Bas ouvre les options."
+            "value": "Toucher affiche l’OSD. Pour ouvrir le menu vidéo, balayer vers le haut, puis à gauche jusqu’à l’icône près des pouces et appuyer sur OK. Retour ferme les fenêtres ou l’OSD. Sans chapitre, Haut ne déclenche rien. La recherche sur la barre est indisponible en direct."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocar muestra el OSD. Para abrir el menú, desliza hacia arriba y luego hacia la izquierda hasta el icono junto a los pulgares y pulsa OK. Atrás cierra ventanas o el OSD. En directo, Abajo abre las opciones."
+            "value": "Tocar muestra el OSD. Para abrir el menú, desliza hacia arriba y luego hacia la izquierda hasta el icono junto a los pulgares y pulsa OK. Atrás cierra ventanas o el OSD. Sin capítulos, Arriba no realiza ninguna acción. La búsqueda en la barra no está disponible en directo."
           }
         }
       }

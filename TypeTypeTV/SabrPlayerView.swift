@@ -36,7 +36,7 @@ struct SabrPlayerView: View {
     private var hudAutoHideSchedule: TVPlayerHUDAutoHideSchedule {
         TVPlayerHUDAutoHideSchedule(revealIndex: revealIndex, selectedSeconds: hudSeconds,
             visible: controlsVisible, playing: engine.isPlaying,
-            optionsVisible: optionsVisible || hudPanel != nil,
+            optionsVisible: hudPanel != nil,
             scrubbing: timelineTargetMs != nil, failed: engine.failure != nil)
     }
     @ObservedObject private var reactionMembership = TVFavoriteMembership.shared
@@ -46,7 +46,6 @@ struct SabrPlayerView: View {
         reactionMembership.hasSnapshot(api: api)
     }
     @State private var revealIndex = 0
-    @State private var optionsVisible = false
     @State private var hudPanel: TVSabrHUDPanel?
     @State private var hudMenuFocus = "chapters"
     @State private var chapterBrowserChapters: [TVVideoChapter] = []
@@ -116,7 +115,7 @@ struct SabrPlayerView: View {
         let candidates = all.filter { $0.visible(at: at) }
         if candidates.isEmpty { dismissedEndScreens = false }
         let enabled = engine.sponsorSettings?.hideEndScreens != true &&
-            !optionsVisible && hudPanel == nil && timelineTargetMs == nil &&
+            hudPanel == nil && timelineTargetMs == nil &&
             engine.failure == nil && !dismissedEndScreens
         let next = enabled ? Array(candidates.prefix(8)) : []
         if next != visibleEndScreens {
@@ -141,7 +140,7 @@ struct SabrPlayerView: View {
     }
 
     private func sponsorNoticeVisible(_ segment: TVSponsorBlockActive) -> Bool {
-        !optionsVisible && hudPanel == nil && engine.failure == nil &&
+        hudPanel == nil && engine.failure == nil &&
             dismissedSponsorSegmentID != segment.id
     }
 
@@ -196,9 +195,6 @@ struct SabrPlayerView: View {
         // Dialogs and end screens retain their own Back semantics.
         if hudPanel != nil {
             backFromHUDPanel()
-        } else if optionsVisible {
-            optionsVisible = false
-            reveal()
         } else if !visibleEndScreens.isEmpty {
             dismissedEndScreens = true
             visibleEndScreens = []
@@ -219,7 +215,7 @@ struct SabrPlayerView: View {
     private func backFromHUDPanel() {
         guard let hudPanel else { return }
         self.hudPanel = hudPanel.backTarget
-        if hudPanel == .chapters { chapterBrowserChapters = [] }
+        if hudPanel.isChapterBrowser { chapterBrowserChapters = [] }
         if self.hudPanel == nil {
             hudSelection = hudPanel.returnSelection
             reveal()
@@ -230,8 +226,13 @@ struct SabrPlayerView: View {
         // Keep chapter labels and tick drawing in the fade-out, but avoid
         // chapter work in the mounted, fully hidden HUD.
         guard hudVisibility.phase != .hidden else { return [] }
-        return TVChapterTimeline.playable(engine.chapters, durationMs: engine.durationMs,
-                                          live: engine.isLivePlayback)
+        return availableChapters
+    }
+
+    // Also callable on an explicit Up press while the HUD is hidden.
+    private var availableChapters: [TVVideoChapter] {
+        TVChapterTimeline.playable(engine.chapters, durationMs: engine.durationMs,
+                                  live: engine.isLivePlayback)
     }
 
     private var playbackChapterPosition: Int64 {
@@ -248,20 +249,35 @@ struct SabrPlayerView: View {
     }
 
     private func openHUDPanel(_ panel: TVSabrHUDPanel) {
-        if panel == .chapters {
-            let chapters = playableChapters
-            guard let first = chapters.first else { return }
-            // Keep the focus target and collection stable while playback
-            // advances. Only the now-playing badge follows the actual clock.
-            chapterBrowserChapters = chapters
-            chapterBrowserInitialID = TVChapterTimeline.index(in: chapters,
-                at: playbackChapterPosition).map { chapters[$0].id } ?? first.id
+        if case .chapters(let fromMenu) = panel {
+            openChapterBrowser(availableChapters, fromMenu: fromMenu)
+        } else {
+            hudPanel = panel
         }
-        hudPanel = panel
+    }
+
+    private func openChapterBrowser(_ chapters: [TVVideoChapter], fromMenu: Bool) {
+        guard let first = chapters.first else { return }
+        // Keep the focus target and collection stable while playback
+        // advances. Only the now-playing badge follows the actual clock.
+        chapterBrowserChapters = chapters
+        chapterBrowserInitialID = TVChapterTimeline.index(in: chapters,
+            at: playbackChapterPosition).map { chapters[$0].id } ?? first.id
+        hudPanel = .chapters(fromMenu: fromMenu)
+    }
+
+    private func openChaptersDirectly() {
+        let chapters = availableChapters
+        // No chapters: no popup, no focus change, and no reveal/timer reset.
+        guard !chapters.isEmpty else { return }
+        hudSelection = .chapters
+        timelineTargetMs = nil
+        reveal()
+        openChapterBrowser(chapters, fromMenu: false)
     }
 
     private func confirmChapter(_ chapter: TVVideoChapter) {
-        guard hudPanel == .chapters, engine.failure == nil, !engine.isLivePlayback,
+        guard hudPanel?.isChapterBrowser == true, engine.failure == nil, !engine.isLivePlayback,
               engine.durationMs > 0, chapter.startMs < engine.durationMs else { return }
         hudPanel = nil
         chapterBrowserChapters = []
@@ -283,11 +299,12 @@ struct SabrPlayerView: View {
     }
 
     private func selectHUDAction(_ direction: TVRemoteSwipeDirection) {
-        guard controlsVisible, !optionsVisible, hudPanel == nil, timelineTargetMs == nil,
+        guard controlsVisible, hudPanel == nil, timelineTargetMs == nil,
               engine.failure == nil, visibleEndScreens.isEmpty else { return }
         hudSelection = TVPlayerHUDSelection.moved(from: hudSelection,
             swipe: direction, hasPrevious: playlist?.onPrevious != nil,
-            hasNext: playlist?.onNext != nil, hasReactions: showsReactions)
+            hasNext: playlist?.onNext != nil, hasReactions: showsReactions,
+            hasChapters: !playableChapters.isEmpty)
         reveal()
     }
 
@@ -297,8 +314,10 @@ struct SabrPlayerView: View {
         case .menu:
             hudPanel = .menu
             reveal()
+        case .chapters:
+            openChaptersDirectly()
         case .track(let section):
-            hudPanel = .tracks(section)
+            hudPanel = .tracks(section, fromMenu: false)
             reveal()
         case .like, .dislike:
             guard showsReactions else { return false }
@@ -345,7 +364,7 @@ struct SabrPlayerView: View {
     private func toggleTimeline() {
         hudSelection = nil
         guard !engine.isLivePlayback, engine.durationMs > 0 else {
-            optionsVisible = true
+            reveal()
             return
         }
         if timelineTargetMs != nil {
@@ -432,7 +451,7 @@ struct SabrPlayerView: View {
 
     @ViewBuilder
     private var remoteControlContent: some View {
-        if !optionsVisible && hudPanel == nil && engine.failure == nil &&
+        if hudPanel == nil && engine.failure == nil &&
            visibleEndScreens.isEmpty {
             SiriRemotePlayerInput(
                 onTouch: reveal,
@@ -459,12 +478,7 @@ struct SabrPlayerView: View {
                         reveal()
                     }
                 },
-                onOptions: {
-                    hudSelection = nil
-                    timelineTargetMs = nil
-                    reveal()
-                    optionsVisible = true
-                },
+                onUp: openChaptersDirectly,
                 onTimeline: toggleTimeline,
                 onTimelinePan: panTimeline,
                 onSwipe: selectHUDAction,
@@ -679,8 +693,8 @@ struct SabrPlayerView: View {
         .accessibilityHidden(true)
     }
 
-    private func hudAction(_ action: TVPlayerHUDSelection) -> some View {
-        let selected = hudSelection == action
+    private func hudAction(_ action: TVPlayerHUDSelection, enabled: Bool = true) -> some View {
+        let selected = enabled && hudSelection == action
         let reacted = reactionsReady && (action == .like ?
             reactionMembership.contains(video.url) : action == .dislike &&
             reactionMembership.dislikes(video.url))
@@ -690,6 +704,9 @@ struct SabrPlayerView: View {
         case .menu:
             symbol = "line.3.horizontal"
             label = TVL10n.value("player.hudMenu")
+        case .chapters:
+            symbol = "list.bullet.rectangle"
+            label = TVL10n.value("player.chapters")
         case .track(let section):
             symbol = section.symbol
             label = TVL10n.value(section.titleKey)
@@ -740,6 +757,7 @@ struct SabrPlayerView: View {
         .background(selected ? Color.white : Color.clear,
                     in: RoundedRectangle(cornerRadius: 8))
         .scaleEffect(selected ? 1.06 : 1)
+        .opacity(enabled ? 1 : 0.35)
         .anchorPreference(key: TVPlayerHUDActionAnchorKey.self, value: .bounds) {
             if controlsVisible, case .track = action { return [action: $0] }
             return [:]
@@ -753,6 +771,7 @@ struct SabrPlayerView: View {
                 hudAction(.like)
                 hudAction(.dislike)
             }
+            hudAction(.chapters, enabled: !playableChapters.isEmpty)
             ForEach(SabrPlayerOptionSection.allCases, id: \.self) { section in
                 hudAction(.track(section))
             }
@@ -1013,34 +1032,25 @@ struct SabrPlayerView: View {
         }
     }
 
-    private func closePlaybackOptions() {
-        if case .tracks? = hudPanel {
-            backFromHUDPanel()
-        } else {
-            optionsVisible = false
-            reveal()
-        }
-    }
-
-    private func playbackOptions(directSection: SabrPlayerOptionSection? = nil,
-                                 width: CGFloat = 660, maxRowsHeight: CGFloat = 600) -> some View {
+    private func playbackOptions(section: SabrPlayerOptionSection, fromMenu: Bool,
+                                 width: CGFloat, maxRowsHeight: CGFloat) -> some View {
         SabrPlayerOptions(
             engine: engine,
             onQuality: { itag in
                 engine.selectQuality(api: api, video: video, itag: itag)
-                closePlaybackOptions()
+                backFromHUDPanel()
             },
             onAudio: { track in
                 engine.selectAudio(api: api, video: video,
                                    itag: track.itag, trackId: track.audioTrackId)
-                closePlaybackOptions()
+                backFromHUDPanel()
             },
             onSubtitle: { track in
                 engine.selectSubtitle(track, origin: api.origin)
-                closePlaybackOptions()
+                backFromHUDPanel()
             },
-            onClose: closePlaybackOptions,
-            directSection: directSection, popupWidth: width,
+            onClose: backFromHUDPanel,
+            section: section, fromMenu: fromMenu, popupWidth: width,
             popupRowsMaxHeight: maxRowsHeight
         )
     }
@@ -1065,14 +1075,14 @@ struct SabrPlayerView: View {
             .padding(.leading, 80)
             .padding(.bottom, 174)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-        case .tracks(let section):
+        case .tracks(let section, let fromMenu):
             let size = geometry.size
             let rect = anchors[.track(section)].map { geometry[$0] } ??
                 CGRect(x: 80, y: size.height - 64, width: 48, height: 36)
-            let width = max(1, min(660, size.width - 160))
-            let x = max(80, min(rect.minX, size.width - width - 80))
-            let bottom = max(0, size.height - rect.minY + 8)
-            playbackOptions(directSection: section, width: width,
+            let width = max(1, min(fromMenu ? 720 : 660, size.width - 160))
+            let x = fromMenu ? 80 : max(80, min(rect.minX, size.width - width - 80))
+            let bottom = fromMenu ? 174 : max(0, size.height - rect.minY + 8)
+            playbackOptions(section: section, fromMenu: fromMenu, width: width,
                             maxRowsHeight: max(100, size.height - bottom - 68 - 140))
                 .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
                 .padding(.leading, x)
@@ -1148,14 +1158,6 @@ struct SabrPlayerView: View {
             .animation(TVStableMotion.noticeAnimation(reduceMotion: reduceMotion),
                        value: engine.playerNotices.items.map(\.id))
         }
-        .overlay {
-            if optionsVisible {
-                playbackOptions()
-                    .transition(TVStableMotion.noticeTransition(reduceMotion: reduceMotion))
-            }
-        }
-        .animation(TVStableMotion.noticeAnimation(reduceMotion: reduceMotion),
-                   value: optionsVisible)
         .overlayPreferenceValue(TVPlayerHUDActionAnchorKey.self) { anchors in
             if let hudPanel, engine.failure == nil {
                 GeometryReader { geometry in
@@ -1257,7 +1259,6 @@ struct SabrPlayerView: View {
             // controls and receive the Siri Remote focus.
             if failure != nil {
                 hudSelection = nil
-                optionsVisible = false
                 hudPanel = nil
                 chapterBrowserChapters = []
                 timelineTargetMs = nil

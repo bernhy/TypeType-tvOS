@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// tvOS focus-driven options, opened with Up/Down on the Siri Remote.
-/// The remote capture layer is hidden while this sheet is presented.
+/// Shared focus-driven track popup for the OSD icons and hamburger menu.
+/// The remote capture layer is hidden while this popup is presented.
 struct SabrPlayerOptions: View {
     @ObservedObject var engine: SabrPlayerController
     let onQuality: (Int?) -> Void
@@ -9,25 +9,20 @@ struct SabrPlayerOptions: View {
     let onSubtitle: (SabrBootstrap.Subtitle?) -> Void
     let onClose: () -> Void
 
-    var directSection: SabrPlayerOptionSection? = nil
-    var popupWidth: CGFloat = 660
-    var popupRowsMaxHeight: CGFloat = 600
+    let section: SabrPlayerOptionSection
+    let fromMenu: Bool
+    let popupWidth: CGFloat
+    let popupRowsMaxHeight: CGFloat
 
-    @State private var section: SabrPlayerOptionSection = .quality
     @State private var qualityCodec: SabrVideoCodecFamily?
-    @FocusState private var focusedSection: SabrPlayerOptionSection?
     @FocusState private var focusedQualityRow: String?
     @State private var scrollTarget: String?
 
-    private var activeSection: SabrPlayerOptionSection { directSection ?? section }
-
     private var initialRow: String {
-        switch activeSection {
+        switch section {
         case .quality:
-            // Keep the full options' original entry. For the direct menu,
-            // highlight the chosen codec instead of always highlighting Auto.
-            if directSection != nil,
-               let itag = engine.fixedVideoItag,
+            // Highlight the chosen codec instead of always highlighting Auto.
+            if let itag = engine.fixedVideoItag,
                let video = engine.availableVideos.first(where: { $0.itag == itag }),
                let codec = SabrVideoCodecFamily(codec: video.codec) {
                 return "quality.codec.\(codec.rawValue)"
@@ -52,62 +47,42 @@ struct SabrPlayerOptions: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text(LocalizedStringKey(directSection?.titleKey ?? "player.optionsTitle"))
-                .font(directSection == nil ? .title2.bold() : .title3.bold())
+            Text(LocalizedStringKey(section.titleKey))
+                .font(.title3.bold())
             Spacer()
-            Button("player.optionsClose", action: onClose)
-                .buttonStyle(.bordered)
-                .focused($focusedQualityRow, equals: "close")
-                .font(directSection == nil ? .body : .caption)
+            Button {
+                if fromMenu, qualityCodec != nil {
+                    showCodecList()
+                } else {
+                    onClose()
+                }
+            } label: {
+                Text(fromMenu ? LocalizedStringKey("common.back") : LocalizedStringKey("player.optionsClose"))
+            }
+            .buttonStyle(.bordered)
+            .focused($focusedQualityRow, equals: "close")
+            .font(.caption)
         }
     }
 
     var body: some View {
-        Group {
-            if directSection != nil {
-                VStack(alignment: .leading, spacing: 10) {
-                    header.padding(.bottom, 8)
-                    TVSabrPopupRows(maxHeight: popupRowsMaxHeight, scrollTarget: scrollTarget) {
-                        optionRows
-                    }
-                }
-                .padding(28)
-                .frame(width: popupWidth)
-                .tvGlassPopup()
-                .focusSection()
-                .defaultFocus($focusedQualityRow, initialRow, priority: .userInitiated)
-            } else {
-                VStack(alignment: .leading, spacing: 22) {
-                    header
-                    HStack(spacing: 14) {
-                        ForEach(SabrPlayerOptionSection.allCases, id: \.self) { item in
-                            Button(LocalizedStringKey(item.titleKey)) { section = item }
-                                .buttonStyle(.bordered)
-                                .tint(section == item ? TTTheme.accent : TTTheme.muted)
-                                .focused($focusedSection, equals: item)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .focusSection()
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 10) { optionRows }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(36)
-                .frame(width: 790, height: 780)
-                .background {
-                    RoundedRectangle(cornerRadius: 24).fill(Color.black.opacity(0.18))
-                }
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 24))
+        VStack(alignment: .leading, spacing: 10) {
+            header.padding(.bottom, 8)
+            TVSabrPopupRows(maxHeight: popupRowsMaxHeight, scrollTarget: scrollTarget) {
+                optionRows
             }
         }
+        .padding(28)
+        .frame(width: popupWidth)
+        .tvGlassPopup()
+        .focusSection()
+        .defaultFocus($focusedQualityRow, initialRow, priority: .userInitiated)
         .onAppear {
             scrollTarget = initialRow
             focusedQualityRow = initialRow
         }
         .onExitCommand {
-            if activeSection == .quality, qualityCodec != nil {
+            if section == .quality, qualityCodec != nil {
                 showCodecList()
             } else {
                 onClose()
@@ -117,7 +92,7 @@ struct SabrPlayerOptions: View {
 
     @ViewBuilder
     private var optionRows: some View {
-        if activeSection == .quality {
+        if section == .quality {
             if let notice = engine.qualityFallbackNotice {
                 Text(notice)
                     .font(.callout)
@@ -174,7 +149,7 @@ struct SabrPlayerOptions: View {
                     .id("quality.codec.\(codec.rawValue)")
                 }
             }
-        } else if activeSection == .audio {
+        } else if section == .audio {
             ForEach(
                 Array(engine.availableAudios.enumerated()),
                 id: \.offset
@@ -224,9 +199,7 @@ struct SabrPlayerOptions: View {
         Task { @MainActor in
             await Task.yield()
             if qualityCodec == codec {
-                let choice = directSection != nil
-                    ? (choices.first(where: { $0.itag == engine.fixedVideoItag }) ?? choices.first)
-                    : choices.first
+                let choice = choices.first(where: { $0.itag == engine.fixedVideoItag }) ?? choices.first
                 let target = choice.map { "quality.video.\($0.itag)" } ?? "quality.back"
                 scrollTarget = target
                 focusedQualityRow = target
@@ -240,7 +213,7 @@ struct SabrPlayerOptions: View {
         focusedQualityRow = nil
         Task { @MainActor in
             await Task.yield()
-            if qualityCodec == nil, activeSection == .quality {
+            if qualityCodec == nil, section == .quality {
                 scrollTarget = "quality.codec.\(old.rawValue)"
                 focusedQualityRow = scrollTarget
             }
@@ -252,7 +225,7 @@ struct SabrPlayerOptions: View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Text(label)
-                    .lineLimit(directSection == nil ? 1 : 2)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.8)
                 Spacer()
                 if checked { Image(systemName: "checkmark.circle.fill") }
@@ -523,13 +496,13 @@ struct TVSabrHUDMenu: View {
 
     @ViewBuilder
     private var menuRows: some View {
-        if chapterCount > 0 {
-            row(TVL10n.value("player.chapters"), symbol: "list.bullet.rectangle",
-                id: "chapters", value: String(chapterCount)) {
-                mainFocus = "chapters"
-                onPanel(.chapters)
-            }
+        row(TVL10n.value("player.chapters"), symbol: "list.bullet.rectangle",
+            id: "chapters", enabled: chapterCount > 0,
+            value: chapterCount > 0 ? String(chapterCount) : nil) {
+            mainFocus = "chapters"
+            onPanel(.chapters(fromMenu: true))
         }
+        .opacity(chapterCount > 0 ? 1 : 0.45)
         if !api.isGuestSession {
             watchLaterRow
             row(TVL10n.value("action.addPlaylist"), symbol: "text.badge.plus", id: "playlist") {
@@ -544,6 +517,14 @@ struct TVSabrHUDMenu: View {
         row(TVL10n.value("player.hudChannel"), symbol: "person.crop.rectangle", id: "channel",
             enabled: !channelRequested, value: channelRequested ? "…" : nil) {
             channelRequested = true
+        }
+        Divider().padding(.vertical, 3)
+        ForEach(SabrPlayerOptionSection.allCases, id: \.self) { section in
+            let id = "track.\(section.rawValue)"
+            row(TVL10n.value(section.titleKey), symbol: section.symbol, id: id) {
+                mainFocus = id
+                onPanel(.tracks(section, fromMenu: true))
+            }
         }
         Divider().padding(.vertical, 3)
         row(TVL10n.value("settings.hudDuration"), symbol: "timer", id: "duration",

@@ -23,7 +23,7 @@ enum TVPlaylistAdvancePolicy {
     }
 }
 
-/// Shared categories for both the full playback options and direct popups.
+/// Shared track categories for icon and hamburger submenus.
 enum SabrPlayerOptionSection: String, CaseIterable, Hashable {
     case quality, audio, subtitles
 
@@ -47,20 +47,22 @@ enum SabrPlayerOptionSection: String, CaseIterable, Hashable {
 /// Selection within the passive HUD is owned by the remote capture,
 /// not a second focus environment. Direction clicks keep their semantics.
 enum TVPlayerHUDSelection: Hashable {
-    case menu, like, dislike, previous, next
+    case menu, like, dislike, chapters, previous, next
     case track(SabrPlayerOptionSection)
 
     var iconOnly: Bool {
         switch self {
-        case .menu, .track: return true
+        case .menu, .chapters, .track: return true
         default: return false
         }
     }
 
     static func moved(from selection: Self?, swipe: TVRemoteSwipeDirection,
-                      hasPrevious: Bool, hasNext: Bool, hasReactions: Bool = false) -> Self? {
+                      hasPrevious: Bool, hasNext: Bool, hasReactions: Bool = false,
+                      hasChapters: Bool = false) -> Self? {
         var available: [Self] = [.menu]
         if hasReactions { available += [.like, .dislike] }
+        if hasChapters { available.append(.chapters) }
         available += SabrPlayerOptionSection.allCases.map(Self.track)
         if hasPrevious { available.append(.previous) }
         if hasNext { available.append(.next) }
@@ -97,19 +99,30 @@ enum TVPlayerHUDPreferences {
 }
 
 enum TVSabrHUDPanel: Equatable {
-    case menu, duration, skip, noticeDuration, playlist, description, chapters
-    case tracks(SabrPlayerOptionSection)
+    case menu, duration, skip, noticeDuration, playlist, description
+    case chapters(fromMenu: Bool)
+    case tracks(SabrPlayerOptionSection, fromMenu: Bool)
+
+    var isChapterBrowser: Bool {
+        if case .chapters = self { return true }
+        return false
+    }
 
     var backTarget: Self? {
         switch self {
-        case .menu, .tracks: return nil
+        case .menu: return nil
+        case .chapters(let fromMenu), .tracks(_, let fromMenu):
+            return fromMenu ? .menu : nil
         default: return .menu
         }
     }
 
     var returnSelection: TVPlayerHUDSelection {
-        if case .tracks(let section) = self { return .track(section) }
-        return .menu
+        switch self {
+        case .chapters(fromMenu: false): return .chapters
+        case .tracks(let section, fromMenu: false): return .track(section)
+        default: return .menu
+        }
     }
 }
 
