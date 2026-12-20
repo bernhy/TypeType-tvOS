@@ -259,6 +259,8 @@ final class TVHomeMenuCoordinator: ObservableObject {
     // @Published or stored on each VideoCard (which would rerender the grid).
     private var knownDurations: [String: Int] = [:]
     private var working = false
+    private var playlistFocusID: String?
+    var activeMutationFocusID: String? { working ? lastFocusID : playlistFocusID }
     private var feedbackTask: Task<Void, Never>?
 
     func restoreFocus(_ id: String) {
@@ -414,13 +416,17 @@ final class TVHomeMenuCoordinator: ObservableObject {
     func presentPlaylist(api: TypeTypeAPI, video: VideoItem,
                          focusID: String) {
         lastFocusID = focusID
+        playlistFocusID = focusID
         TVPlaylistPopupPresenter.shared.present(
             api: api, video: video,
             onSaved: { result in
                 // The picker records precise changes in the mutation journal.
                 self.showFeedback(result, on: focusID)
             },
-            onDismiss: { self.restoreFocus(focusID) }
+            onDismiss: {
+                self.playlistFocusID = nil
+                self.restoreFocus(focusID)
+            }
         )
     }
 

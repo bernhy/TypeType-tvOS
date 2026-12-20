@@ -570,14 +570,9 @@ struct PreferencesView: View {
 
     private var remoteGuide: some View {
         Grid(alignment: .leading, horizontalSpacing: 22, verticalSpacing: 6) {
-            remoteGuideRow("settings.remote.pressUp", "settings.remote.effectChapters")
-            remoteGuideRow("settings.remote.pressDown", "settings.remote.effectSeek")
-            remoteGuideRow("settings.remote.pressHorizontal", "settings.remote.effectSkip")
-            remoteGuideRow("settings.remote.swipeUp", "settings.remote.effectActions")
-            remoteGuideRow("settings.remote.swipeHorizontal", "settings.remote.effectSelectAction")
-            remoteGuideRow("settings.remote.swipeDown", "settings.remote.effectLeaveActions")
-            remoteGuideRow("settings.remote.ok", "settings.remote.effectConfirm")
-            remoteGuideRow("settings.remote.playPause", "settings.remote.effectPlayback")
+            ForEach(TVRemoteControlGuide.rows, id: \.action) { entry in
+                remoteGuideRow(LocalizedStringKey(entry.action), LocalizedStringKey(entry.effect))
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)

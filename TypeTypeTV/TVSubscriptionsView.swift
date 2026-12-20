@@ -50,6 +50,8 @@ struct TVSubscriptionsView: View {
     @State private var railReturnVideoID: String?
     @State private var detailReturnVideoID: String?
     @State private var gridBackScrollRequest = 0
+    @Namespace private var channelContentFocusScope
+    @Environment(\.resetFocus) private var resetFocus
     @State private var mutationCursor = TVVideoMutationCursor()
     @StateObject private var videoMenu = TVHomeMenuCoordinator()
     @FocusState private var focusedVideo: String?
@@ -340,6 +342,36 @@ struct TVSubscriptionsView: View {
                 .frame(width: viewport.size.width, alignment: .topLeading)
             }
             .frame(width: viewport.size.width, height: viewport.size.height)
+            .focusScope(channelContentFocusScope)
+            .defaultFocus($focusedVideo, preferredVideoID,
+                          priority: preferredVideoID == nil ? .automatic : .userInitiated)
+            .task(id: focusRequest) {
+                guard focusRequest >= 0, handledFocusRequest != focusRequest else { return }
+                handledFocusRequest = focusRequest
+                if let target = preferredVideoID {
+                    // A native default on the entire page can lose to the
+                    // nearer secondary rail. Reset only the mounted content
+                    // scope after making the saved target available.
+                    scroll.scrollTo(target)
+                    await Task.yield()
+                    guard !Task.isCancelled,
+                          visibleVideos.contains(where: { $0.url == target }) else { return }
+                    detailReturnVideoID = target
+                    focusedSubscription = nil
+                    resetFocus(in: channelContentFocusScope)
+                    focusedVideo = target
+                    return
+                }
+                await Task.yield()
+                guard !Task.isCancelled, focusedVideo == nil else { return }
+                if directChannelURL != nil {
+                    subscriptionButtonFocused = true
+                } else if let selectedChannelURL {
+                    focusedSubscription = selectedChannelURL
+                } else {
+                    loadingRailFocused = true
+                }
+            }
             .onChange(of: gridBackScrollRequest) { _, _ in
                 guard let first = visibleVideos.first?.url else { return }
                 var transaction = Transaction()
@@ -399,26 +431,6 @@ struct TVSubscriptionsView: View {
                 await refreshMembership()
             } else {
                 await reload()
-            }
-        }
-        .task(id: focusRequest) {
-            guard focusRequest >= 0,
-                  handledFocusRequest != focusRequest else { return }
-            handledFocusRequest = focusRequest
-            // A mounted rail can retain focus even when the grid has a
-            // default. Handle an explicit return from the main menu once.
-            if let target = preferredVideoID {
-                if focusedVideo != target { focusedVideo = target }
-                return
-            }
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            if directChannelURL != nil {
-                subscriptionButtonFocused = true
-            } else if let selectedChannelURL {
-                focusedSubscription = selectedChannelURL
-            } else {
-                loadingRailFocused = true
             }
         }
         .onExitCommand {

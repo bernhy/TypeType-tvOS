@@ -8,6 +8,34 @@ final class TVLibraryPagingAndMembershipTests: XCTestCase {
                   uploaderName: "Channel", duration: 95, isLive: isLive)
     }
 
+    func testRemovalRetainsFocusIdentityOnNextAndThenPreviousTile() {
+        var memory = TVLibraryRemovalFocus()
+        XCTAssertEqual(memory.remove(previousURLs: ["a", "b", "c"],
+            remainingURLs: ["a", "c"], originID: "b"), "b")
+        XCTAssertEqual(memory.id(for: "c"), "b")
+        XCTAssertNotEqual(memory.id(for: "b"), "b")
+        XCTAssertEqual(memory.target(for: "c", visibleIDs: ["a", "b"]), "b")
+        XCTAssertTrue(memory.knows("c", visibleIDs: ["a", "b"]))
+        XCTAssertEqual(memory.remove(previousURLs: ["a", "c"],
+            remainingURLs: ["a"], originID: "b"), "b")
+        XCTAssertEqual(memory.id(for: "a"), "b")
+        XCTAssertEqual(memory.remove(previousURLs: ["a"], remainingURLs: [],
+            originID: "b"), nil)
+        XCTAssertNil(memory.target(for: "b", visibleIDs: []))
+    }
+
+    func testUnfocusedRemovalRemembersNeighborWithoutChangingExistingIdentity() {
+        var memory = TVLibraryRemovalFocus()
+        XCTAssertNil(memory.remove(previousURLs: ["a", "b", "c", "d"],
+            remainingURLs: ["a", "d"], originID: "a"))
+        XCTAssertTrue(memory.focusIDsByURL.isEmpty)
+        XCTAssertEqual(memory.target(for: "b", visibleIDs: ["a", "d"]), "d")
+        XCTAssertEqual(memory.target(for: "c", visibleIDs: ["a", "d"]), "d")
+        XCTAssertNil(memory.remove(previousURLs: ["a", "d"],
+            remainingURLs: ["a"], originID: nil))
+        XCTAssertEqual(memory.target(for: "b", visibleIDs: ["a"]), "a")
+    }
+
     func testSharedLibraryBadgesReflectMembershipChangesInStableOrder() {
         XCTAssertEqual(TVVideoBadge.library(watchLater: false, playlistCount: 0,
                                             liked: false, disliked: false), [])

@@ -15,6 +15,64 @@ private enum TVLibraryDestination: Hashable {
     }
 }
 
+struct TVLibraryRemovalFocus: Equatable {
+    private(set) var focusIDsByURL: [String: String] = [:]
+    private var removedTargets: [String: String] = [:]
+    private var removedIDs = Set<String>()
+
+    func knows(_ id: String, visibleIDs: [String]) -> Bool {
+        visibleIDs.contains(id) || removedIDs.contains(id) || removedTargets[id] != nil
+    }
+
+    func id(for url: String) -> String { focusIDsByURL[url] ?? url }
+
+    func target(for origin: String, visibleIDs: [String]) -> String? {
+        var candidate = origin
+        var visited = Set<String>()
+        while visited.insert(candidate).inserted {
+            if visibleIDs.contains(candidate) { return candidate }
+            guard let next = removedTargets[candidate] else { break }
+            candidate = next
+        }
+        return visibleIDs.first
+    }
+
+    mutating func remove(previousURLs: [String], remainingURLs: [String],
+                         originID: String?) -> String? {
+        let previous = previousURLs.map { id(for: $0) }
+        let remaining = remainingURLs.map { id(for: $0) }
+        let remainingSet = Set(remaining)
+        // Find right-hand successors first, then left-hand predecessors
+        // for trailing removals. Each list is traversed at most twice.
+        var next: String?
+        for id in previous.reversed() {
+            if remainingSet.contains(id) { next = id }
+            else {
+                removedIDs.insert(id)
+                removedTargets[id] = next
+            }
+        }
+        var prior: String?
+        for id in previous {
+            if remainingSet.contains(id) { prior = id }
+            else if removedTargets[id] == nil { removedTargets[id] = prior ?? remaining.first }
+        }
+        guard let originID, previous.contains(originID),
+              !remainingSet.contains(originID) else { return nil }
+        guard let successor = removedTargets[originID],
+              let successorURL = remainingURLs.first(where: { id(for: $0) == successor }),
+              let removedURL = previousURLs.first(where: { id(for: $0) == originID })
+        else { return nil }
+        // Keep the focus key and actual lazy-grid child identity stable.
+        // Re-additions of the removed video cannot reuse the same key.
+        focusIDsByURL[removedURL] = "library-slot-" + UUID().uuidString
+        focusIDsByURL[successorURL] = originID
+        removedTargets[successor] = originID
+        removedTargets[originID] = nil
+        return originID
+    }
+}
+
 struct LibraryView: View {
     let api: TypeTypeAPI
     var fixedLayoutWidth: CGFloat?
@@ -32,6 +90,7 @@ struct LibraryView: View {
     @State private var backToFirstRequest = 0
     @State private var railReturnVideoID: String?
     @State private var mutationCursor = TVVideoMutationCursor()
+    @State private var removalFocus = TVLibraryRemovalFocus()
     @State private var selected: TVLibraryDestination = .standard(.watchLater)
     @State private var layout = TVLibraryLayout(items: [])
     @State private var layoutLoaded = false
@@ -67,7 +126,7 @@ struct LibraryView: View {
     @FocusState private var focusedPlayAll: Bool
     @State private var listHeaderFocus = TVListHeaderFocusMemory()
     private var headerReturnVideoID: String? {
-        listHeaderFocus.target(in: visibleVideos.map(\.url))
+        listHeaderFocus.target(in: visibleIDs)
     }
     private var headerHasFocus: Bool {
         focusedPlayAll || focusedRefresh || focusedEditPlaylist || focusedDeletePlaylist
@@ -85,9 +144,12 @@ struct LibraryView: View {
     private var visibleVideos: [VideoItem] {
         contentPreferences.withoutHiddenLivestreams(videos)
     }
+    private var visibleIDs: [String] {
+        visibleVideos.map { removalFocus.id(for: $0.url) }
+    }
     private var preferredVideoID: String? {
         guard let saved = headerReturnVideoID ?? detailReturnVideoID ?? railReturnVideoID,
-              visibleVideos.contains(where: { $0.url == saved }) else { return nil }
+              visibleIDs.contains(saved) else { return nil }
         return saved
     }
     @State private var statusMessage: String?
@@ -218,21 +280,13 @@ struct LibraryView: View {
                                 playbackQueue: playbackQueue
                             ),
                             api: api, focus: $focusedVideoURL, menu: videoMenu,
-                            headerReturnID: headerReturnVideoID,
+                            headerReturnID: preferredVideoID,
+                            focusIDsByURL: removalFocus.focusIDsByURL,
                             onReturnToList: { id in
-                                // The ScrollView and its LazyVGrid are still
-                                // mounted. Preserve their natural scroll
-                                // position instead of centering the card
-                                // after an arbitrary 180+140ms delay.
-                                // If this exact video was removed from the
-                                // currently displayed list while in detail,
-                                // the old focus target no longer exists.
-                                let target = visibleVideos.first(where: {
-                                    TVVideoIdentity.equivalent($0.url, id)
-                                })?.url ?? visibleVideos.first?.url
-                                detailReturnVideoID = target
-                                focusedDestination = target == nil ? selected : nil
-                                focusedVideoURL = target
+                                // Reconcile before the detail dismisses, including
+                                // changes missed while its parent was suspended.
+                                reconcileMutations(TVVideoMutationCenter.shared.events)
+                                restoreRemovedFocus(id, explicit: false)
                             },
                             onLeftEdge: { id in
                                 railReturnVideoID = id
@@ -299,7 +353,7 @@ struct LibraryView: View {
                 // ScrollViewProxy is scoped to this existing reader. Back
                 // sends one signal only; no per-tile or per-focus observer.
                 .onChange(of: backToFirstRequest) { _, _ in
-                    guard let first = visibleVideos.first?.url else { return }
+                    guard let first = visibleIDs.first else { return }
                     var transaction = Transaction()
                     transaction.disablesAnimations = true
                     withTransaction(transaction) {
@@ -323,10 +377,8 @@ struct LibraryView: View {
         .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
         .onAppear { reconcileMutations(TVVideoMutationCenter.shared.events) }
         .onChange(of: videoMenu.focusRestoreRequest) { _, _ in
-            if let id = videoMenu.focusRestoreTarget,
-               visibleVideos.contains(where: { $0.url == id }) {
-                focusedDestination = nil
-                focusedVideoURL = id
+            if let id = videoMenu.focusRestoreTarget {
+                restoreRemovedFocus(id, explicit: true)
             }
         }
         .task { await TVWatchLaterMembership.shared.ensureLoaded(api: api) }
@@ -360,7 +412,7 @@ struct LibraryView: View {
         .rememberListHeaderFocus($listHeaderFocus,
             context: api.metadataCacheScope + "|library|" + String(describing: selected),
             focusedID: focusedVideoURL, headerFocused: headerHasFocus,
-            visibleIDs: visibleVideos.map(\.url))
+            visibleIDs: visibleIDs)
         .onChange(of: loading) { _, isLoading in
             guard !isLoading, focusContentAfterLoad else { return }
             // Only transfer focus after the placeholder has been replaced
@@ -379,6 +431,9 @@ struct LibraryView: View {
                   focusedVideoURL == nil, !focusedRefresh, !focusedLayout else { return }
             focusedDestination = selected
         }
+        .onChange(of: selected) { _, _ in
+            removalFocus = TVLibraryRemovalFocus()
+        }
         .task(id: selected) {
             // Initial refresh owns the first load. Later only an actual tab
             // change may fetch and replace this grid.
@@ -393,7 +448,7 @@ struct LibraryView: View {
             if focusedDestination != nil || focusedLayout {
                 onRevealMenu()
             } else if let first = TVVideoGridBackPolicy.firstTarget(
-                focused: focusedVideoURL, first: visibleVideos.first?.url
+                focused: focusedVideoURL, first: visibleIDs.first
             ) {
                 // First Back from a deep tile goes to the first visible tile.
                 // Keep the same mounted grid and its current data snapshot.
@@ -522,8 +577,63 @@ struct LibraryView: View {
                 }
             }
         }
-        if videos.contains(where: shouldRemove) {
-            videos.removeAll(where: shouldRemove)
+        guard videos.contains(where: shouldRemove) else { return }
+        let previous = visibleVideos.map(\.url)
+        let updated = videos.filter { !shouldRemove($0) }
+        let remaining = contentPreferences.withoutHiddenLivestreams(updated).map(\.url)
+        let previousIDs = previous.map { removalFocus.id(for: $0) }
+        let remainingIDs = remaining.map { removalFocus.id(for: $0) }
+        let menuOrigin = videoMenu.activeMutationFocusID
+        // A menu/dialog can temporarily clear focus. Do not steal it if
+        // the user has already moved to another tile or navigation rail.
+        let origin = focusedVideoURL ?? (focusedDestination == nil && !headerHasFocus ? menuOrigin : nil)
+        let removedOrigin = origin.flatMap { id in
+            previousIDs.contains(id) && !remainingIDs.contains(id) ? id : nil
+        }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            let stable = removalFocus.remove(previousURLs: previous,
+                remainingURLs: remaining, originID: removedOrigin)
+            videos = updated
+            if let removedOrigin {
+                let target = stable ?? removalFocus.target(for: removedOrigin, visibleIDs: visibleIDs)
+                listHeaderFocus = TVListHeaderFocusMemory()
+                detailReturnVideoID = target
+                railReturnVideoID = target
+                if let target {
+                    focusedVideoURL = target
+                    focusedDestination = nil
+                    if stable == nil { contentFocusRevision &+= 1 }
+                } else {
+                    focusedVideoURL = nil
+                    focusedDestination = nil
+                    focusedRefresh = true
+                }
+            } else if let saved = detailReturnVideoID ?? railReturnVideoID,
+                      previousIDs.contains(saved), !remainingIDs.contains(saved) {
+                let target = removalFocus.target(for: saved, visibleIDs: visibleIDs)
+                detailReturnVideoID = target
+                railReturnVideoID = target
+            }
+        }
+    }
+
+    @MainActor
+    private func restoreRemovedFocus(_ origin: String, explicit: Bool) {
+        let ids = visibleIDs
+        guard !explicit || removalFocus.knows(origin, visibleIDs: ids) else { return }
+        let target = removalFocus.target(for: origin, visibleIDs: ids)
+        listHeaderFocus = TVListHeaderFocusMemory()
+        detailReturnVideoID = target
+        railReturnVideoID = target
+        focusedDestination = nil
+        focusedVideoURL = target
+        focusedRefresh = target == nil
+        // Reuse the current scroll/focus scope when a removed tile's popup
+        // dismisses. Existing detail return gets native default focus.
+        if explicit, target != nil, target != origin {
+            contentFocusRevision &+= 1
         }
     }
 
@@ -687,7 +797,7 @@ struct LibraryView: View {
             focusContentAfterLoad = true
             return
         }
-        if let target = preferredVideoID ?? visibleVideos.first?.url {
+        if let target = preferredVideoID ?? visibleIDs.first {
             // OK and Right use the same mounted native content scope.
             // Set the preferred tile before releasing the secondary rail.
             detailReturnVideoID = target
@@ -833,7 +943,8 @@ struct LibraryView: View {
             let enriched = await api.withProgress(loaded)
             guard !Task.isCancelled, requested == selected,
                   libraryRequestID == identifier else { return }
-            videos = enriched
+            let byURL = Dictionary(enriched.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
+            videos = videos.map { byURL[$0.url] ?? $0 }
         } catch is CancellationError {
             return
         } catch {

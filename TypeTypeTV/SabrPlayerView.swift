@@ -1076,9 +1076,18 @@ struct SabrPlayerView: View {
                                  anchors: [TVPlayerHUDSelection: Anchor<CGRect>],
                                  geometry: GeometryProxy) -> some View {
         switch panel {
-        case .menu, .duration, .skip, .noticeDuration:
+        case .menu, .duration, .skip, .noticeDuration, .helpOSD, .helpControls, .helpDeArrow, .helpSponsorBlock:
+            let originalTitle = engine.resolvedSeedTitle ?? video.title
+            let displayedTitle = osdTitle
+            let sponsorCategories = engine.sponsorSettings.map {
+                TVSponsorBlock.timelineCategories(segments: engine.sponsorSegments,
+                    settings: $0, duration: Double(engine.durationMs) / 1_000)
+            } ?? []
             TVSabrHUDMenu(api: api, video: video, panel: panel,
                 chapterCount: playableChapters.count,
+                originalTitle: originalTitle,
+                deArrowTitle: displayedTitle == originalTitle ? nil : displayedTitle,
+                sponsorCategories: sponsorCategories,
                 hudSeconds: $hudSeconds, skipSeconds: $skipSeconds,
                 noticeSeconds: $noticeSeconds,
                 showDiagnostics: $hudShowDiagnostics, mainFocus: $hudMenuFocus,
@@ -1262,6 +1271,11 @@ struct SabrPlayerView: View {
 
     private var playerObservedContent: some View {
         playerRunningContent
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIAccessibility.closedCaptioningStatusDidChangeNotification
+        )) { _ in
+            engine.systemCaptionsChanged(enabled: UIAccessibility.isClosedCaptioningEnabled)
+        }
         .onChange(of: engine.isPlaying) {
             engine.refreshRemotePlayback()
             TVSabrNowPlayingCenter.shared.refresh(for: engine)

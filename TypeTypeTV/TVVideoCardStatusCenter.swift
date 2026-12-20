@@ -58,7 +58,7 @@ enum TVVideoCardStatusCenter {
 
 
 /// The card and player use one definition for library status icons and colors.
-enum TVVideoBadge: String {
+enum TVVideoBadge: String, CaseIterable {
     case watchLater, playlist, liked, disliked
     case watched, inProgress, membersOnly, shorts, upcoming, live, recording, deArrowTitle
 
@@ -129,13 +129,44 @@ enum TVVideoBadge: String {
         case .liked: return "library.favorites"
         case .disliked: return "action.dislike"
         case .watched: return "video.watchedBadge"
-        case .inProgress: return "video.progressHeading"
+        case .inProgress: return "video.inProgressBadge"
         case .membersOnly: return "video.membersOnly"
         case .shorts: return "video.shortsBadge"
         case .upcoming: return "video.upcomingBadge"
         case .live: return "video.liveBadge"
         case .recording: return "video.recordingBadge"
         case .deArrowTitle: return "settings.deArrow.title"
+        }
+    }
+
+    var helpLabelKey: String {
+        switch self {
+        case .liked: return "action.like"
+        case .playlist: return "player.helpPlaylistMembership"
+        default: return labelKey
+        }
+    }
+
+    var helpAppearanceKey: String {
+        switch self {
+        case .watchLater, .liked, .live, .upcoming: return "player.helpRed"
+        case .playlist: return "player.helpBlue"
+        case .disliked: return "player.helpGray"
+        case .deArrowTitle: return "player.helpDeArrowMeaning"
+        default: return "player.helpWhite"
+        }
+    }
+
+    @ViewBuilder
+    var icon: some View {
+        if self == .deArrowTitle {
+            Image(symbol)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 19, height: 19)
+        } else {
+            Image(systemName: symbol)
+                .foregroundStyle(color)
         }
     }
 
@@ -154,17 +185,7 @@ struct TVVideoBadges: View {
     var body: some View {
         HStack(spacing: 9) {
             ForEach(badges, id: \.self) { badge in
-                Group {
-                    if badge == .deArrowTitle {
-                        Image(badge.symbol)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 19, height: 19)
-                    } else {
-                        Image(systemName: badge.symbol)
-                            .foregroundStyle(badge.color)
-                    }
-                }
+                badge.icon
                 .accessibilityIdentifier(badge.accessibilityID)
                 .accessibilityLabel(Text(LocalizedStringKey(badge.labelKey)))
             }

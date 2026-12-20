@@ -100,8 +100,16 @@ enum TVPlayerHUDPreferences {
 
 enum TVSabrHUDPanel: Equatable {
     case menu, duration, skip, noticeDuration, playlist, description
+    case helpOSD, helpControls, helpDeArrow, helpSponsorBlock
     case chapters(fromMenu: Bool)
     case tracks(SabrPlayerOptionSection, fromMenu: Bool)
+
+    var isHelp: Bool {
+        switch self {
+        case .helpOSD, .helpControls, .helpDeArrow, .helpSponsorBlock: return true
+        default: return false
+        }
+    }
 
     var isChapterBrowser: Bool {
         if case .chapters = self { return true }

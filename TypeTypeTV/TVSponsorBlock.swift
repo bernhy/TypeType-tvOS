@@ -131,22 +131,38 @@ enum TVSponsorBlock {
                                 duration: Double) -> [TimelineMarker] {
         guard duration.isFinite, duration > 0,
               settings.sponsorBlockMode != "disabled" else { return [] }
-        return segments.compactMap { segment in
-            if segment.action == "poi", segment.startTime.isFinite,
-               segment.endTime.isFinite, segment.startTime == segment.endTime {
-                guard segment.startTime >= 0, segment.startTime <= duration,
-                      action(segment.category, settings: settings) != "disabled"
-                else { return nil }
-                let point = segment.startTime / duration
-                return TimelineMarker(start: point, end: point,
-                                      rgb: timelineColor(segment.category))
-            }
-            guard visible(segment, settings: settings, duration: duration),
-                  let range = bounds(segment, duration: duration) else { return nil }
-            return TimelineMarker(start: range.lowerBound / duration,
-                                  end: range.upperBound / duration,
+        return segments.compactMap {
+            timelineMarker($0, settings: settings, duration: duration)
+        }
+    }
+
+    static func timelineCategories(segments: [TVSponsorBlockSegment],
+                                   settings: TVServerSettings, duration: Double) -> [String] {
+        guard duration.isFinite, duration > 0,
+              settings.sponsorBlockMode != "disabled" else { return [] }
+        let present: Set<String> = Set(segments.compactMap { segment in
+            timelineMarker(segment, settings: settings, duration: duration) == nil
+                ? nil : segment.category
+        })
+        return categories.filter { present.contains($0) } + present.subtracting(categories).sorted()
+    }
+
+    private static func timelineMarker(_ segment: TVSponsorBlockSegment,
+                                       settings: TVServerSettings, duration: Double) -> TimelineMarker? {
+        if segment.action == "poi", segment.startTime.isFinite,
+           segment.endTime.isFinite, segment.startTime == segment.endTime {
+            guard segment.startTime >= 0, segment.startTime <= duration,
+                  action(segment.category, settings: settings) != "disabled"
+            else { return nil }
+            let point = segment.startTime / duration
+            return TimelineMarker(start: point, end: point,
                                   rgb: timelineColor(segment.category))
         }
+        guard visible(segment, settings: settings, duration: duration),
+              let range = bounds(segment, duration: duration) else { return nil }
+        return TimelineMarker(start: range.lowerBound / duration,
+                              end: range.upperBound / duration,
+                              rgb: timelineColor(segment.category))
     }
 
     static func shouldAutoSkip(_ segment: TVSponsorBlockSegment, settings: TVServerSettings,

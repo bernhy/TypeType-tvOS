@@ -78,7 +78,7 @@ struct TVSharedVideoGridSnapshot: Equatable {
 private struct TVSharedVideoGridEntry: Identifiable {
     let index: Int
     let video: VideoItem
-    var id: String { video.url }
+    let id: String
 }
 
 /// The card keeps the same native NavigationLink and focus binding for its
@@ -116,6 +116,7 @@ private struct TVSharedVideoGridTile: View {
                 api: api, video: video,
                 lookupMissingMetadata: lookupMissingMetadata
             )
+            .id(video.url)
         }
         .buttonStyle(TVRailButtonStyle())
         .focusEffectDisabled(true)
@@ -156,6 +157,7 @@ struct TVSharedVideoGrid: View, Equatable {
     let focus: FocusState<String?>.Binding
     let menu: TVHomeMenuCoordinator
     var headerReturnID: String? = nil
+    var focusIDsByURL: [String: String] = [:]
     let onReturnToList: (String) -> Void
     var onReturnedVideo: ((VideoItem) -> Void)? = nil
     let onLeftEdge: (String) -> Void
@@ -165,7 +167,12 @@ struct TVSharedVideoGrid: View, Equatable {
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.snapshot == rhs.snapshot && lhs.menu === rhs.menu &&
-            lhs.headerReturnID == rhs.headerReturnID
+            lhs.headerReturnID == rhs.headerReturnID &&
+            lhs.focusIDsByURL == rhs.focusIDsByURL
+    }
+
+    private func focusID(for video: VideoItem) -> String {
+        focusIDsByURL[video.url] ?? snapshot.focusPrefix + video.url
     }
 
     var body: some View {
@@ -176,11 +183,12 @@ struct TVSharedVideoGrid: View, Equatable {
             spacing: snapshot.rowSpacing
         ) {
             ForEach(snapshot.videos.enumerated().map {
-                TVSharedVideoGridEntry(index: $0.offset, video: $0.element)
+                TVSharedVideoGridEntry(index: $0.offset, video: $0.element,
+                    id: focusIDsByURL[$0.element.url] ?? $0.element.url)
             }) { entry in
                 TVSharedVideoGridTile(
                     entry: entry, api: api, focus: focus, menu: menu,
-                    focusID: snapshot.focusPrefix + entry.video.url,
+                    focusID: focusID(for: entry.video),
                     columns: snapshot.columns,
                     accessibilityPrefix: snapshot.accessibilityPrefix,
                     lookupMissingMetadata: snapshot.lookupMissingMetadata,
@@ -201,7 +209,7 @@ struct TVSharedVideoGrid: View, Equatable {
                 }
                 // LazyVGrid must see the focus depth on its direct child.
                 .modifier(TVFocusedVideoTileLayer(
-                    focus: focus, focusID: snapshot.focusPrefix + entry.video.url
+                    focus: focus, focusID: focusID(for: entry.video)
                 ))
             }
         }

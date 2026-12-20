@@ -379,6 +379,28 @@ private struct TVSabrPopupRows<Content: View>: View {
     }
 }
 
+/// Shared localized guide used by device settings and the player.
+enum TVRemoteControlGuide {
+    struct Row {
+        let action: String
+        let effect: String
+        init(_ action: String, _ effect: String) {
+            self.action = action
+            self.effect = effect
+        }
+    }
+    static let rows: [Row] = [
+        .init("settings.remote.pressUp", "settings.remote.effectChapters"),
+        .init("settings.remote.pressDown", "settings.remote.effectSeek"),
+        .init("settings.remote.pressHorizontal", "settings.remote.effectSkip"),
+        .init("settings.remote.swipeUp", "settings.remote.effectActions"),
+        .init("settings.remote.swipeHorizontal", "settings.remote.effectSelectAction"),
+        .init("settings.remote.swipeDown", "settings.remote.effectLeaveActions"),
+        .init("settings.remote.ok", "settings.remote.effectConfirm"),
+        .init("settings.remote.playPause", "settings.remote.effectPlayback")
+    ]
+}
+
 /// The HUD remains a passive remote-controlled surface. Only the open
 /// popup owns native focus and observes account membership.
 struct TVSabrHUDMenu: View {
@@ -386,6 +408,9 @@ struct TVSabrHUDMenu: View {
     let video: VideoItem
     let panel: TVSabrHUDPanel
     let chapterCount: Int
+    let originalTitle: String
+    let deArrowTitle: String?
+    let sponsorCategories: [String]
     @Binding var hudSeconds: Int
     @Binding var skipSeconds: Int
     @Binding var noticeSeconds: Int
@@ -407,6 +432,10 @@ struct TVSabrHUDMenu: View {
         case .duration: return "settings.hudDuration"
         case .skip: return "settings.skipLength"
         case .noticeDuration: return "settings.playerNoticeDuration"
+        case .helpOSD: return "player.helpOSD"
+        case .helpControls: return "player.helpControls"
+        case .helpDeArrow: return "player.helpDeArrow"
+        case .helpSponsorBlock: return "player.helpSponsorBlock"
         default: return "player.hudMenu"
         }
     }
@@ -428,13 +457,15 @@ struct TVSabrHUDMenu: View {
                 switch panel {
                 case .duration, .skip, .noticeDuration:
                     secondsRows
+                case .helpOSD, .helpControls, .helpDeArrow, .helpSponsorBlock:
+                    helpRows
                 default:
                     menuRows
                 }
             }
         }
         .padding(28)
-        .frame(width: 720)
+        .frame(width: panel.isHelp ? 920 : 720)
         .tvGlassPopup()
         .focusSection()
         .defaultFocus($focusedRow, preferredFocus, priority: .userInitiated)
@@ -458,8 +489,15 @@ struct TVSabrHUDMenu: View {
         case .skip:
             return "seconds.\(TVPlayerHUDPreferences.skipChoices.contains(skipSeconds) ? skipSeconds : 10)"
         case .noticeDuration: return "seconds.\(TVPlayerNoticePolicy.seconds(noticeSeconds))"
+        case .helpOSD: return "help.badge.watchLater"
+        case .helpControls: return "help.control.settings.remote.pressUp"
+        case .helpDeArrow: return "help.dearrow"
+        case .helpSponsorBlock: return sponsorCategories.first.map { "help.sponsor." + $0 } ?? "back"
         default:
-            return mainFocus == "chapters" && chapterCount == 0 ? "description" : mainFocus
+            if mainFocus == "chapters" && chapterCount == 0 { return "description" }
+            if mainFocus == "help-dearrow" && deArrowTitle == nil { return "help-osd" }
+            if mainFocus == "help-sponsorblock" && sponsorCategories.isEmpty { return "help-osd" }
+            return mainFocus
         }
     }
 
@@ -527,6 +565,30 @@ struct TVSabrHUDMenu: View {
             }
         }
         Divider().padding(.vertical, 3)
+        Text("player.helpGroup").font(.caption.weight(.semibold))
+            .foregroundStyle(TTTheme.muted)
+            .padding(.leading, 8)
+        row(TVL10n.value("player.helpOSD"), symbol: "questionmark.circle", id: "help-osd") {
+            mainFocus = "help-osd"
+            onPanel(.helpOSD)
+        }
+        row(TVL10n.value("player.helpControls"), symbol: "remote", id: "help-controls") {
+            mainFocus = "help-controls"
+            onPanel(.helpControls)
+        }
+        row(TVL10n.value("player.helpDeArrow"), symbol: "text.bubble", id: "help-dearrow",
+            enabled: deArrowTitle != nil) {
+            mainFocus = "help-dearrow"
+            onPanel(.helpDeArrow)
+        }
+        .opacity(deArrowTitle == nil ? 0.45 : 1)
+        row(TVL10n.value("player.helpSponsorBlock"), symbol: "paintpalette", id: "help-sponsorblock",
+            enabled: !sponsorCategories.isEmpty) {
+            mainFocus = "help-sponsorblock"
+            onPanel(.helpSponsorBlock)
+        }
+        .opacity(sponsorCategories.isEmpty ? 0.45 : 1)
+        Divider().padding(.vertical, 3)
         row(TVL10n.value("settings.hudDuration"), symbol: "timer", id: "duration",
             value: TVL10n.formatted("common.seconds", TVPlayerHUDPreferences.seconds(hudSeconds))) {
             mainFocus = "duration"
@@ -547,6 +609,79 @@ struct TVSabrHUDMenu: View {
             mainFocus = "debug"
             showDiagnostics.toggle()
         }
+    }
+
+    @ViewBuilder
+    private var helpRows: some View {
+        switch panel {
+        case .helpOSD:
+            ForEach(TVVideoBadge.allCases, id: \.self) { badge in
+                helpRow(id: "help.badge." + badge.rawValue) {
+                    badge.icon.frame(width: 42, alignment: .center)
+                    Text(LocalizedStringKey(badge.helpLabelKey)).font(.callout)
+                    Spacer(minLength: 10)
+                    Text(LocalizedStringKey(badge.helpAppearanceKey))
+                        .font(.caption).foregroundStyle(TTTheme.muted)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+        case .helpControls:
+            ForEach(TVRemoteControlGuide.rows, id: \.action) { entry in
+                helpRow(id: "help.control." + entry.action) {
+                    Text(LocalizedStringKey(entry.action))
+                        .font(.caption.weight(.semibold))
+                        .frame(width: 280, alignment: .leading)
+                    Text(LocalizedStringKey(entry.effect))
+                        .font(.callout)
+                    Spacer(minLength: 0)
+                }
+            }
+            helpRow(id: "help.control.touch") {
+                Text("settings.remote.touchHelp").font(.caption)
+            }
+        case .helpDeArrow:
+            helpRow(id: "help.dearrow") {
+                TVVideoBadge.deArrowTitle.icon
+                Text("player.helpDeArrowMeaning").font(.callout)
+            }
+            if let deArrowTitle {
+                helpRow(id: "help.dearrow.replacement") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("player.helpOriginalTitle").font(.caption).foregroundStyle(TTTheme.muted)
+                        Text(originalTitle).font(.callout)
+                        Text("player.helpReplacementTitle").font(.caption).foregroundStyle(TTTheme.muted)
+                        Text(deArrowTitle).font(.callout)
+                    }
+                }
+            }
+        case .helpSponsorBlock:
+            ForEach(sponsorCategories, id: \.self) { category in
+                helpRow(id: "help.sponsor." + category) {
+                    let rgb = TVSponsorBlock.timelineColor(category)
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color(red: Double((rgb >> 16) & 255) / 255,
+                                    green: Double((rgb >> 8) & 255) / 255,
+                                    blue: Double(rgb & 255) / 255))
+                        .frame(width: 42, height: 22)
+                    Text(LocalizedStringKey(TVSponsorBlock.titleKey(category))).font(.callout)
+                    Spacer(minLength: 0)
+                }
+            }
+        default: EmptyView()
+        }
+    }
+
+    private func helpRow<Content: View>(id: String,
+                                       @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 18, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(focusedRow == id ? Color.white.opacity(0.13) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8))
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focusedRow, equals: id)
+            .id(id)
     }
 
     private var watchLaterRow: some View {
