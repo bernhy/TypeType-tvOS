@@ -1013,7 +1013,17 @@ final class TypeTypeTVUITests: XCTestCase {
             hierarchy.lifetime = .keepAlways
             add(hierarchy)
             XCTFail("Global rail must return to the saved tile; actual focused buttons: \(actual)")
+            return
         }
+
+        // Restoring entry must not leave the secondary rail disabled or
+        // redirect normal native navigation after the handoff.
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(rail, timeout: 5),
+                      "The channel rail must be available again after restoration")
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(deep, timeout: 5),
+                      "The restored video must remain reachable from the channel rail")
     }
 
     func testChannelPageDisplaysCurrentSubscriptionState() throws {

@@ -78,7 +78,8 @@ struct TVSubscriptionsView: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 22), count: 3)
     private var visibleVideos: [VideoItem] { contentPreferences.displayed(videos) }
     private var preferredVideoID: String? {
-        guard let target = headerReturnVideoID ?? detailReturnVideoID ?? railReturnVideoID,
+        guard error == nil,
+              let target = headerReturnVideoID ?? detailReturnVideoID ?? railReturnVideoID,
               visibleVideos.contains(where: { $0.url == target }) else { return nil }
         return target
     }
@@ -93,10 +94,18 @@ struct TVSubscriptionsView: View {
 
     var body: some View {
         let entryVideoID = preferredVideoID
+        // The global rail and the secondary rail otherwise compete with the
+        // saved video during the same native focus update. Keep the two
+        // secondary/header regions out of that update until a video takes
+        // focus. First entry, explicit channel entry and normal moves are
+        // unaffected, including an empty/error state with no valid target.
+        let restoringGlobalVideo = directChannelURL == nil && focusRequest > 0 &&
+            handledFocusRequest != focusRequest && entryVideoID != nil
         HStack(alignment: .top, spacing: 25) {
             if directChannelURL == nil {
                 channelRail
                     .frame(width: 285)
+                    .disabled(restoringGlobalVideo)
                     .environment(\.isFocusEffectEnabled, false)
                     .focusEffectDisabled(true)
                     .focusSection()
@@ -257,6 +266,7 @@ struct TVSubscriptionsView: View {
                         )
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .disabled(restoringGlobalVideo)
                     if loadingVideos && videos.isEmpty {
                         ProgressView("settings.remoteLoading")
                             .frame(maxWidth: .infinity, minHeight: 160)
@@ -346,22 +356,18 @@ struct TVSubscriptionsView: View {
             .defaultFocus($focusedVideo, preferredVideoID,
                           priority: preferredVideoID == nil ? .automatic : .userInitiated)
             .task(id: focusRequest) {
-                guard focusRequest >= 0, handledFocusRequest != focusRequest else { return }
-                handledFocusRequest = focusRequest
+                guard focusRequest >= 0, handledFocusRequest != focusRequest,
+                      !Task.isCancelled else { return }
                 if let target = preferredVideoID {
-                    // A native default on the entire page can lose to the
-                    // nearer secondary rail. Reset only the mounted content
-                    // scope after making the saved target available.
+                    // Restore through the mounted native focus scope. Keep
+                    // its default registered until the engine reports focus;
+                    // a speculative FocusState write would consume the saved
+                    // target before UIKit completes the handoff.
                     scroll.scrollTo(target)
-                    await Task.yield()
-                    guard !Task.isCancelled,
-                          visibleVideos.contains(where: { $0.url == target }) else { return }
-                    detailReturnVideoID = target
-                    focusedSubscription = nil
                     resetFocus(in: channelContentFocusScope)
-                    focusedVideo = target
                     return
                 }
+                handledFocusRequest = focusRequest
                 await Task.yield()
                 guard !Task.isCancelled, focusedVideo == nil else { return }
                 if directChannelURL != nil {
@@ -393,6 +399,10 @@ struct TVSubscriptionsView: View {
             priority: entryVideoID == nil ? .automatic : .userInitiated
         )
         .background(TTTheme.ink)
+        // As in Settings, the global sidebar exclusively owns focus in
+        // preview. Right/Select activates the page before any channel or
+        // thumbnail can become a native directional destination.
+        .disabled(focusRequest < 0)
         .rememberListHeaderFocus($listHeaderFocus,
             context: api.metadataCacheScope + "|channel|" + (selectedChannelURL ?? "") +
                 (showingShorts ? "|shorts" : "|videos"),
@@ -466,8 +476,10 @@ struct TVSubscriptionsView: View {
         }
         .onChange(of: focusedVideo) { _, next in
             if next != nil {
-                // A native re-entry has completed. Don't leave a sticky
-                // user-initiated default active over the header controls.
+                // Consume an entry request only when a video reports focus,
+                // re-enabling the channel/header controls in the same update.
+                // Don't keep a sticky default over normal native navigation.
+                if focusRequest >= 0 { handledFocusRequest = focusRequest }
                 detailReturnVideoID = nil
                 railReturnVideoID = nil
             }
