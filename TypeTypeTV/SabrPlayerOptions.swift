@@ -71,6 +71,7 @@ struct SabrPlayerOptions: View {
             TVSabrPopupRows(maxHeight: popupRowsMaxHeight, scrollTarget: scrollTarget) {
                 optionRows
             }
+            .id(qualityCodec)
         }
         .padding(28)
         .frame(width: popupWidth)
@@ -342,39 +343,47 @@ enum SabrStreamSizeLabel {
     }
 }
 
-/// Keep short menus compact and long menus natively scrollable. Measure
-/// only the content inside an open popup, not the player or its timeline.
+/// Keep short menus compact and long menus natively scrollable. The
+/// requested row's identity belongs to SwiftUI's scroll layout, rather than
+/// an imperative scrollTo call racing a panel's change in content height.
 private struct TVSabrPopupRows<Content: View>: View {
     let maxHeight: CGFloat
     let scrollTarget: String?
     let content: Content
     @State private var contentHeight: CGFloat = 0
+    @State private var position: ScrollPosition
 
     init(maxHeight: CGFloat, scrollTarget: String?, @ViewBuilder content: () -> Content) {
         self.maxHeight = maxHeight
         self.scrollTarget = scrollTarget
         self.content = content()
+        _position = State(initialValue: Self.initialPosition(scrollTarget))
+    }
+
+    private static func initialPosition(_ target: String?) -> ScrollPosition {
+        // The Close/Back controls live in the header, outside the scroll view.
+        guard let target, target != "back", target != "close" else {
+            return ScrollPosition(idType: String.self)
+        }
+        return ScrollPosition(id: target, anchor: .center)
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) { content }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // Leave room for tvOS's focused button lift.
-                    .padding(8)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
-                        contentHeight = $0
-                    }
-            }
-            .scrollIndicators(.visible)
-            .frame(height: min(maxHeight, contentHeight > 0 ? contentHeight : maxHeight))
-            .task(id: scrollTarget) {
-                if let scrollTarget {
-                    await Task.yield()
-                    proxy.scrollTo(scrollTarget)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) { content }
+                .scrollTargetLayout()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // Leave room for tvOS's focused button lift.
+                .padding(8)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                    contentHeight = $0
                 }
-            }
+        }
+        .scrollPosition($position, anchor: .center)
+        .scrollIndicators(.visible)
+        .frame(height: min(maxHeight, contentHeight > 0 ? contentHeight : maxHeight))
+        .onChange(of: scrollTarget) { _, target in
+            position = Self.initialPosition(target)
         }
     }
 }
@@ -463,6 +472,9 @@ struct TVSabrHUDMenu: View {
                     menuRows
                 }
             }
+            // Do not carry the content height or scroll offset of a short
+            // help/settings panel into the long hamburger menu on Back.
+            .id(panel)
         }
         .padding(28)
         .frame(width: panel.isHelp ? 920 : 720)

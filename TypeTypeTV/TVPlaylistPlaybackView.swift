@@ -98,7 +98,7 @@ enum TVPlayerHUDPreferences {
     }
 }
 
-enum TVSabrHUDPanel: Equatable {
+enum TVSabrHUDPanel: Hashable {
     case menu, duration, skip, noticeDuration, playlist, description
     case helpOSD, helpControls, helpDeArrow, helpSponsorBlock
     case chapters(fromMenu: Bool)
