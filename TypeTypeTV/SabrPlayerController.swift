@@ -261,6 +261,7 @@ final class SabrPlayerController: ObservableObject {
     @Published private(set) var playerNotices = TVPlayerNoticeStack()
     @Published private(set) var availableSubtitles: [SabrBootstrap.Subtitle] = []
     @Published private(set) var seekStoryboards: [TVSeekStoryboard] = []
+    @Published private(set) var chapters: [TVVideoChapter] = []
     @Published private(set) var selectedSubtitleURL: String?
     @Published private(set) var subtitleCues: [SabrCaptionCue] = []
     @Published private(set) var subtitleError: String?
@@ -434,11 +435,12 @@ final class SabrPlayerController: ObservableObject {
                               positionMs: Int64?, reusing: SabrSeekReuse?,
                               initialBootstrap: SabrBootstrap? = nil) {
         let countsKey = api.accountIdentityScope + "|" + video.url
+        let sameVideo = reactionCountsKey == countsKey
         if reactionCountsKey != countsKey {
             reactionCounts = TVVideoReactionCounts()
             reactionCountsKey = countsKey
         }
-        stop(preservingSessionId: reusing?.sessionId)
+        stop(preservingSessionId: reusing?.sessionId, preservingChapters: sameVideo)
         liveWindow = nil
         durationMs = 0
         #if DEBUG
@@ -481,7 +483,7 @@ final class SabrPlayerController: ObservableObject {
         }
     }
 
-    func stop(preservingSessionId: String? = nil) {
+    func stop(preservingSessionId: String? = nil, preservingChapters: Bool = false) {
         playbackEpoch &+= 1
         cancelAudioSwitch()
         abandonEarlyRecovery()
@@ -506,6 +508,7 @@ final class SabrPlayerController: ObservableObject {
         subtitleInventoryTask = nil
         availableSubtitles = []
         seekStoryboards = []
+        if !preservingChapters, !chapters.isEmpty { chapters = [] }
         sponsorLookupTask?.cancel()
         sponsorLookupTask = nil
         subtitleCues = []
@@ -1610,6 +1613,9 @@ final class SabrPlayerController: ObservableObject {
                       self.currentAPI?.accountIdentityScope == scoped.accountIdentityScope
                 else { return }
                 self.seekStoryboards = stream.previewFrames ?? []
+                let chapters = self.isLivePlayback ? [] :
+                    TVChapterTimeline.normalized(stream.streamSegments ?? [])
+                if self.chapters != chapters { self.chapters = chapters }
                 let counts = TVVideoReactionCounts(stream: stream)
                 if self.reactionCounts != counts { self.reactionCounts = counts }
                 if video.title == video.id, let title = stream.title, !title.isEmpty {

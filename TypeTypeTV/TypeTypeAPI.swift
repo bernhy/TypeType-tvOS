@@ -229,6 +229,103 @@ struct TVSeekStoryboard: Decodable, Equatable {
     }
 }
 
+/// Creator-supplied macro markers, separate from SponsorBlock intervals.
+/// Go exposes whole seconds and may omit the independent preview image.
+struct TVVideoChapter: Decodable, Equatable, Identifiable {
+    let title: String
+    let startMs: Int64
+    let previewUrl: String?
+    var id: Int64 { startMs }
+
+    private enum CodingKeys: String, CodingKey {
+        case title, startTimeSeconds, previewUrl
+    }
+
+    init(title: String, startMs: Int64, previewUrl: String? = nil) {
+        self.title = title
+        self.startMs = startMs
+        self.previewUrl = previewUrl
+    }
+
+    // A broken individual chapter must not prevent stream metadata from
+    // being decoded. Discard invalid values during normalization.
+    init(from decoder: Decoder) throws {
+        guard let fields = try? decoder.container(keyedBy: CodingKeys.self) else {
+            self.init(title: "", startMs: -1)
+            return
+        }
+        let seconds = (try? fields.decode(Int64.self, forKey: .startTimeSeconds)) ?? -1
+        let (milliseconds, overflow) = seconds.multipliedReportingOverflow(by: 1_000)
+        self.init(title: (try? fields.decode(String.self, forKey: .title)) ?? "",
+                  startMs: overflow ? -1 : milliseconds,
+                  previewUrl: try? fields.decode(String.self, forKey: .previewUrl))
+    }
+}
+
+enum TVChapterTimeline {
+    static func normalized(_ chapters: [TVVideoChapter]) -> [TVVideoChapter] {
+        var byStart: [Int64: TVVideoChapter] = [:]
+        for chapter in chapters {
+            let title = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard chapter.startMs >= 0, !title.isEmpty else { continue }
+            if byStart[chapter.startMs] == nil {
+                byStart[chapter.startMs] = TVVideoChapter(
+                    title: title, startMs: chapter.startMs, previewUrl: chapter.previewUrl)
+            }
+        }
+        return byStart.values.sorted { $0.startMs < $1.startMs }
+    }
+
+    static func playable(_ chapters: [TVVideoChapter], durationMs: Int64,
+                         live: Bool) -> [TVVideoChapter] {
+        guard !live, durationMs > 0 else { return [] }
+        if let last = chapters.last, last.startMs < durationMs { return chapters }
+        return Array(chapters.prefix { $0.startMs < durationMs })
+    }
+
+    /// Input is normalized once when the metadata arrives. A position before
+    /// the first chapter has no active chapter (do not invent an intro).
+    static func index(in chapters: [TVVideoChapter], at positionMs: Int64) -> Int? {
+        var low = 0
+        var high = chapters.count
+        while low < high {
+            let middle = low + (high - low) / 2
+            if chapters[middle].startMs <= positionMs { low = middle + 1 }
+            else { high = middle }
+        }
+        return low == 0 ? nil : low - 1
+    }
+
+    /// Only same-origin public proxy requests or trusted YouTube artwork.
+    /// The special image route is reserved for the seek sprite sheets.
+    static func previewURL(_ value: String?, origin: URL) -> URL? {
+        guard let value, !value.isEmpty,
+              let parts = URLComponents(string: value),
+              parts.user == nil, parts.password == nil else { return nil }
+        let relative = parts.scheme == nil && parts.host == nil && value.hasPrefix("/api/proxy?")
+        let sameOrigin = parts.scheme == origin.scheme &&
+            parts.host?.lowercased() == origin.host?.lowercased() && parts.port == origin.port
+        if (relative || sameOrigin), parts.path == "/api/proxy",
+           let nested = parts.queryItems?.first(where: { $0.name == "url" })?.value {
+            return proxyURL(nested, origin: origin)
+        }
+        return proxyURL(value, origin: origin)
+    }
+
+    private static func proxyURL(_ value: String, origin: URL) -> URL? {
+        guard let parts = URLComponents(string: value), parts.scheme == "https",
+              parts.user == nil, parts.password == nil,
+              parts.port == nil || parts.port == 443,
+              let host = parts.host?.lowercased(),
+              host == "ytimg.com" || host.hasSuffix(".ytimg.com"),
+              let remote = parts.url else { return nil }
+        var proxy = URLComponents(url: origin.appendingPathComponent("api")
+            .appendingPathComponent("proxy"), resolvingAgainstBaseURL: false)
+        proxy?.queryItems = [URLQueryItem(name: "url", value: remote.absoluteString)]
+        return proxy?.url
+    }
+}
+
 struct StreamInfo: Decodable {
     let id: String?
     let title: String?
@@ -251,6 +348,7 @@ struct StreamInfo: Decodable {
     var isShortFormContent: Bool? = nil
     var subtitles: [SabrBootstrap.Subtitle]? = nil
     var previewFrames: [TVSeekStoryboard]? = nil
+    var streamSegments: [TVVideoChapter]? = nil
     var thumbnailUrl: String? = nil
 }
 

@@ -303,6 +303,7 @@ struct TVSabrHUDMenu: View {
     let api: TypeTypeAPI
     let video: VideoItem
     let panel: TVSabrHUDPanel
+    let chapterCount: Int
     @Binding var hudSeconds: Int
     @Binding var skipSeconds: Int
     @Binding var showDiagnostics: Bool
@@ -369,7 +370,8 @@ struct TVSabrHUDMenu: View {
         case .duration: return "seconds.\(TVPlayerHUDPreferences.seconds(hudSeconds))"
         case .skip:
             return "seconds.\(TVPlayerHUDPreferences.skipChoices.contains(skipSeconds) ? skipSeconds : 10)"
-        default: return mainFocus
+        default:
+            return mainFocus == "chapters" && chapterCount == 0 ? "duration" : mainFocus
         }
     }
 
@@ -393,6 +395,13 @@ struct TVSabrHUDMenu: View {
 
     @ViewBuilder
     private var menuRows: some View {
+        if chapterCount > 0 {
+            row(TVL10n.value("player.chapters"), symbol: "list.bullet.rectangle",
+                id: "chapters", value: String(chapterCount)) {
+                mainFocus = "chapters"
+                onPanel(.chapters)
+            }
+        }
         row(TVL10n.value("settings.hudDuration"), symbol: "timer", id: "duration",
             value: TVL10n.formatted("common.seconds", TVPlayerHUDPreferences.seconds(hudSeconds))) {
             mainFocus = "duration"

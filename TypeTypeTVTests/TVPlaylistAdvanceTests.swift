@@ -89,7 +89,7 @@ final class TVPlaylistAdvanceTests: XCTestCase {
     }
 
     func testHUDMenuBackReturnsToMenuBeforeReturningToPlayback() {
-        for panel in [TVSabrHUDPanel.duration, .skip, .playlist, .description] {
+        for panel in [TVSabrHUDPanel.duration, .skip, .playlist, .description, .chapters] {
             XCTAssertEqual(panel.backTarget, .menu)
         }
         XCTAssertNil(TVSabrHUDPanel.menu.backTarget)

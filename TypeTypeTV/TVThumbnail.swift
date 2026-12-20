@@ -23,6 +23,21 @@ enum TVThumbnailDecoder {
         ) else { return nil }
         return UIImage(cgImage: image)
     }
+
+    // Sprite coordinates refer to the original image, not a downsampled
+    // thumbnail. Keep the same 4096px bound as the existing seek loader.
+    static func decodeStoryboardPage(_ data: Data) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Int,
+              let height = props[kCGImagePropertyPixelHeight] as? Int,
+              (1...4096).contains(width), (1...4096).contains(height),
+              width * height <= 8_388_608,
+              let image = CGImageSourceCreateImageAtIndex(source, 0, [
+                kCGImageSourceShouldCacheImmediately: true
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: image)
+    }
 }
 
 /// A decoded UIImage is immutable after its CGImage-backed creation and can
@@ -171,7 +186,8 @@ private actor TVThumbnailWorkPool {
     private let maximumConcurrent = 4
 
     func image(key: String, request: URLRequest, origin: URL,
-               firstParty: Bool, pixels: Int) async -> TVThumbnailDecoded? {
+               firstParty: Bool, pixels: Int, storyboard: Bool = false,
+               serverOnly: Bool = false) async -> TVThumbnailDecoded? {
         let subscriber = UUID()
         let task: Task<TVThumbnailDecoded?, Never>
         if var existing = pending[key] {
@@ -187,7 +203,7 @@ private actor TVThumbnailWorkPool {
                 } else {
                     result = await Self.download(
                         request: request, origin: origin, firstParty: firstParty,
-                        pixels: pixels
+                        pixels: pixels, storyboard: storyboard, serverOnly: serverOnly
                     )
                 }
                 await TVThumbnailWorkPool.shared.release()
@@ -235,18 +251,20 @@ private actor TVThumbnailWorkPool {
     }
 
     private nonisolated static func download(
-        request: URLRequest, origin: URL, firstParty: Bool, pixels: Int
+        request: URLRequest, origin: URL, firstParty: Bool, pixels: Int,
+        storyboard: Bool, serverOnly: Bool
     ) async -> TVThumbnailDecoded? {
         do {
             let session = firstParty ? TVNetwork.session(for: origin) : URLSession.shared
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse,
                   http.statusCode == 200, data.count <= 8_000_000,
-                  let image = TVThumbnailDecoder.decode(
-                    data, maximumDimension: pixels
-                  ) else {
-                return nil
-            }
+                  !serverOnly || (http.url?.scheme == origin.scheme &&
+                    http.url?.host?.lowercased() == origin.host?.lowercased() &&
+                    http.url?.port == origin.port) else { return nil }
+            let image = storyboard ? TVThumbnailDecoder.decodeStoryboardPage(data) :
+                TVThumbnailDecoder.decode(data, maximumDimension: pixels)
+            guard let image else { return nil }
             return TVThumbnailDecoded(image: image)
         } catch {
             // A failed thumbnail must never block browsing or video playback.
@@ -429,6 +447,107 @@ struct TVThumbnail: View {
     }
 }
 
+
+/// Separate small sprite cache: visiting the chapter browser must not
+/// evict the player's current seek-preview pages. The ordinary chapter
+/// artwork shares the bounded thumbnail cache and worker pool.
+@MainActor
+private final class TVChapterSpriteMemory {
+    static let shared = TVChapterSpriteMemory()
+    let cache = NSCache<NSString, UIImage>()
+
+    private init() {
+        cache.countLimit = 3
+        cache.totalCostLimit = 32 * 1_048_576
+    }
+}
+
+/// Created exclusively inside the open chapter browser. Visibility gates
+/// network work even when the lazy rail realizes offscreen focus targets.
+struct TVChapterArtwork: View {
+    let primary: URL?
+    let storyboard: TVSeekStoryboard.Frame?
+    let seekPage: UIImage?
+    let origin: URL
+    @State private var visible = false
+    @State private var bitmap: UIImage?
+
+    private struct RequestKey: Equatable {
+        let visible: Bool
+        let primary: URL?
+        let storyboard: TVSeekStoryboard.Frame?
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.55)
+            if let bitmap {
+                Image(uiImage: bitmap)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Image(systemName: "film")
+                    .font(.system(size: 38))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+        }
+        .clipped()
+        .accessibilityHidden(true)
+        .onScrollVisibilityChange(threshold: 0.1) { visible = $0 }
+        .task(id: RequestKey(visible: visible, primary: primary, storyboard: storyboard)) {
+            guard visible else { bitmap = nil; return }
+            await load()
+        }
+        .onDisappear { bitmap = nil }
+    }
+
+    @MainActor
+    private func fetch(_ url: URL, sprite: Bool) async -> UIImage? {
+        let key = (sprite ? url.absoluteString + "#chapter-sprite" :
+            TVThumbnailRequestPolicy.cacheKey(url: url, pixels: 512)) as NSString
+        let cache = sprite ? TVChapterSpriteMemory.shared.cache :
+            TVThumbnailMemory.shared.configuredCache()
+        if let image = cache.object(forKey: key) { return image }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.httpShouldHandleCookies = false
+        request.setValue("image/jpeg,image/png,image/webp,image/avif", forHTTPHeaderField: "Accept")
+        guard let decoded = await TVThumbnailWorkPool.shared.image(
+            key: (key as String) + "#chapter-server", request: request, origin: origin,
+            firstParty: true, pixels: 512, storyboard: sprite, serverOnly: true
+        ), !Task.isCancelled, let cg = decoded.image.cgImage else { return nil }
+        cache.setObject(decoded.image, forKey: key, cost: cg.bytesPerRow * cg.height)
+        return decoded.image
+    }
+
+    @MainActor
+    private func load() async {
+        bitmap = nil
+        if let primary, let image = await fetch(primary, sprite: false),
+           !Task.isCancelled {
+            bitmap = image
+            return
+        }
+        guard !Task.isCancelled, let storyboard else { return }
+        let page: UIImage?
+        if let seekPage { page = seekPage }
+        else { page = await fetch(storyboard.url, sprite: true) }
+        guard !Task.isCancelled, let cg = page?.cgImage,
+              storyboard.x + storyboard.width <= cg.width,
+              storyboard.y + storyboard.height <= cg.height,
+              let cropped = cg.cropping(to: CGRect(x: storyboard.x, y: storyboard.y,
+                width: storyboard.width, height: storyboard.height)),
+              let context = CGContext(data: nil, width: storyboard.width, height: storyboard.height,
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        // Copy the small cell so an offscreen card cannot retain a huge
+        // sprite page indirectly through CGImage's shared backing store.
+        context.draw(cropped, in: CGRect(x: 0, y: 0, width: storyboard.width,
+                                         height: storyboard.height))
+        if let image = context.makeImage() { bitmap = UIImage(cgImage: image) }
+    }
+}
 
 /// A stable UIKit thumbnail surface reserved for the SABR startup poster.
 /// Unlike regular video-card thumbnails, its decoded image is never added to

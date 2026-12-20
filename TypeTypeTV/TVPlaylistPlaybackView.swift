@@ -67,7 +67,7 @@ enum TVPlayerHUDPreferences {
 }
 
 enum TVSabrHUDPanel: Equatable {
-    case menu, duration, skip, playlist, description
+    case menu, duration, skip, playlist, description, chapters
 
     var backTarget: Self? { self == .menu ? nil : .menu }
 }

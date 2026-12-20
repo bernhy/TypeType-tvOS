@@ -2,6 +2,63 @@ import XCTest
 @testable import TypeTypeTV
 
 final class SabrSeekTargetPolicyTests: XCTestCase {
+    func testCreatorChaptersDecodeSortAndIgnoreInvalidOrDuplicateStarts() throws {
+        let metadata = try JSONDecoder().decode(StreamInfo.self, from: Data("""
+        {"title":"Example","streamSegments":[
+          {"title":" Middle ","startTimeSeconds":10,"previewUrl":"https://i.ytimg.com/vi/test/1.jpg"},
+          {"title":"Intro","startTimeSeconds":0},
+          {"title":"Duplicate","startTimeSeconds":10},
+          {"title":"End","startTimeSeconds":20},
+          {"title":"Negative","startTimeSeconds":-1},
+          {"title":"Overflow","startTimeSeconds":9223372036854775807},
+          {"title":" ","startTimeSeconds":4},
+          {"title":"Bad timestamp","startTimeSeconds":"no"},
+          null
+        ]}
+        """.utf8))
+        let chapters = TVChapterTimeline.normalized(metadata.streamSegments ?? [])
+        XCTAssertEqual(metadata.title, "Example")
+        XCTAssertEqual(chapters.map(\.startMs), [0, 10_000, 20_000])
+        XCTAssertEqual(chapters.map(\.title), ["Intro", "Middle", "End"])
+        XCTAssertEqual(chapters[1].previewUrl, "https://i.ytimg.com/vi/test/1.jpg")
+        XCTAssertEqual(TVChapterTimeline.playable(chapters, durationMs: 20_000, live: false),
+                       Array(chapters.prefix(2)))
+        XCTAssertTrue(TVChapterTimeline.playable(chapters, durationMs: 30_000, live: true).isEmpty)
+        XCTAssertTrue(TVChapterTimeline.playable(chapters, durationMs: 0, live: false).isEmpty)
+    }
+
+    func testChapterAtExactBoundaryAndScrubTarget() {
+        let chapters = [TVVideoChapter(title: "First", startMs: 3_000),
+                        TVVideoChapter(title: "Second", startMs: 12_000)]
+        XCTAssertNil(TVChapterTimeline.index(in: [], at: 0))
+        XCTAssertNil(TVChapterTimeline.index(in: chapters, at: 2_999))
+        XCTAssertEqual(TVChapterTimeline.index(in: chapters, at: 3_000), 0)
+        XCTAssertEqual(TVChapterTimeline.index(in: chapters, at: 11_999), 0)
+        XCTAssertEqual(TVChapterTimeline.index(in: chapters, at: 12_000), 1)
+        XCTAssertEqual(TVChapterTimeline.index(in: chapters, at: Int64.max), 1)
+    }
+
+    func testChapterImagesGoThroughTypeTypeInsteadOfExternalURLs() throws {
+        let origin = try XCTUnwrap(URL(string: "https://typetype.example"))
+        let raw = "https://i.ytimg.com/vi/test/1.jpg?rs=preview"
+        let url = try XCTUnwrap(TVChapterTimeline.previewURL(raw, origin: origin))
+        XCTAssertEqual(url.host, origin.host)
+        XCTAssertEqual(url.path, "/api/proxy")
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first?.value, raw)
+        XCTAssertNil(TVChapterTimeline.previewURL(nil, origin: origin))
+        XCTAssertNil(TVChapterTimeline.previewURL("https://i.ytimg.com.evil.example/a.jpg", origin: origin))
+        XCTAssertNil(TVChapterTimeline.previewURL("http://i.ytimg.com/a.jpg", origin: origin))
+        XCTAssertNil(TVChapterTimeline.previewURL("https://user@i.ytimg.com/a.jpg", origin: origin))
+        XCTAssertNil(TVChapterTimeline.previewURL("//i.ytimg.com/a.jpg", origin: origin))
+        XCTAssertNil(TVChapterTimeline.previewURL("/api/proxy?url=https://evil.example/a.jpg", origin: origin))
+        let relative = url.path + "?" + (url.query ?? "")
+        XCTAssertEqual(TVChapterTimeline.previewURL(relative, origin: origin), url)
+        XCTAssertEqual(TVChapterTimeline.previewURL(url.absoluteString, origin: origin), url)
+        XCTAssertNil(TVChapterTimeline.previewURL(
+            "https://evil.example/api/proxy?url=https://i.ytimg.com/a.jpg", origin: origin))
+    }
+
     func testStoryboardSelectsSpriteCellAndUsesOnlyServerProxy() throws {
         let board = TVSeekStoryboard(urls: [
             "https://i.ytimg.com/sb/example/storyboard/0.jpg?sigh=one",

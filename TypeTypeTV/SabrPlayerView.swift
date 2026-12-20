@@ -36,7 +36,9 @@ struct SabrPlayerView: View {
     @State private var revealIndex = 0
     @State private var optionsVisible = false
     @State private var hudPanel: TVSabrHUDPanel?
-    @State private var hudMenuFocus = "duration"
+    @State private var hudMenuFocus = "chapters"
+    @State private var chapterBrowserChapters: [TVVideoChapter] = []
+    @State private var chapterBrowserInitialID: Int64 = 0
     @State private var hudSelection: TVPlayerHUDSelection?
     @State private var timelineTargetMs: Int64?
     @State private var storyboardPages: [URL: UIImage] = [:]
@@ -205,10 +207,58 @@ struct SabrPlayerView: View {
     private func backFromHUDPanel() {
         guard let hudPanel else { return }
         self.hudPanel = hudPanel.backTarget
+        if hudPanel == .chapters { chapterBrowserChapters = [] }
         if self.hudPanel == nil {
             hudSelection = .menu
             reveal()
         }
+    }
+
+    private var playableChapters: [TVVideoChapter] {
+        // Keep chapter labels and tick drawing in the fade-out, but avoid
+        // chapter work in the mounted, fully hidden HUD.
+        guard hudVisibility.phase != .hidden else { return [] }
+        return TVChapterTimeline.playable(engine.chapters, durationMs: engine.durationMs,
+                                          live: engine.isLivePlayback)
+    }
+
+    private var playbackChapterPosition: Int64 {
+        let seconds = engine.playbackSeconds()
+        guard seconds.isFinite, seconds >= 0,
+              seconds < Double(Int64.max) / 1_000 else { return 0 }
+        return Int64(seconds * 1_000)
+    }
+
+    private var selectedChapterTitle: String? {
+        guard let target = timelineTargetMs else { return nil }
+        let chapters = playableChapters
+        return TVChapterTimeline.index(in: chapters, at: target).map { chapters[$0].title }
+    }
+
+    private func openHUDPanel(_ panel: TVSabrHUDPanel) {
+        if panel == .chapters {
+            let chapters = playableChapters
+            guard let first = chapters.first else { return }
+            // Keep the focus target and collection stable while playback
+            // advances. Only the now-playing badge follows the actual clock.
+            chapterBrowserChapters = chapters
+            chapterBrowserInitialID = TVChapterTimeline.index(in: chapters,
+                at: playbackChapterPosition).map { chapters[$0].id } ?? first.id
+        }
+        hudPanel = panel
+    }
+
+    private func confirmChapter(_ chapter: TVVideoChapter) {
+        guard hudPanel == .chapters, engine.failure == nil, !engine.isLivePlayback,
+              engine.durationMs > 0, chapter.startMs < engine.durationMs else { return }
+        hudPanel = nil
+        chapterBrowserChapters = []
+        hudSelection = nil
+        timelineTargetMs = nil
+        // The very same absolute seek as the timeline and remote transport.
+        // Do not open a new video, change queue state or pause playback.
+        engine.seek(api: api, video: video, toMs: chapter.startMs)
+        reveal()
     }
 
     private func openChannelFromHUD(_ channel: TVPlayerChannelRoute) {
@@ -466,25 +516,53 @@ struct SabrPlayerView: View {
     }
 
     @ViewBuilder
-    private func storyboardPreview(_ frame: TVSeekStoryboard.Frame,
-                                   width: CGFloat, fraction: Double) -> some View {
-        if let page = storyboardPages[frame.url]?.cgImage,
+    private func storyboardPreview(_ frame: TVSeekStoryboard.Frame?,
+                                   chapterTitle: String?, width: CGFloat, fraction: Double) -> some View {
+        if let frame, let page = storyboardPages[frame.url]?.cgImage,
            frame.x + frame.width <= page.width, frame.y + frame.height <= page.height,
            let crop = page.cropping(to: CGRect(x: frame.x, y: frame.y,
-                                             width: frame.width, height: frame.height)) {
+                                              width: frame.width, height: frame.height)) {
             let previewWidth = min(224, width)
             let previewHeight = previewWidth * CGFloat(frame.height) / CGFloat(frame.width)
-            let x = max(0, min(width - previewWidth, width * CGFloat(fraction) - previewWidth / 2))
-            Image(uiImage: UIImage(cgImage: crop))
-                .resizable()
-                .frame(width: previewWidth, height: previewHeight)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.7), lineWidth: 2))
-                .shadow(radius: 8)
+            let labelWidth = chapterTitle == nil ? previewWidth : min(360, width)
+            let x = max(0, min(width - labelWidth, width * CGFloat(fraction) - labelWidth / 2))
+            VStack(spacing: 5) {
+                Image(uiImage: UIImage(cgImage: crop))
+                    .resizable()
+                    .frame(width: previewWidth, height: previewHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.7), lineWidth: 2))
+                    .shadow(radius: 8)
+                if let chapterTitle {
+                    seekChapterLabel(chapterTitle)
+                }
+            }
+                .frame(width: labelWidth)
+                .fixedSize(horizontal: false, vertical: true)
                 .offset(x: x, y: -previewHeight - 105)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
+        } else if let chapterTitle {
+            let labelWidth = min(360, width)
+            let x = max(0, min(width - labelWidth, width * CGFloat(fraction) - labelWidth / 2))
+            seekChapterLabel(chapterTitle)
+                .frame(width: labelWidth)
+                .offset(x: x, y: -105)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
+    }
+
+    private func seekChapterLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 20, weight: .medium))
+            .foregroundStyle(.white)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 7))
     }
 
     private var sponsorTimeline: some View {
@@ -502,6 +580,8 @@ struct SabrPlayerView: View {
         }
         let scrubbing = timelineTargetMs != nil
         let live = engine.isLivePlayback
+        let chapters = playableChapters
+        let chapterTitle = selectedChapterTitle
         return GeometryReader { geometry in
             let width = geometry.size.width
             Canvas { context, size in
@@ -550,8 +630,29 @@ struct SabrPlayerView: View {
             }
             .clipShape(Capsule())
             .overlay(alignment: .topLeading) {
-                if let frame = selectedStoryboardFrame {
-                    storyboardPreview(frame, width: width, fraction: fraction)
+                if !chapters.isEmpty, duration > 0 {
+                    Canvas { context, size in
+                        var marks = Path()
+                        var lastX: CGFloat = -10
+                        for chapter in chapters where chapter.startMs > 0 {
+                            let x = size.width * CGFloat(Double(chapter.startMs) / 1_000 / duration)
+                            // Very short adjacent chapters may share one
+                            // visual tick; their actual seek targets stay exact.
+                            guard x - lastX >= 3 else { continue }
+                            marks.move(to: CGPoint(x: x, y: 1))
+                            marks.addLine(to: CGPoint(x: x, y: size.height - 1))
+                            lastX = x
+                        }
+                        context.stroke(marks, with: .color(.white.opacity(0.65)), lineWidth: 1.5)
+                    }
+                    .frame(height: 8)
+                    .offset(y: -9)
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if scrubbing {
+                    storyboardPreview(selectedStoryboardFrame, chapterTitle: chapterTitle,
+                                      width: width, fraction: fraction)
                 }
             }
         }
@@ -594,11 +695,11 @@ struct SabrPlayerView: View {
                 let counts = engine.reactionCounts
                 HStack(spacing: 7) {
                     Image(systemName: symbol)
-                        .font(.system(size: 24, weight: .medium))
-                        .frame(minWidth: 32, minHeight: 36)
+                        .font(.system(size: 22, weight: .medium))
+                        .frame(minWidth: 28, minHeight: 28)
                     if let count = counts.label(dislike: dislike, estimated: estimated, compact: true) {
                         Text(count)
-                            .font(.system(size: 20, weight: .medium))
+                            .font(.system(size: 18, weight: .medium))
                             .monospacedDigit()
                             .lineLimit(1)
                     }
@@ -608,19 +709,46 @@ struct SabrPlayerView: View {
                 .accessibilityValue(Text(counts.label(dislike: dislike, estimated: estimated) ?? ""))
             } else if action == .menu {
                 Image(systemName: symbol)
-                    .font(.system(size: 24, weight: .medium))
-                    .frame(minWidth: 32, minHeight: 36)
+                    .font(.system(size: 22, weight: .medium))
+                    .frame(minWidth: 28, minHeight: 28)
                     .accessibilityLabel(Text(label))
             } else {
                 Label(label, systemImage: symbol)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
         .foregroundStyle(selected ? Color.black : (reacted ? TTTheme.accent : Color.white))
         .background(selected ? Color.white : Color.clear,
                     in: RoundedRectangle(cornerRadius: 8))
         .scaleEffect(selected ? 1.06 : 1)
+    }
+
+    private var hudActionRow: some View {
+        HStack(spacing: 20) {
+            hudAction(.menu)
+            if showsReactions {
+                hudAction(.like)
+                hudAction(.dislike)
+            }
+            Spacer(minLength: 0)
+            if let playlist {
+                Text(playlist.progressLabel)
+                    .font(.system(size: 20, weight: .medium))
+                if playlist.onPrevious != nil {
+                    hudAction(.previous)
+                }
+                if playlist.onNext != nil {
+                    hudAction(.next)
+                }
+            }
+        }
+        .font(.system(size: 20))
+        .foregroundStyle(.white.opacity(0.9))
+        // The single native remote capture owns click and swipe
+        // input. Highlight only the selected logical HUD action.
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var playbackHUDContent: some View {
@@ -652,54 +780,41 @@ struct SabrPlayerView: View {
                 }
             }
             Spacer()
-            VStack(spacing: 20) {
-                HStack(spacing: 20) {
-                    hudAction(.menu)
-                    if showsReactions {
-                        hudAction(.like)
-                        hudAction(.dislike)
-                    }
-                    Spacer(minLength: 0)
-                    if let playlist {
-                        Text(playlist.progressLabel)
-                            .font(.callout.weight(.medium))
-                        if playlist.onPrevious != nil {
-                            hudAction(.previous)
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                VStack(spacing: 20) {
+                    HStack(spacing: 18) {
+                        Text(engine.state).font(.callout).lineLimit(1)
+                            .layoutPriority(1)
+                        let chapters = playableChapters
+                        if let index = TVChapterTimeline.index(in: chapters, at: playbackChapterPosition) {
+                            Text(TVL10n.formatted("player.chapterStatus", index + 1,
+                                chapters.count, chapters[index].title))
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.82))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .layoutPriority(-1)
                         }
-                        if playlist.onNext != nil {
-                            hudAction(.next)
+                        Spacer(minLength: 0)
+                        if hudShowDiagnostics && engine.diskCacheBytes > 0 {
+                            Text(TVL10n.formatted("player.cache", engine.diskCacheBytes / 1_048_576))
+                                .font(.caption).foregroundStyle(.white.opacity(0.8))
+                            let aheadSeconds = max(0, Double(engine.cachedThroughMs) / 1_000
+                                                   - engine.playbackSeconds())
+                            Text(TVL10n.formatted("player.ahead", Int(aheadSeconds)))
+                                .font(.caption).foregroundStyle(.white.opacity(0.8))
+                            let audioAhead = max(0, Double(engine.cachedAudioThroughMs) / 1_000
+                                                 - engine.playbackSeconds())
+                            let videoRetained = max(0, Double(engine.retainedVideoThroughMs) / 1_000
+                                                    - engine.playbackSeconds())
+                            Text(verbatim: "A/V: \(Int(audioAhead))/\(Int(videoRetained)) s")
+                                .font(.caption).foregroundStyle(.white.opacity(0.8))
+                            let readyAhead = max(0, Double(engine.rendererReadyThroughMs) / 1_000
+                                                 - engine.playbackSeconds())
+                            Text(TVL10n.formatted("player.rendererAhead", Int(readyAhead)))
+                                .font(.caption).foregroundStyle(.white.opacity(0.8))
                         }
                     }
-                }
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.9))
-                // The single native remote capture owns click and swipe
-                // input. Highlight only the selected logical HUD action.
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                HStack(spacing: 18) {
-                    Text(engine.state).font(.callout)
-                    Spacer()
-                    if hudShowDiagnostics && engine.diskCacheBytes > 0 {
-                        Text(TVL10n.formatted("player.cache", engine.diskCacheBytes / 1_048_576))
-                            .font(.caption).foregroundStyle(.white.opacity(0.8))
-                        let aheadSeconds = max(0, Double(engine.cachedThroughMs) / 1_000
-                                               - engine.playbackSeconds())
-                        Text(TVL10n.formatted("player.ahead", Int(aheadSeconds)))
-                            .font(.caption).foregroundStyle(.white.opacity(0.8))
-                        let audioAhead = max(0, Double(engine.cachedAudioThroughMs) / 1_000
-                                             - engine.playbackSeconds())
-                        let videoRetained = max(0, Double(engine.retainedVideoThroughMs) / 1_000
-                                                - engine.playbackSeconds())
-                        Text(verbatim: "A/V: \(Int(audioAhead))/\(Int(videoRetained)) s")
-                            .font(.caption).foregroundStyle(.white.opacity(0.8))
-                        let readyAhead = max(0, Double(engine.rendererReadyThroughMs) / 1_000
-                                             - engine.playbackSeconds())
-                        Text(TVL10n.formatted("player.rendererAhead", Int(readyAhead)))
-                            .font(.caption).foregroundStyle(.white.opacity(0.8))
-                    }
-                }
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
                     HStack(spacing: 20) {
                         Text(timelineTargetMs.map(timelineTime) ?? engine.timeLabel())
                             .monospacedDigit()
@@ -710,7 +825,6 @@ struct SabrPlayerView: View {
                             .frame(width: engine.durationMs >= 3_600_000 ? 140 : 105)
                     }
                 }
-
             }
         }
         // Physical-screen insets, independent of navigation container.
@@ -719,6 +833,14 @@ struct SabrPlayerView: View {
         .padding(.horizontal, 80)
         .padding(.top, 68)
         .padding(.bottom, 84)
+        // Use the existing bottom inset as an overlay. This does not
+        // participate in layout and leaves the timeline at exactly its
+        // established physical-screen position.
+        .overlay(alignment: .bottom) {
+            hudActionRow
+                .padding(.horizontal, 80)
+                .padding(.bottom, 24)
+        }
         .background(
             LinearGradient(
                 colors: [.black.opacity(0.8), .clear, .clear, .black.opacity(0.9)],
@@ -942,15 +1064,32 @@ struct SabrPlayerView: View {
                     switch hudPanel {
                     case .menu, .duration, .skip:
                         TVSabrHUDMenu(api: api, video: video, panel: hudPanel,
+                            chapterCount: playableChapters.count,
                             hudSeconds: $hudSeconds, skipSeconds: $skipSeconds,
                             showDiagnostics: $hudShowDiagnostics, mainFocus: $hudMenuFocus,
-                            onPanel: { self.hudPanel = $0 },
+                            onPanel: openHUDPanel,
                             onBack: backFromHUDPanel,
                             onNotice: { engine.postPlayerNotice($0) },
                             onOpenChannel: openChannelFromHUD)
                         .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
                         .padding(.leading, 80)
-                        .padding(.bottom, 218)
+                        .padding(.bottom, 174)
+                    case .chapters:
+                        // Only the open rail follows playback's chapter
+                        // boundary, even when the buffered engine is idle.
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            TVSabrChapterBrowser(chapters: chapterBrowserChapters,
+                                initialID: chapterBrowserInitialID,
+                                activeID: TVChapterTimeline.index(in: chapterBrowserChapters,
+                                    at: playbackChapterPosition).map { chapterBrowserChapters[$0].id },
+                                origin: api.origin, storyboards: engine.seekStoryboards,
+                                seekPages: storyboardPages, onSelect: confirmChapter,
+                                onBack: backFromHUDPanel)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
+                        .padding(.bottom, 174)
                     case .playlist:
                         TVPlaylistPickerView(api: api, video: video,
                             onSaved: { message in
@@ -1063,6 +1202,7 @@ struct SabrPlayerView: View {
                 hudSelection = nil
                 optionsVisible = false
                 hudPanel = nil
+                chapterBrowserChapters = []
                 timelineTargetMs = nil
             }
         }
