@@ -845,7 +845,7 @@ final class SabrService: @unchecked Sendable {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         req.setValue(pathForError == "segment" ? "*/*" : "application/json", forHTTPHeaderField: "Accept")
-        req.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        req.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
         if let boundAccount {
             guard let token = boundAccount.authorizationToken, boundAccount.isCurrentAccount else {
                 throw CancellationError()

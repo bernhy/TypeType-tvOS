@@ -1,93 +1,61 @@
 # TypeType tvOS
 
-Native, GPL-3.0 Apple TV client for [TypeType](https://github.com/TypeType-Video/TypeType), based on the Android TV reference (dev branch, 2026-11-13).
+A native, open-source Apple TV client for [TypeType](https://github.com/TypeType-Video/TypeType), developed from the TypeType Android TV reference.
 
-**Release candidate (2026-12-20)** — The [server compatibility review](docs/CAPABILITIES.md#typetype-v1241) covers TypeType Go v1.24.1. Check the [CI run for the commit being built](https://github.com/bernhy/TypeType-tvOS/actions?query=branch%3Amain) and the [device checklist](docs/TEST_1_24.md). Live playback still needs verification on a physical Apple TV.
+**Version 1.24.1** targets the TypeType **Go server v1.24.1**. Client release versions track the server compatibility checkpoint, not a promise of complete web or Android feature parity.
 
+## Download and install
 
-## Attribution and third-party licenses
+- [GitHub Releases](https://github.com/bernhy/TypeType-tvOS/releases) — unsigned ARM64 Apple TV IPA and SHA-256 checksum, when published by CI.
+- Requires **Apple TV 4K (2017 or later)** running **tvOS 26.0 or later**, and a reachable TypeType Go instance. Apple TV HD and the legacy server are not supported.
+- The IPA is a real device Release build, **not signed and not directly installable**. You must sign it for your own Apple developer account and registered device. No Apple certificate, private key or provisioning profile is distributed.
+- See **[Signing and installation guide](docs/SIGNING.md)** for signing the release IPA or building and signing from source with Xcode.
 
-This application's original code is GPL-3.0 (see [LICENSE](LICENSE)).
-The direct fMP4 parser and CoreMedia sample construction in
-[`TypeTypeTV/SabrDirect/`](TypeTypeTV/SabrDirect/) were adapted from
-[`TypeType-Video/TypeType-tvOS`](https://github.com/TypeType-Video/TypeType-tvOS)
-(`TypeTypePlayerKit`) under the **Mozilla Public License 2.0**.
-The upstream-derived source files retain MPL-2.0 SPDX headers and source
-attribution; their source-level changes remain subject to MPL-2.0.
-The original MPL text is included at [`LICENSES/MPL-2.0.txt`](LICENSES/MPL-2.0.txt).
-The rest of the player (SABR session, track coordination, seeking, UI)
-is developed in this project. Thanks to the upstream TypeType developers.
+This is not an App Store distribution. The simulator ZIP from [GitHub Actions](https://github.com/bernhy/TypeType-tvOS/actions) is separate and cannot be installed on a physical Apple TV.
 
-## Device and architecture decisions
+## Features
 
-- Support **Apple TV 4K first generation (2017) or newer**; Apple TV HD is out of scope. Minimum deployment target: **tvOS 26.0**.
-- **Current Go server only; no modifications to TypeType Server**. YouTube uses the existing TypeType **SABR API v1** directly. No HLS-bridge changes or server-side transcoding.
-- **Hardware-aware codec selection:** `VTIsHardwareDecodeSupported` filters automatic representations, and software-allowed selection is OFF by default. Actual decoding is managed by `AVSampleBufferVideoRenderer`; its public API does **not** certify whether a particular frame was decoded in hardware. This is not the former explicit VT session hardware requirement.
-- Use public Apple APIs (SwiftUI, CoreMedia, AVFoundation, VideoToolbox, URLSession, Keychain).
+- Native SwiftUI sidebar, focus navigation, full-card zoom/lighting, paginated recommendations, Continue Watching, search with filters and suggestions, subscriptions and subscription groups, channels, public playlists, details and comments.
+- Account-synced Watch Later, likes/dislikes, playlists, history and progress, including removing videos from history; configurable Library layout, blocking, content visibility, DeArrow and SponsorBlock.
+- Native Top Shelf Continue Watching extension, account switching, guest login where supported and device-code pairing.
+- **Native YouTube VOD playback via SABR:** hardware-aware codec selection, direct fMP4 demux, Apple compressed-sample audio/video renderers, bounded disk cache, cache-aware seeking, subtitle and audio/video selection, playlists, chapters and seek thumbnails.
+- Custom playback OSD with SponsorBlock segments and actual buffered-range display, chapter browser, direct video/audio/subtitle selectors, reactions, library/status badges, description, channel and playlist actions, configurable skip distance, OSD/notification duration and diagnostics. In-player help explains badges, remote gestures, DeArrow and SponsorBlock.
+- Opt-in, authenticated foreground remote reception: open videos and entire playlists, queue items, play, pause and seek via the TypeType remote API. The web sender UI is upstream work and is not supplied by this client. The system media remote also advertises appropriate playback/seek commands where available.
+- German, English, French and Spanish interface via a single Xcode String Catalog; the System language option follows Apple TV.
+- HTTPS by default, explicit local HTTP opt-in, per-origin Keychain token storage, explicit certificate approval for untrusted HTTPS instances, and visible offline/retry states.
 
-## Current feature / API support
+## Playback and known limitations
 
-For a detailed current Go-server-to-tvOS implementation matrix, explicit native-vs-server settings, limits, performance notes and latest CI status, see **[docs/CAPABILITIES.md](docs/CAPABILITIES.md)**. The chronological [implementation status](docs/IMPLEMENTATION_STATUS.md) and [hardware test checklist](TESTING.md) are maintained separately.
+YouTube VOD normally uses the TypeType SABR API directly without an HLS bridge or server-side transcoding. The native pipeline sends compressed samples to Apple's video/audio renderers using a shared clock, with bounded seek preroll and a lookahead cache. The default VOD forward/back targets are 600/120 seconds, subject to server availability, bitrate and the 1024 MiB cache cap; these targets are not proof that the full interval is cached. Automatic selection prefers hardware-supported codecs, and the software-decoding override is off by default.
 
-## Implemented so far
+**Live YouTube playback is experimental and not verified on real hardware.** The app probes live SABR and falls back to native HLS if no usable SABR selection is offered. Compatible non-YouTube streams may use AVPlayer. An upstream/server or proxy issue blocked successful live testing in the development deployment. See [implementation status](docs/IMPLEMENTATION_STATUS.md#experimental-live-playback) for the diagnostic notes. 4K/HDR, decoder combinations and additional Apple TV generations also need broader hardware validation.
 
-- SwiftUI TV navigation and Android-inspired visual language: dark ink background, TypeType red accent, thumbnail-first recommendation grid, collapsible icon sidebar and stable tvOS focus navigation. Home "Ansehen fortsetzen" is a **single horizontal shelf**: four visible card slots, with additional server history pages loaded as the Siri Remote moves right. The full History stays in Library. Blocked-content Unblock rows highlight as a whole and keyword buttons are reachable via Siri Remote. Channel/public playlist tiles zoom and brighten their lower info pane without white borders. Channel avatars appear in video details and the SABR OSD; channel banners (or a blurred avatar) sit behind the channel controls.
-- HTTPS by default; HTTP is offered explicitly for local/private hosts only. The connection screen uses the native URL keyboard and separates hostname from protocol.
-- Self-signed HTTPS certificates are rejected until the user reviews their subject, chain and SHA-256 fingerprint and explicitly pins that certificate to the exact origin in Keychain. Changing it prompts again.
-- Same-origin thumbnails use the same pinned server connection; a bounded in-memory thumbnail cache reduces redundant requests. External CDN images keep Apple's standard TLS checks.
-- Guest login when supported, device-code account pairing, and per-origin Keychain token storage.
-- Hardware codec indicators for H.264, HEVC, VP9 and AV1; maximum resolution setting; software-decoding override.
-- **Native YouTube SABR player:** bootstrap/session/combined window/targeted prefetch/media fragments, direct in-memory ISO BMFF demux (`avc1`/`hvc1`/`vp09`/`av01`), compressed samples sent directly to Apple video/audio renderers with independently scheduled A/V feeding and a shared clock. Play/pause, quality/audio selection and seek with keyframe preroll are supported.
-- Live YouTube playback probes SABR first and falls back to native HLS when the bootstrap offers no playable combination. Compatible non-YouTube sources also use AVPlayer.
-- Multilingual interface using Apple's single Xcode String Catalog (TypeTypeTV/Localizable.xcstrings), with semantic keys, dynamic language discovery and an in-app language picker. German is the default; English, French and Spanish are included. See LOCALIZATION.md.
-- CI validates translations, builds unsigned simulator and Apple TV targets and runs native contract, playback and tvOS UI tests.
+The client does not implement every web/Android feature, including live chat, background remote wake, persistent remote queues and all account administration tools. The [server compatibility matrix](docs/CAPABILITIES.md) details supported routes, scope and limitations.
 
-## Technical playback path
+## Build from source
 
-TypeType Server SABR session and segments → Swift SABR transport + cache → in-memory fMP4 box and sample parser (`moof`/`traf`/`trun`/`tfdt`) → compressed `CMSampleBuffer` → `AVSampleBufferVideoRenderer` + `AVSampleBufferAudioRenderer` → shared `AVSampleBufferRenderSynchronizer`.
+On a Mac (or macOS VM) with Xcode 26.2 or newer and the matching tvOS SDK:
 
-**Seeking:** For nonzero positions the server is asked for up to 5 seconds of bounded compressed preroll while playback and audio begin at the exact requested target. Video samples before that target are marked `DoNotDisplay` so reference frames can be decoded without flashing old pictures. This targets the reported 10–20-second post-seek video freeze. A November 17 hardware test reported immediate A/V sync after seeking; seek latency under different codecs, network conditions and hardware generations is not yet established.
+```sh
+brew install xcodegen
+git clone https://github.com/bernhy/TypeType-tvOS.git
+cd TypeType-tvOS
+git checkout v1.24.1
+xcodegen generate
+open TypeTypeTV.xcodeproj
+```
 
+For physical devices, configure a unique bundle identifier for each target, a shared App Group, and your own development team. Follow the [signing guide](docs/SIGNING.md). The Xcode project, icon assets and embedded Git revision are generated; do not commit personal signing credentials or generated files.
 
-## Still required for a production release
+## Build and verification
 
-- Broader Apple TV 4K (2017+) testing of long VOD sessions, Siri Remote touch/directional presses, seek across fragment boundaries, *actual filled* buffer depth, offline resilience and error recovery. Basic A/V stability and prompt post-seek sync have been observed on hardware.
-- VP9/AV1, HEVC/HDR, 4K/60 and decoder profile/frame-rate validation on the appropriate real hardware.
-- Interactive endscreens, live chat, expanded queue/shuffle/repeat controls, additional focus/accessibility refinement and broader Android feature parity. SponsorBlock categories, skip overlays and account settings are implemented; their behavior, as well as subtitle and audio/quality controls, still requires broader live-device validation. Writing to playlists and Watch Later is implemented.
-- Validate the implemented session refresh/resume, multi-window forward prefetch and cache-aware seeking against real SABR windows to achieve the larger configured buffer target when the server allows it; collect long-run resource measurements, then add signing/distribution.
+[GitHub Actions](https://github.com/bernhy/TypeType-tvOS/actions) checks the localization catalog, builds the simulator app and unsigned Debug/Release Apple TV device targets, and runs native contract, unit and tvOS UI tests, including isolated native-focus regressions. A release is published only after those checks succeed. The CI status is not a substitute for real-device playback or integration testing.
 
-In Debug builds, `TypeType SABR STARTUP` logs elapsed milliseconds from a start/seek action: `bootstrapMs`, `sessionMs`, `audioQueuedMs`, `videoQueuedMs`, `clockMs` and `displayReadyMs`. A value of `-1` means that milestone was not reached. `clock-started` and `display-ready` appear separately (after ten seconds, `display-timeout` is reported). Queued audio is **not** first audible sound, and display-layer readiness is **not** a guaranteed first visible-frame timestamp. Routine selection, seeking and buffering logs remain Debug-only; actionable repair/failure/recovery records remain in Release. The high-frequency renderer probe and display-readiness polling are now opt-in even in Debug (`typetype.sabrVerboseDiagnostics` UserDefaults boolean, default off). Apple's `AudioFormatDescription` console warnings are system output and cannot be removed by deleting TypeType NSLog calls. See [TESTING.md](TESTING.md) for the checklist.
+- [Signing and installation](docs/SIGNING.md)
+- [Server compatibility and capabilities](docs/CAPABILITIES.md)
+- [Implementation status and live-playback diagnostics](docs/IMPLEMENTATION_STATUS.md)
+- [Localization](LOCALIZATION.md)
 
-## Build on GitHub
+## License and attribution
 
-On push to `main`/`dev`, [GitHub Actions](https://github.com/bernhy/TypeType-tvOS/actions) uses a public-repository free `macos-26` runner, Xcode 26.2, XcodeGen and a matching tvOS Simulator. Its ZIP artifact is an **unsigned simulator app**, not a device-installable IPA. It also runs the full native contract/unit and tvOS UI test suites.
-
-## Build locally on a Mac / macOS VM
-
-    brew install xcodegen
-    xcodegen generate
-    open TypeTypeTV.xcodeproj
-
-For a physical Apple TV, set a unique `PRODUCT_BUNDLE_IDENTIFIER` in `project.yml`, select your Apple Development Team and sign/pair in Xcode. Never commit signing identities, passwords, session tokens or cookies.
-
-## License and upstream reference
-
-The application's own code is GNU GPL v3 (LICENSE). Direct fMP4 parser files adapted from the official TypeType-tvOS client are MPL-2.0; see the attribution section above and LICENSES/MPL-2.0.txt. The tvOS code is a native API implementation, not a cross-compilation of Android Kotlin/Media3.
-
-### SABR buffer boundaries and accurate reporting
-
-The Go server limits its SABR windows and internal cache; the client treats the returned window as authoritative. VOD defaults to a 600-second local forward target, a 120-second back-buffer setting and a 1024 MiB disk cache cap. The target is not a guarantee of downloaded media. Cached-through reporting uses the shorter of contiguous audio/video track coverage. Existing saved preferences are preserved; live forward/back targets remain 12/15 seconds.
-
-These changes require no TypeType Server modifications. Multi-window ahead-of-playback scheduling remains to be validated separately on real SABR sessions.
-
-## Local server transport
-
-Local HTTP is an explicit opt-in and unencrypted, including account traffic. The build declares NSAllowsLocalNetworking rather than globally disabling ATS. HTTPS normally uses system chain verification; a user may review and approve a non-trusted leaf certificate SHA-256 fingerprint for exactly one origin. ATS may still reject unsupported TLS configurations, so real-device self-signed certificate testing is required. Changing the leaf certificate requires explicit reconfirmation. No automatic trust-all setting exists.
-
-### Two-stage SABR lookahead (experimental)
-
-The pipeline separates the network/disk-cache producer from the audio/video decoder consumer. For sequential window discovery the producer uses the contiguous metadata frontier and empty advertised ranges, so a cache hit cannot suppress required descriptors. The first VOD window targets four seconds plus up to five seconds of seek preroll; subsequent requests target at most 20 seconds independently of the local lookahead. Media is downloaded with at most two concurrent segment requests per prefetch batch. A bounded metadata mailbox scales with the configured forward goal. Combined audio/video bitrate and actual forward-cache bytes limit the local target, reserving 35% of disk capacity for past media and bursts. Played fragments are preferred for eviction. Actual filled buffer depth and outage resilience still require real-device validation.
-
-## App branding
-
-App version **0.1** and minimum **tvOS 26.0** are defined in `project.yml`. The Apple TV icon and top shelf art use the [official TypeType TV-mark SVG](https://github.com/TypeType-Video/TypeType-Frontend/blob/main/apps/web/public/logo.svg), preserved at `assets/TypeType-logo.svg`. `xcodegen generate` invokes `scripts/generate-app-icons.swift` via the project pre-generation command to rasterize the red mark as layered tvOS app icon assets. The generated PNGs are ignored by git. Do not manually edit generated PNGs.
+This application's own code is licensed under the GNU GPL v3 ([LICENSE](LICENSE)). The direct fMP4 parser and CoreMedia sample construction in [TypeTypeTV/SabrDirect](TypeTypeTV/SabrDirect/) were adapted from the upstream [TypeType-Video/TypeType-tvOS](https://github.com/TypeType-Video/TypeType-tvOS) (`TypeTypePlayerKit`) under the Mozilla Public License 2.0. Upstream-derived files retain their MPL-2.0 SPDX headers and attribution; see [LICENSES/MPL-2.0.txt](LICENSES/MPL-2.0.txt). The SABR session, track coordination, seeking and UI are developed in this project. Thanks to the TypeType developers.

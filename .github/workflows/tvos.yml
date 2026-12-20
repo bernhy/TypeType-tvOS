@@ -4,6 +4,11 @@ on:
     branches: [main, dev, experiment/home-performance-focus-20261120]
   pull_request:
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a new unsigned IPA release after all checks pass (main only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -155,6 +160,20 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
+      - name: Package verified unsigned Apple TV Release IPA
+        if: github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+        run: |
+          bash scripts/package-unsigned-ipa.sh \
+            "$RUNNER_TEMP/typetype-release-build/Build/Products/Release-appletvos/TypeTypeTV.app" \
+            "$GITHUB_WORKSPACE/release-assets"
+      - name: Upload unsigned IPA and SHA-256 checksum
+        if: github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+        uses: actions/upload-artifact@v6
+        with:
+          name: TypeTypeTV-device-release
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
       - name: Export first-run UI screenshots
         if: always()
         run: |
@@ -178,3 +197,40 @@ jobs:
           path: tvos-ui-screenshots
           if-no-files-found: warn
           retention-days: 7
+
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out verified release source
+        uses: actions/checkout@v5
+      - name: Download verified device artifact
+        uses: actions/download-artifact@v7
+        with:
+          name: TypeTypeTV-device-release
+          path: release-assets
+      - name: Publish new version and assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          shasum -a 256 -c SHA256SUMS.txt
+          files=(TypeType-tvOS-*-unsigned.ipa)
+          test "${#files[@]}" -eq 1
+          ipa="${files[0]}"
+          version="${ipa#TypeType-tvOS-}"
+          version="${version%-unsigned.ipa}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          notes="../docs/releases/$version.md"
+          test -f "$notes"
+          # Never move an existing tag or overwrite an existing release.
+          existing_tag="$(git ls-remote --tags origin "refs/tags/$tag")"
+          test -z "$existing_tag"
+          gh release create "$tag" "$ipa" SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "TypeType tvOS $version" --notes-file "$notes"

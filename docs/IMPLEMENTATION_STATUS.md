@@ -7,16 +7,36 @@
 > commit once CI verifies the code (a commit cannot reference its own SHA).
 > Partial implementations stay open, with progress noted separately.
 
-## v1.24.0 — 2026-12-19
+## v1.24.1 release checkpoint — 2026-12-20
 
-- Code: [x] server capability-gated AI filter, estimated dislikes, library layout, feed progress/generation, link routing, safer playlist membership, cached SABR quality/start hints and end-screen metadata reuse.
-- Code: [~] foreground, account-scoped opt-in send-to-TV queue; web remote playback controls and persistent/background queue not included.
-- Verified: [ ] current tvOS CI and physical Apple TV.
-- [Release analysis](CAPABILITIES.md#typetype-v1240) and [hardware checklist](TEST_1_24.md). Subsequent verification should record the actual client revision and device results.
+- Server target: official TypeType Go v1.24.1; see [route audit and capabilities](CAPABILITIES.md#typetype-v1241). The app and Top Shelf extension share version 1.24.1.
+- Present in main: account-backed Library layout, deletion of all history viewings for the exact URL, focus-preserving removal, recommendation pagination, offline/retry display, remote open/playlist/queue/play/pause/seek, native Top Shelf, chapter browser and seek labels, direct track selection, badges and in-player help, buffered-range timeline and device-local OSD preferences.
+- Developer-confirmed on physical Apple TV: normal VOD playback/seek, offline and focus fixes, remote API commands, OSD/chapter/track menus and help; basic history deletion, Web UI removal and Continue Watching removal. Full repeated-history, deep pagination, progress/Top Shelf and server-error scenarios still need representative validation.
+- Latest pre-release CI: [run 50657952229](https://github.com/bernhy/TypeType-tvOS/actions/runs/50657952229), commit `75e42c1`. Localization and unsigned simulator/device Debug and Release builds passed; 499 native tests executed with seven skipped and no failures. One UI test still expected the remote-control guide in device settings after its move to OSD help; the release revision updates that test and must pass its own CI. Isolated focus tests were not reached in the failing run.
+- Release distribution: unsigned physical-device IPA with SHA-256 checksum; publication requires the current commit's green CI. See [signing guide](SIGNING.md).
+
+## Experimental live playback
+
+The native SABR live path is present in main, but successful live playback, DVR and HLS fallback remain **unverified on physical Apple TV**. The Go server may only advertise the live SABR path for broadcasts with a selectable video representation above 1080p (see the [current server implementation](https://github.com/TypeType-Video/TypeType-Server/blob/e987b435a7c3703354637ecffab94e41c17b4246/internal/api/live_sabr.go)). Such a stream may also offer a lower hardware-compatible representation. Keep native HLS fallback for broadcasts with no usable live SABR selection.
+
+- Probe SABR only for confirmed live playback, pass the fetched bootstrap into the existing player and use HLS if no suitable selection exists.
+- Live session requests set `isLive`, use the actual `startTimeMs` and live window coordinates for bounded seeks; do not query VOD history, SponsorBlock or end screens.
+- Existing native renderer, hardware-aware selection and recovery/buffer policies remain. Validate live edge, timestamp alignment, uninterrupted A/V, moving DVR range, seek, pause/resume, outage and end-of-live on actual hardware.
+- Compare a currently running 1440p/2160p broadcast (with the device's hardware limit unchanged) and a 1080p-only broadcast. Test several minutes, seek backward, pause/resume and seek forward. Collect LIVE probe/start and SABR errors without sharing signed media URLs or tokens.
+
+### Live validation blocker and diagnostics
+
+During development, a stream playable on YouTube could not be played through TypeType; an HLS request returned HTTP 200 with `text/html`. The initial HLS API-prefix correction is retained. The server can emit root-relative signed child manifest paths such as `/streams/hls-manifest?token=…`, while the initial request uses `/api`. A reverse-proxy/frontend fallback may return HTML rather than a playlist. Verify request path, redirects, content type and the `#EXTM3U` response before attributing failure to decoding. Fix any confirmed server/reverse-proxy path issue upstream rather than rewriting signed tokens or adding a tvOS-only playlist proxy. No server changes are included here.
+
+The HLS startup poster is non-interactive, displays loading, and checks actual playback-clock advancement on the current item, including refreshed URLs. It reports failure after 25 seconds without playback once an item is installed; retry obtains a fresh manifest. Initial live HLS skips VOD settings/resume/history/SponsorBlock work. Live hardware testing remains outstanding.
+
+## Playback diagnostics
+
+Debug startup logs (`TypeType SABR STARTUP`) report bootstrap, session, audio/video queued, clock-start and display-readiness milestones; `-1` denotes a milestone not reached. Queued audio and display readiness are not guaranteed audible/visible output. Routine probes remain Debug-only, and high-frequency diagnostics are opt-in (`typetype.sabrVerboseDiagnostics`, default off). Actionable repair/failure/recovery records remain in Release. The 600/120 second VOD targets are bounded by server windows, combined track bitrate and the configured disk-cache cap; report contiguous overlapping audio/video availability, not merely requested buffer length.
 
 ## Scope and conventions
 
-- Historical reference: TypeType Server, Android, and Frontend **main** branches (2026-11-16). Current compatibility checkpoint: official Server **v1.19.1** with tvOS `main` at `e4d44d462620`; see [CAPABILITIES.md](CAPABILITIES.md).
+- Historical reference: TypeType Server, Android, and Frontend **main** branches (2026-11-16). The current compatibility checkpoint is Go v1.24.1 (above); the older sections are historical.
 - **Code**: `[x]` means feature implementation is committed; `[ ]` means open or partial.
 - **Verified**: `[x]` means the combined CI build/tests passed; `[ ]` means still unverified.
 - `CI pending` in Notes means code exists but validation is outstanding.
@@ -25,7 +45,7 @@
   known API-version limitations in the Notes column.
 - Distinguish a setting stored via `/settings` from an effect actually applied to tvOS.
 
-## Current main checkpoint — 2026-11-24
+## Historical checkpoint — 2026-11-24
 
 - **Server:** Official TypeType Server v1.19.1 exposes and persists `watchedThresholdPercent`. A monorepo `v1.19.1` checkout can have **older component gitlinks**; build/install the actual matching component tag and verify the API response. The live v1.19.1 test returned `0`; GET/PUT tests with `52` and `0` succeeded on physical Apple TV.
 - **Watch threshold / progress:** `0` means last minute for videos longer than 60 s, otherwise 90%; explicit 50–100% supported. Shared policy applies to badges, resume and complete restart; Shorts restart from zero, live excludes VOD progress badges. Missing server field uses a 90% compatibility fallback. `main` fixes include `878c4fe9` and `72ac9231` (settings navigation/write correction), `e4d44d46` (audio-bitrate display; no streaming-path changes).
@@ -36,7 +56,7 @@
 
 For the complete supported/partial/not-shipped matrix and performance rationale, see **[CAPABILITIES.md](CAPABILITIES.md)**. The legacy 2026-11-17 tables below are retained as a chronology; an unchecked older QA row should not be mistaken for a statement that the feature is missing from today's code.
 
-## Planned work
+## Historical implementation tracker
 
 | ID | Code | Verified | Feature | Implementation commits | Notes |
 | --- | --- | --- | --- | --- | --- |
@@ -99,7 +119,7 @@ separate validation.
 podcasts, courses, comment images and voice replies, and global blocked entries.
 CI covers contracts, but does not prove the presence of these upstream data.
 
-**Latest confirmed passing combined checkpoint:** `6c1256b` —
+**Historical passing combined checkpoint:** `6c1256b` —
 [GitHub Actions #44111404428](https://github.com/bernhy/TypeType-tvOS/actions/runs/44111404428)
 (2026-11-17). The user also confirmed those blocked-content, channel-tile
 and navigation fixes on physical Apple TV. New Home resume-only behavior and
@@ -123,9 +143,9 @@ remains **open, unmerged and under review**.
 - Compact playlist and favorite badges in thumbnail metadata: `13b21db8` (follow-up `dad2969d`).
 - Playlist picker shown over existing video UI: `0e6a4f0`.
 
-## Current CI test regression — 2026-11-22
+## Historical CI test regression — 2026-11-22
 
-- The **350 unit/contract tests are passing**. The failing UI assertion is `testContentSettingsLeftFromSubnavigationRevealsMainSettings` at line 314 (2026-11-22 baseline): after Left to the global Settings icon, it required Right to focus the Settings category, whereas native focus can enter the first setting control directly. The follow-up test accepts either native entry *only when it can subsequently navigate between the category and first control*. This is not a blanket test skip. See [test diagnostics](../TESTING.md).
+- The **350 unit/contract tests are passing**. The failing UI assertion is `testContentSettingsLeftFromSubnavigationRevealsMainSettings` at line 314 (2026-11-22 baseline): after Left to the global Settings icon, it required Right to focus the Settings category, whereas native focus can enter the first setting control directly. The follow-up test accepts either native entry *only when it can subsequently navigate between the category and first control*. This is not a blanket test skip.
 - Do not infer from the one UI failure that SABR startup is broken. The same baseline built simulator and Apple TV Debug/Release and passed the transport tests.
 
 ## API audit notes
@@ -135,3 +155,7 @@ remains **open, unmerged and under review**.
 - Do not equate local Apple TV saved accounts with server user profiles.
 - Keep track of server responses with HTTP 202/409 and structured error codes;
   no silent conversion of transient playback problems to permanent video failure.
+
+## Release automation
+
+To publish a new version, update both bundle versions in `project.yml` and add a matching `docs/releases/<version>.md`. Push a commit with the explicit `[release]` marker to main, or dispatch the tvOS workflow on main with `publish_release` checked. The workflow packages only the tested, unsigned Release device build, checks app/extension versions, device platform, ARM64 architecture and absence of embedded signatures/profiles, and uploads an IPA plus SHA-256 checksum. A dependent publish job creates a new tag and GitHub release only after all required CI steps pass. It never replaces an existing version. Ordinary main/dev/PR builds do not publish releases.

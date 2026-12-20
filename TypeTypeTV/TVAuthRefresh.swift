@@ -148,7 +148,7 @@ actor TVAuthRefreshCoordinator {
             request.httpShouldHandleCookies = false // explicit body wins over session cookies
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+            request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
             request.httpBody = try JSONEncoder().encode(TVRefreshRequest(token: refreshToken))
             let (data, result) = try await session.data(for: request)
             guard let response = result as? HTTPURLResponse else {

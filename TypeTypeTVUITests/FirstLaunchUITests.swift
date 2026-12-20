@@ -793,8 +793,11 @@ final class TypeTypeTVUITests: XCTestCase {
                                "-typetype.uiLanguage", "de"]
         app.launch()
         XCTAssertTrue(app.staticTexts["Apple TV"].firstMatch.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.staticTexts["Oben drücken"].firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["Nach oben wischen"].firstMatch.exists)
+        XCTAssertTrue(app.staticTexts["Fernbedienung"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["device.skip"].exists)
+        XCTAssertFalse(app.staticTexts["Oben drücken"].firstMatch.exists,
+                       "The control guide belongs in the player help, not device settings")
+        XCTAssertFalse(app.staticTexts["Nach oben wischen"].firstMatch.exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "TypeType-tvOS-Einstellungen-AppleTV-DE"
         shot.lifetime = .keepAlways

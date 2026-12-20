@@ -486,6 +486,12 @@ struct TVWatchLaterWrite: Encodable {
 /// The same /api/ v1 JSON contract used by TypeType-TV (Android).
 /// No private Apple APIs, authentication token, or TLS bypass.
 struct TypeTypeAPI {
+    // Use the packaged version for every request, including authentication and SABR.
+    static let userAgent: String = {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        return "TypeTypeTV-tvOS/\(version)"
+    }()
+
     let origin: URL
     private let base: URL
     private let session: URLSession
@@ -605,7 +611,7 @@ struct TypeTypeAPI {
         var request = URLRequest(url: base.appendingPathComponent("instance"))
         request.timeoutInterval = 5
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { return false }
@@ -636,7 +642,7 @@ struct TypeTypeAPI {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
         request.httpBody = try JSONEncoder().encode(
             TVPasswordLoginRequest(identifier: cleanIdentifier, password: password)
         )
@@ -672,7 +678,7 @@ struct TypeTypeAPI {
         guard let bearer = accountToken, !bearer.isEmpty else { return nil }
         var request = URLRequest(url: base.appendingPathComponent("auth/me"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         let (data, result) = try await authenticatedData(for: request)
         guard let response = result as? HTTPURLResponse else {
@@ -965,7 +971,7 @@ struct TypeTypeAPI {
         request.httpMethod = "PUT"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
         guard let token = accountToken, !token.isEmpty else {
             throw TypeTypeError.http(401, "settings")
         }
@@ -1445,7 +1451,7 @@ struct TypeTypeAPI {
     private func authorizedRequest(_ url: URL, method: String) -> URLRequest {
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token = accountToken {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -1461,7 +1467,7 @@ struct TypeTypeAPI {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let body {
             request.httpBody = body
@@ -1639,7 +1645,7 @@ struct TypeTypeAPI {
         guard let url = parts?.url else { throw TypeTypeError.invalidServerAddress }
         var request = URLRequest(url: url)
         if let timeout { request.timeoutInterval = timeout }
-        request.setValue("TypeTypeTV-tvOS/0.1", forHTTPHeaderField: "User-Agent")
+        request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let bearer = accountToken {
             request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
