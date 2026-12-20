@@ -27,6 +27,14 @@ enum TVPlayerNoticePolicy {
     static let defaultSeconds = 10
     static let choices = [10, 15, 20, 30, 45, 60]
 
+    static func availableChoices(for selected: Int) -> [Int] {
+        Array(Set(choices + [seconds(selected)])).sorted()
+    }
+
+    static var configuredSeconds: Int {
+        seconds(UserDefaults.standard.integer(forKey: settingsKey))
+    }
+
     static func seconds(_ selected: Int) -> Int {
         selected <= 0 ? defaultSeconds : max(10, min(120, selected))
     }

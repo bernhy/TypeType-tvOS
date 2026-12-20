@@ -44,8 +44,10 @@ struct TVHLSPlaybackView: View {
         .onChange(of: playback.historyRecordingDisabled) { _, disabled in
             guard disabled else { return }
             let id = historyNotices.push(TVL10n.value("player.historyRecordingDisabled"))
+            let duration = TVPlayerNoticePolicy.configuredSeconds
             Task { @MainActor in
-                try? await Task.sleep(for: .seconds(10))
+                do { try await Task.sleep(for: .seconds(duration)) }
+                catch { return }
                 historyNotices.dismiss(id)
             }
         }

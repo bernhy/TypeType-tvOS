@@ -406,10 +406,7 @@ final class SabrPlayerController: ObservableObject {
     /// push older ones downward; deleting one never affects its neighbors.
     func postPlayerNotice(_ text: String) {
         let id = playerNotices.push(text)
-        let selectedSeconds = UserDefaults.standard.integer(
-            forKey: TVPlayerNoticePolicy.settingsKey
-        )
-        let duration = TVPlayerNoticePolicy.seconds(selectedSeconds)
+        let duration = TVPlayerNoticePolicy.configuredSeconds
         Task { [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) }
             catch { return }

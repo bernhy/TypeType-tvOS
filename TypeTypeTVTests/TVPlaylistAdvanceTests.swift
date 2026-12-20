@@ -62,11 +62,11 @@ final class TVPlaylistAdvanceTests: XCTestCase {
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
             hasPrevious: true, hasNext: true, hasReactions: true), .previous)
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: .previous, swipe: .left,
-            hasPrevious: true, hasNext: true, hasReactions: true), .dislike)
+            hasPrevious: true, hasNext: true, hasReactions: true), .track(.subtitles))
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: .dislike, swipe: .left,
             hasPrevious: true, hasNext: true, hasReactions: true), .like)
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: .dislike, swipe: .right,
-            hasPrevious: true, hasNext: true, hasReactions: true), .previous)
+            hasPrevious: true, hasNext: true, hasReactions: true), .track(.quality))
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
             hasPrevious: false, hasNext: false, hasReactions: true), .like)
         XCTAssertNil(TVPlayerHUDSelection.moved(from: .like, swipe: .down,
@@ -79,21 +79,59 @@ final class TVPlaylistAdvanceTests: XCTestCase {
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: .menu, swipe: .right,
             hasPrevious: false, hasNext: false, hasReactions: true), .like)
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: .previous, swipe: .left,
-            hasPrevious: true, hasNext: true), .menu)
+            hasPrevious: true, hasNext: true), .track(.subtitles))
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
             hasPrevious: false, hasNext: false), .menu)
         XCTAssertNil(TVPlayerHUDSelection.moved(from: .menu, swipe: .down,
             hasPrevious: false, hasNext: false))
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: .menu, swipe: .right,
-            hasPrevious: false, hasNext: false), .menu)
+            hasPrevious: false, hasNext: false), .track(.quality))
     }
 
     func testHUDMenuBackReturnsToMenuBeforeReturningToPlayback() {
-        for panel in [TVSabrHUDPanel.duration, .skip, .playlist, .description, .chapters] {
+        for panel in [TVSabrHUDPanel.duration, .skip, .noticeDuration, .playlist, .description, .chapters] {
             XCTAssertEqual(panel.backTarget, .menu)
         }
         XCTAssertNil(TVSabrHUDPanel.menu.backTarget)
         XCTAssertEqual(TVPlayerHUDPreferences.skipChoices, [5, 10, 15, 20])
+    }
+
+    func testHUDDirectOptionsInVisualOrderAndReturnToTheirOwnIcons() {
+        for signedIn in [false, true] {
+            var actions: [TVPlayerHUDSelection] = [.menu]
+            if signedIn { actions += [.like, .dislike] }
+            actions += [.track(.quality), .track(.audio), .track(.subtitles), .previous, .next]
+            for (index, action) in actions.enumerated() {
+                XCTAssertEqual(TVPlayerHUDSelection.moved(from: action, swipe: .left,
+                    hasPrevious: true, hasNext: true, hasReactions: signedIn),
+                    actions[max(0, index - 1)])
+                XCTAssertEqual(TVPlayerHUDSelection.moved(from: action, swipe: .right,
+                    hasPrevious: true, hasNext: true, hasReactions: signedIn),
+                    actions[min(actions.count - 1, index + 1)])
+            }
+        }
+        for section in SabrPlayerOptionSection.allCases {
+            let panel = TVSabrHUDPanel.tracks(section)
+            XCTAssertNil(panel.backTarget)
+            XCTAssertEqual(panel.returnSelection, .track(section))
+            XCTAssertTrue(panel.returnSelection.iconOnly)
+        }
+        XCTAssertEqual(TVSabrHUDPanel.menu.returnSelection, .menu)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .track(.audio), swipe: .right,
+            hasPrevious: false, hasNext: false), .track(.subtitles))
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .track(.subtitles), swipe: .right,
+            hasPrevious: false, hasNext: false), .track(.subtitles))
+        XCTAssertNil(TVPlayerHUDSelection.moved(from: .track(.quality), swipe: .down,
+            hasPrevious: false, hasNext: false))
+    }
+
+    func testNoticeDurationKeepsExistingDevicePreferenceAndChoices() {
+        XCTAssertEqual(TVPlayerNoticePolicy.settingsKey, "typetype.playerNoticeSeconds")
+        XCTAssertEqual(TVPlayerNoticePolicy.defaultSeconds, 10)
+        XCTAssertEqual(TVPlayerNoticePolicy.availableChoices(for: 30), [10, 15, 20, 30, 45, 60])
+        XCTAssertEqual(TVPlayerNoticePolicy.availableChoices(for: 0), TVPlayerNoticePolicy.choices)
+        XCTAssertEqual(TVPlayerNoticePolicy.availableChoices(for: 90), [10, 15, 20, 30, 45, 60, 90])
+        XCTAssertEqual(TVPlayerNoticePolicy.seconds(999), 120)
     }
 
     func testPlayerChannelRoutePrefersTrustedProvidedURLAndFallsBackToMetadata() throws {

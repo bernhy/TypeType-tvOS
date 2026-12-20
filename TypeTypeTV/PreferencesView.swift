@@ -22,7 +22,7 @@ struct PreferencesView: View {
     @AppStorage(TVPlayerHUDPreferences.durationKey) private var hudSeconds = TVPlayerHUDPreferences.defaultSeconds
     @AppStorage(TVPlayerHUDPreferences.diagnosticsKey) private var hudShowDiagnostics = TVPlayerHUDPreferences.defaultDiagnostics
     @AppStorage("typetype.remoteQueueEnabled") private var remoteQueueEnabled = false
-    @AppStorage("typetype.playerNoticeSeconds") private var playerNoticeSeconds = 10
+    @AppStorage(TVPlayerNoticePolicy.settingsKey) private var playerNoticeSeconds = TVPlayerNoticePolicy.defaultSeconds
     @AppStorage("typetype.bufferForwardSeconds") private var bufferForwardSeconds = SabrBufferSettings.defaultForwardSeconds
     @AppStorage("typetype.bufferBackSeconds") private var bufferBackSeconds = SabrBufferSettings.defaultBackSeconds
     @AppStorage("typetype.bufferCacheMiB") private var bufferCacheMiB = SabrBufferSettings.defaultCacheMiB
@@ -615,20 +615,18 @@ struct PreferencesView: View {
                     focus: $focusedControl, focusID: "device.hudDiagnostics"
                 )
                 TVSettingsHelpText("settings.hudDiagnosticsHelp")
-            }
-            TVSettingsCard("settings.playerNoticeTitle",
-                           summary: "settings.playerNoticeHelp") {
                 TVSettingsMenuRow(
                     "settings.playerNoticeDuration",
                     selection: $playerNoticeSeconds,
                     focus: $focusedControl,
                     focusTarget: "device.playerNoticeSeconds"
                 ) {
-                    ForEach(TVPlayerNoticePolicy.choices, id: \.self) { seconds in
+                    ForEach(TVPlayerNoticePolicy.availableChoices(for: playerNoticeSeconds), id: \.self) { seconds in
                         Text(TVL10n.formatted("common.seconds", seconds))
                             .tag(seconds)
                     }
                 }
+                TVSettingsHelpText("settings.playerNoticeHelp")
             }
             TVSettingsCard("settings.buffer", summary: "settings.bufferHelp") {
                 TVSettingsMenuRow(

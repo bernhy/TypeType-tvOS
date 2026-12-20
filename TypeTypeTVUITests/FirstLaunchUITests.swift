@@ -525,6 +525,9 @@ final class TypeTypeTVUITests: XCTestCase {
                       "OSD duration must be reachable through the native focus path")
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForLabel(focus, expected: "device.hudDiagnostics"))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForLabel(focus, expected: "device.playerNoticeSeconds"),
+                      "Notification duration belongs to the device OSD settings")
         XCTAssertFalse(group.hasFocus)
     }
 

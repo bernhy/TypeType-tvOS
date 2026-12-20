@@ -12522,25 +12522,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Anzeigedauer je Meldung"
+            "value": "Meldungsdauer"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Duration per notification"
+            "value": "Notification duration"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Durée par notification"
+            "value": "Durée des notifications"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Duración de cada aviso"
+            "value": "Duración de los avisos"
           }
         }
       }

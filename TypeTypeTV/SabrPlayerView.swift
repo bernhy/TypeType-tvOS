@@ -3,6 +3,17 @@ import SwiftUI
 import UIKit
 import ImageIO
 
+/// Resolved only by the popup overlay, so reaction counts and guest mode
+/// cannot shift a direct menu away from its actual icon.
+private struct TVPlayerHUDActionAnchorKey: PreferenceKey {
+    static var defaultValue: [TVPlayerHUDSelection: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [TVPlayerHUDSelection: Anchor<CGRect>],
+                       nextValue: () -> [TVPlayerHUDSelection: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 struct SabrPlayerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -15,6 +26,7 @@ struct SabrPlayerView: View {
     @StateObject private var engine = SabrPlayerController()
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
+    @AppStorage(TVPlayerNoticePolicy.settingsKey) private var noticeSeconds = TVPlayerNoticePolicy.defaultSeconds
     @AppStorage(TVPlayerHUDPreferences.durationKey) private var hudSeconds = TVPlayerHUDPreferences.defaultSeconds
     @AppStorage(TVPlayerHUDPreferences.diagnosticsKey) private var hudShowDiagnostics = TVPlayerHUDPreferences.defaultDiagnostics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -209,7 +221,7 @@ struct SabrPlayerView: View {
         self.hudPanel = hudPanel.backTarget
         if hudPanel == .chapters { chapterBrowserChapters = [] }
         if self.hudPanel == nil {
-            hudSelection = .menu
+            hudSelection = hudPanel.returnSelection
             reveal()
         }
     }
@@ -284,6 +296,9 @@ struct SabrPlayerView: View {
         switch selection {
         case .menu:
             hudPanel = .menu
+            reveal()
+        case .track(let section):
+            hudPanel = .tracks(section)
             reveal()
         case .like, .dislike:
             guard showsReactions else { return false }
@@ -675,6 +690,9 @@ struct SabrPlayerView: View {
         case .menu:
             symbol = "line.3.horizontal"
             label = TVL10n.value("player.hudMenu")
+        case .track(let section):
+            symbol = section.symbol
+            label = TVL10n.value(section.titleKey)
         case .like:
             symbol = reacted ? "hand.thumbsup.fill" : "hand.thumbsup"
             label = TVL10n.value("action.like")
@@ -707,7 +725,7 @@ struct SabrPlayerView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(label))
                 .accessibilityValue(Text(counts.label(dislike: dislike, estimated: estimated) ?? ""))
-            } else if action == .menu {
+            } else if action.iconOnly {
                 Image(systemName: symbol)
                     .font(.system(size: 22, weight: .medium))
                     .frame(minWidth: 28, minHeight: 28)
@@ -722,6 +740,10 @@ struct SabrPlayerView: View {
         .background(selected ? Color.white : Color.clear,
                     in: RoundedRectangle(cornerRadius: 8))
         .scaleEffect(selected ? 1.06 : 1)
+        .anchorPreference(key: TVPlayerHUDActionAnchorKey.self, value: .bounds) {
+            if controlsVisible, case .track = action { return [action: $0] }
+            return [:]
+        }
     }
 
     private var hudActionRow: some View {
@@ -730,6 +752,9 @@ struct SabrPlayerView: View {
             if showsReactions {
                 hudAction(.like)
                 hudAction(.dislike)
+            }
+            ForEach(SabrPlayerOptionSection.allCases, id: \.self) { section in
+                hudAction(.track(section))
             }
             Spacer(minLength: 0)
             if let playlist {
@@ -988,6 +1013,103 @@ struct SabrPlayerView: View {
         }
     }
 
+    private func closePlaybackOptions() {
+        if case .tracks? = hudPanel {
+            backFromHUDPanel()
+        } else {
+            optionsVisible = false
+            reveal()
+        }
+    }
+
+    private func playbackOptions(directSection: SabrPlayerOptionSection? = nil,
+                                 width: CGFloat = 660, maxRowsHeight: CGFloat = 600) -> some View {
+        SabrPlayerOptions(
+            engine: engine,
+            onQuality: { itag in
+                engine.selectQuality(api: api, video: video, itag: itag)
+                closePlaybackOptions()
+            },
+            onAudio: { track in
+                engine.selectAudio(api: api, video: video,
+                                   itag: track.itag, trackId: track.audioTrackId)
+                closePlaybackOptions()
+            },
+            onSubtitle: { track in
+                engine.selectSubtitle(track, origin: api.origin)
+                closePlaybackOptions()
+            },
+            onClose: closePlaybackOptions,
+            directSection: directSection, popupWidth: width,
+            popupRowsMaxHeight: maxRowsHeight
+        )
+    }
+
+    @ViewBuilder
+    private func hudPanelContent(_ panel: TVSabrHUDPanel,
+                                 anchors: [TVPlayerHUDSelection: Anchor<CGRect>],
+                                 geometry: GeometryProxy) -> some View {
+        switch panel {
+        case .menu, .duration, .skip, .noticeDuration:
+            TVSabrHUDMenu(api: api, video: video, panel: panel,
+                chapterCount: playableChapters.count,
+                hudSeconds: $hudSeconds, skipSeconds: $skipSeconds,
+                noticeSeconds: $noticeSeconds,
+                showDiagnostics: $hudShowDiagnostics, mainFocus: $hudMenuFocus,
+                maxRowsHeight: max(100, geometry.size.height - 174 - 68 - 140),
+                onPanel: openHUDPanel,
+                onBack: backFromHUDPanel,
+                onNotice: { engine.postPlayerNotice($0) },
+                onOpenChannel: openChannelFromHUD)
+            .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
+            .padding(.leading, 80)
+            .padding(.bottom, 174)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        case .tracks(let section):
+            let size = geometry.size
+            let rect = anchors[.track(section)].map { geometry[$0] } ??
+                CGRect(x: 80, y: size.height - 64, width: 48, height: 36)
+            let width = max(1, min(660, size.width - 160))
+            let x = max(80, min(rect.minX, size.width - width - 80))
+            let bottom = max(0, size.height - rect.minY + 8)
+            playbackOptions(directSection: section, width: width,
+                            maxRowsHeight: max(100, size.height - bottom - 68 - 140))
+                .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
+                .padding(.leading, x)
+                .padding(.bottom, bottom)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        case .chapters:
+            // Only the open rail follows playback's chapter
+            // boundary, even when the buffered engine is idle.
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                TVSabrChapterBrowser(chapters: chapterBrowserChapters,
+                    initialID: chapterBrowserInitialID,
+                    activeID: TVChapterTimeline.index(in: chapterBrowserChapters,
+                        at: playbackChapterPosition).map { chapterBrowserChapters[$0].id },
+                    origin: api.origin, storyboards: engine.seekStoryboards,
+                    seekPages: storyboardPages, onSelect: confirmChapter,
+                    onBack: backFromHUDPanel)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity)
+            .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
+            .padding(.bottom, 174)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        case .playlist:
+            TVPlaylistPickerView(api: api, video: video,
+                onSaved: { message in
+                    engine.postPlayerNotice(message)
+                    if self.hudPanel == .playlist { backFromHUDPanel() }
+                },
+                onCancel: backFromHUDPanel)
+            .onExitCommand(perform: backFromHUDPanel)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .description:
+            TVSabrHUDDescription(api: api, video: video, onClose: backFromHUDPanel)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     private var playerOverlaysContent: some View {
         playerMetadataContent
         .overlay(alignment: .topTrailing) {
@@ -1028,84 +1150,19 @@ struct SabrPlayerView: View {
         }
         .overlay {
             if optionsVisible {
-                SabrPlayerOptions(
-                    engine: engine,
-                    onQuality: { itag in
-                        engine.selectQuality(api: api, video: video, itag: itag)
-                        optionsVisible = false
-                        reveal()
-                    },
-                    onAudio: { track in
-                        engine.selectAudio(
-                            api: api, video: video,
-                            itag: track.itag, trackId: track.audioTrackId
-                        )
-                        optionsVisible = false
-                        reveal()
-                    },
-                    onSubtitle: { track in
-                        engine.selectSubtitle(track, origin: api.origin)
-                        optionsVisible = false
-                        reveal()
-                    },
-                    onClose: {
-                        optionsVisible = false
-                        reveal()
-                    }
-                )
-                .transition(TVStableMotion.noticeTransition(reduceMotion: reduceMotion))
+                playbackOptions()
+                    .transition(TVStableMotion.noticeTransition(reduceMotion: reduceMotion))
             }
         }
         .animation(TVStableMotion.noticeAnimation(reduceMotion: reduceMotion),
                    value: optionsVisible)
-        .overlay(alignment: .bottomLeading) {
+        .overlayPreferenceValue(TVPlayerHUDActionAnchorKey.self) { anchors in
             if let hudPanel, engine.failure == nil {
-                Group {
-                    switch hudPanel {
-                    case .menu, .duration, .skip:
-                        TVSabrHUDMenu(api: api, video: video, panel: hudPanel,
-                            chapterCount: playableChapters.count,
-                            hudSeconds: $hudSeconds, skipSeconds: $skipSeconds,
-                            showDiagnostics: $hudShowDiagnostics, mainFocus: $hudMenuFocus,
-                            onPanel: openHUDPanel,
-                            onBack: backFromHUDPanel,
-                            onNotice: { engine.postPlayerNotice($0) },
-                            onOpenChannel: openChannelFromHUD)
-                        .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
-                        .padding(.leading, 80)
-                        .padding(.bottom, 174)
-                    case .chapters:
-                        // Only the open rail follows playback's chapter
-                        // boundary, even when the buffered engine is idle.
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
-                            TVSabrChapterBrowser(chapters: chapterBrowserChapters,
-                                initialID: chapterBrowserInitialID,
-                                activeID: TVChapterTimeline.index(in: chapterBrowserChapters,
-                                    at: playbackChapterPosition).map { chapterBrowserChapters[$0].id },
-                                origin: api.origin, storyboards: engine.seekStoryboards,
-                                seekPages: storyboardPages, onSelect: confirmChapter,
-                                onBack: backFromHUDPanel)
+                GeometryReader { geometry in
+                    hudPanelContent(hudPanel, anchors: anchors, geometry: geometry)
+                        .onPlayPauseCommand {
+                            TVSabrNowPlayingCenter.shared.localToggle(for: engine)
                         }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
-                        .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
-                        .padding(.bottom, 174)
-                    case .playlist:
-                        TVPlaylistPickerView(api: api, video: video,
-                            onSaved: { message in
-                                engine.postPlayerNotice(message)
-                                if self.hudPanel == .playlist { backFromHUDPanel() }
-                            },
-                            onCancel: backFromHUDPanel)
-                        .onExitCommand(perform: backFromHUDPanel)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    case .description:
-                        TVSabrHUDDescription(api: api, video: video, onClose: backFromHUDPanel)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-                .onPlayPauseCommand {
-                    TVSabrNowPlayingCenter.shared.localToggle(for: engine)
                 }
             }
         }

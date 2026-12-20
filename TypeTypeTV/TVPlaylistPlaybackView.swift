@@ -23,15 +23,45 @@ enum TVPlaylistAdvancePolicy {
     }
 }
 
+/// Shared categories for both the full playback options and direct popups.
+enum SabrPlayerOptionSection: String, CaseIterable, Hashable {
+    case quality, audio, subtitles
+
+    var titleKey: String {
+        switch self {
+        case .quality: return "player.optionsQuality"
+        case .audio: return "player.optionsAudio"
+        case .subtitles: return "player.optionsSubtitles"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .quality: return "video"
+        case .audio: return "waveform"
+        case .subtitles: return "captions.bubble"
+        }
+    }
+}
+
 /// Selection within the passive HUD is owned by the remote capture,
 /// not a second focus environment. Direction clicks keep their semantics.
-enum TVPlayerHUDSelection: Equatable {
+enum TVPlayerHUDSelection: Hashable {
     case menu, like, dislike, previous, next
+    case track(SabrPlayerOptionSection)
+
+    var iconOnly: Bool {
+        switch self {
+        case .menu, .track: return true
+        default: return false
+        }
+    }
 
     static func moved(from selection: Self?, swipe: TVRemoteSwipeDirection,
                       hasPrevious: Bool, hasNext: Bool, hasReactions: Bool = false) -> Self? {
         var available: [Self] = [.menu]
         if hasReactions { available += [.like, .dislike] }
+        available += SabrPlayerOptionSection.allCases.map(Self.track)
         if hasPrevious { available.append(.previous) }
         if hasNext { available.append(.next) }
         let current = selection.flatMap { available.firstIndex(of: $0) }
@@ -67,9 +97,20 @@ enum TVPlayerHUDPreferences {
 }
 
 enum TVSabrHUDPanel: Equatable {
-    case menu, duration, skip, playlist, description, chapters
+    case menu, duration, skip, noticeDuration, playlist, description, chapters
+    case tracks(SabrPlayerOptionSection)
 
-    var backTarget: Self? { self == .menu ? nil : .menu }
+    var backTarget: Self? {
+        switch self {
+        case .menu, .tracks: return nil
+        default: return .menu
+        }
+    }
+
+    var returnSelection: TVPlayerHUDSelection {
+        if case .tracks(let section) = self { return .track(section) }
+        return .menu
+    }
 }
 
 /// A change of eligibility (pause, options, timeline selection) invalidates
