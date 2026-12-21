@@ -44,16 +44,16 @@ struct TVSabrChapterBrowser: View {
                             .focusEffectDisabled(true)
                             .focused(focusedID, equals: chapter.id)
                             .id(chapter.id)
+                            .zIndex(focusedID.wrappedValue == chapter.id ? 1 : 0)
                             .accessibilityLabel(Text(chapter.title))
                             .accessibilityValue(Text(TTTheme.time(Int(chapter.startMs / 1_000))))
                             .accessibilityIdentifier("player-chapter-\(chapter.id)")
                         }
                     }
                     .padding(.horizontal, 80)
-                    // Room for the native touch-reflection lift, no manual
-                    // zoom and no adjacent card covering the focused one.
                     .padding(.vertical, 16)
                 }
+                .scrollClipDisabled()
                 .scrollIndicators(.hidden)
                 .frame(height: 360)
                 .defaultFocus(focusedID, initialID, priority: .userInitiated)
@@ -108,13 +108,6 @@ private struct TVSabrChapterCard: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay {
-                    if isFocused {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(.white.opacity(0.7), lineWidth: 2)
-                    }
-                }
-                .modifier(TVFocusedCardGlint())
             VStack(alignment: .leading, spacing: 4) {
                 Text(TTTheme.time(Int(chapter.startMs / 1_000)))
                     .font(.system(size: 18, weight: .medium))
@@ -130,7 +123,9 @@ private struct TVSabrChapterCard: View {
         }
         .frame(width: width)
         .foregroundStyle(.white)
-        .scaleEffect(isFocused ? 1.065 : 1)
+        // Lift the image and both captions together. A second scale on the
+        // artwork alone would push it beyond the card's focus bounds.
+        .modifier(TVFocusedCardGlint())
         .shadow(color: isFocused ? .black.opacity(0.75) : .clear, radius: 16, y: 7)
         .modifier(TVFocusedTileDepth())
     }
