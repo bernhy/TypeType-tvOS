@@ -16,6 +16,7 @@ private struct TVPlayerHUDActionAnchorKey: PreferenceKey {
 
 struct SabrPlayerView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.pixelLength) private var pixelLength
     @Environment(\.scenePhase) private var scenePhase
     let api: TypeTypeAPI
     let video: VideoItem
@@ -49,7 +50,7 @@ struct SabrPlayerView: View {
     @State private var hudPanel: TVSabrHUDPanel?
     @State private var hudMenuFocus = "watch-later"
     @State private var chapterBrowserChapters: [TVVideoChapter] = []
-    @FocusState private var focusedChapterID: Int64?
+    @State private var highlightedChapterID: Int64 = 0
     @State private var chapterBrowserInitialID: Int64 = 0
     @State private var hudSelection: TVPlayerHUDSelection?
     @State private var timelineTargetMs: Int64?
@@ -264,6 +265,7 @@ struct SabrPlayerView: View {
         chapterBrowserChapters = chapters
         chapterBrowserInitialID = TVChapterTimeline.index(in: chapters,
             at: playbackChapterPosition).map { chapters[$0].id } ?? first.id
+        highlightedChapterID = chapterBrowserInitialID
         hudPanel = .chapters(fromMenu: fromMenu)
     }
 
@@ -610,10 +612,11 @@ struct SabrPlayerView: View {
         }
         let scrubbing = timelineTargetMs != nil
         let live = engine.isLivePlayback
+        let pixel = pixelLength
         let browsing = hudPanel?.isChapterBrowser == true
         let chapters = browsing ? chapterBrowserChapters : playableChapters
         let highlight = browsing ? TVChapterTimeline.focusedRange(in: chapters,
-            id: focusedChapterID ?? chapterBrowserInitialID, durationMs: engine.durationMs) : nil
+            id: highlightedChapterID, durationMs: engine.durationMs) : nil
         let chapterTitle = selectedChapterTitle
         return GeometryReader { geometry in
             let width = geometry.size.width
@@ -669,10 +672,14 @@ struct SabrPlayerView: View {
                             size.width * CGFloat(Double(ms) / 1_000 / duration)
                         }
                         // Separate marker lane keeps the playhead and SponsorBlock colors visible.
+                        let tickWidth: CGFloat = 1.5
                         if let highlight {
                             let left = offset(highlight.lowerBound)
                             let right = offset(highlight.upperBound)
-                            let bar = CGRect(x: left, y: 2, width: right - left, height: 4)
+                            // Leave two pixels beyond each tick edge, preserving short chapters.
+                            let span = right - left
+                            let inset = min(tickWidth / 2 + 2 * pixel, max(0, (span - pixel) / 2))
+                            let bar = CGRect(x: left + inset, y: 2, width: span - 2 * inset, height: 4)
                             context.fill(Path(bar.insetBy(dx: 0, dy: -1)), with: .color(.black.opacity(0.6)))
                             context.fill(Path(bar), with: .color(.white))
                         }
@@ -687,7 +694,7 @@ struct SabrPlayerView: View {
                             marks.addLine(to: CGPoint(x: x, y: size.height - 1))
                             lastX = x
                         }
-                        context.stroke(marks, with: .color(.white.opacity(0.65)), lineWidth: 1.5)
+                        context.stroke(marks, with: .color(.white.opacity(0.65)), lineWidth: tickWidth)
                     }
                     .frame(height: 8)
                     .offset(y: -9)
@@ -1133,7 +1140,7 @@ struct SabrPlayerView: View {
             // boundary, even when the buffered engine is idle.
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 TVSabrChapterBrowser(chapters: chapterBrowserChapters,
-                    initialID: chapterBrowserInitialID, focusedID: $focusedChapterID,
+                    initialID: chapterBrowserInitialID, highlightedID: $highlightedChapterID,
                     activeID: TVChapterTimeline.index(in: chapterBrowserChapters,
                         at: playbackChapterPosition).map { chapterBrowserChapters[$0].id },
                     origin: api.origin, storyboards: engine.seekStoryboards,

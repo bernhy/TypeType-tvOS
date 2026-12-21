@@ -6,7 +6,8 @@ import UIKit
 struct TVSabrChapterBrowser: View {
     let chapters: [TVVideoChapter]
     let initialID: Int64
-    let focusedID: FocusState<Int64?>.Binding
+    @Binding var highlightedID: Int64
+    @FocusState private var focusedID: Int64?
     let activeID: Int64?
     let origin: URL
     let storyboards: [TVSeekStoryboard]
@@ -19,7 +20,7 @@ struct TVSabrChapterBrowser: View {
             HStack {
                 Text("player.chapters").font(.title3.bold())
                 Spacer()
-                let index = TVChapterTimeline.index(in: chapters, at: focusedID.wrappedValue ?? initialID) ?? 0
+                let index = TVChapterTimeline.index(in: chapters, at: highlightedID) ?? 0
                 Text(TVL10n.formatted("player.chapterIndex", index + 1, chapters.count))
                     .font(.callout)
                     .foregroundStyle(.white.opacity(0.8))
@@ -42,9 +43,9 @@ struct TVSabrChapterBrowser: View {
                             }
                             .buttonStyle(TVRailButtonStyle())
                             .focusEffectDisabled(true)
-                            .focused(focusedID, equals: chapter.id)
+                            .focused($focusedID, equals: chapter.id)
                             .id(chapter.id)
-                            .zIndex(focusedID.wrappedValue == chapter.id ? 1 : 0)
+                            .zIndex(highlightedID == chapter.id ? 1 : 0)
                             .accessibilityLabel(Text(chapter.title))
                             .accessibilityValue(Text(TTTheme.time(Int(chapter.startMs / 1_000))))
                             .accessibilityIdentifier("player-chapter-\(chapter.id)")
@@ -56,7 +57,7 @@ struct TVSabrChapterBrowser: View {
                 .scrollClipDisabled()
                 .scrollIndicators(.hidden)
                 .frame(height: 360)
-                .defaultFocus(focusedID, initialID, priority: .userInitiated)
+                .defaultFocus($focusedID, initialID, priority: .userInitiated)
                 .task(id: initialID) {
                     var transaction = Transaction()
                     transaction.disablesAnimations = true
@@ -66,7 +67,7 @@ struct TVSabrChapterBrowser: View {
                     // Materialize a far-away chapter before requesting focus.
                     await Task.yield()
                     guard !Task.isCancelled else { return }
-                    focusedID.wrappedValue = initialID
+                    focusedID = initialID
                 }
             }
             .focusSection()
@@ -77,6 +78,10 @@ struct TVSabrChapterBrowser: View {
             LinearGradient(colors: [.black.opacity(0.12), .black.opacity(0.88)],
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea(.container, edges: .horizontal)
+        }
+        .onChange(of: focusedID) { _, next in
+            // A fast move can briefly leave the lazy rail without a focused button.
+            if let next { highlightedID = next }
         }
         .onExitCommand(perform: onBack)
         .accessibilityIdentifier("player-chapter-browser")
@@ -120,6 +125,8 @@ private struct TVSabrChapterCard: View {
             }
             .padding(12)
             .shadow(color: .black.opacity(0.95), radius: 2, y: 1)
+            .background(.white.opacity(isFocused ? 0.14 : 0.05),
+                        in: RoundedRectangle(cornerRadius: 12))
         }
         .frame(width: width)
         .foregroundStyle(.white)
