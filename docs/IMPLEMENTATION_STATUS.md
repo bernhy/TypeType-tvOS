@@ -7,9 +7,15 @@
 > commit once CI verifies the code (a commit cannot reference its own SHA).
 > Partial implementations stay open, with progress noted separately.
 
+## v1.24.2 development — 2026-12-21
+
+- The app and Top Shelf extension share version 1.24.2. The server compatibility checkpoint remains Go v1.24.1.
+- Focused tiles use UIKit layer ordering to stay above adjacent cards (ccbcb78).
+- The chapter browser highlights the focused interval above the timeline, keeps the selection stable during fast navigation, and lifts the entire card with rounded outer corners (b3e0969, 5e2b909, e2f65e5, 6a2b1fe).
+
 ## v1.24.1 release checkpoint — 2026-12-20
 
-- Server target: official TypeType Go v1.24.1; see [route audit and capabilities](CAPABILITIES.md#typetype-v1241). The app and Top Shelf extension share version 1.24.1.
+- Server target: official TypeType Go v1.24.1; see [route audit and capabilities](CAPABILITIES.md#typetype-v1241). The app and Top Shelf extension both used version 1.24.1.
 - Present in main: account-backed Library layout, deletion of all history viewings for the exact URL, focus-preserving removal, recommendation pagination, offline/retry display, remote open/playlist/queue/play/pause/seek, native Top Shelf, chapter browser and seek labels, direct track selection, badges and in-player help, buffered-range timeline and device-local OSD preferences.
 - Developer-confirmed on physical Apple TV: normal VOD playback/seek, offline and focus fixes, remote API commands, OSD/chapter/track menus and help; basic history deletion, Web UI removal and Continue Watching removal. Full repeated-history, deep pagination, progress/Top Shelf and server-error scenarios still need representative validation.
 - Latest completed pre-release CI: [run 50661232220](https://github.com/bernhy/TypeType-tvOS/actions/runs/50661232220), commit `23d7bbd`. Localization, unsigned simulator/device Debug and Release builds, 499 native tests (seven skipped, zero failures), and all 62 regular UI tests passed, including the updated device-settings screenshot test. Two of three isolated focus regressions passed. The channel regression returned to the secondary rail rather than the saved video after a single Right from the main rail. The follow-up isolates native focus eligibility during this handoff and checks that the secondary rail is usable afterwards; its own CI must pass before publishing.

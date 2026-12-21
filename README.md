@@ -2,7 +2,7 @@
 
 A native, open-source Apple TV client for [TypeType](https://github.com/TypeType-Video/TypeType), developed from the TypeType Android TV reference.
 
-**Version 1.24.1** targets the TypeType **Go server v1.24.1**. Client release versions track the server compatibility checkpoint, not a promise of complete web or Android feature parity.
+**Development version 1.24.2** on `main` targets the TypeType **Go server v1.24.1**. See [GitHub Releases](https://github.com/bernhy/TypeType-tvOS/releases) for published builds.
 
 ## Download and install
 
@@ -40,7 +40,7 @@ On a Mac (or macOS VM) with Xcode 26.2 or newer and the matching tvOS SDK:
 brew install xcodegen
 git clone https://github.com/bernhy/TypeType-tvOS.git
 cd TypeType-tvOS
-git checkout v1.24.1
+git checkout main
 xcodegen generate
 open TypeTypeTV.xcodeproj
 ```
