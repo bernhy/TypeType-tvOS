@@ -112,7 +112,6 @@ private struct TVSabrChapterCard: View {
                             .padding(9)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 4) {
                 Text(TTTheme.time(Int(chapter.startMs / 1_000)))
                     .font(.system(size: 18, weight: .medium))
@@ -125,10 +124,10 @@ private struct TVSabrChapterCard: View {
             }
             .padding(12)
             .shadow(color: .black.opacity(0.95), radius: 2, y: 1)
-            .background(.white.opacity(isFocused ? 0.14 : 0.05),
-                        in: RoundedRectangle(cornerRadius: 12))
+            .background(.white.opacity(isFocused ? 0.14 : 0.05))
         }
         .frame(width: width)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
         .foregroundStyle(.white)
         // Lift the image and both captions together. A second scale on the
         // artwork alone would push it beyond the card's focus bounds.
