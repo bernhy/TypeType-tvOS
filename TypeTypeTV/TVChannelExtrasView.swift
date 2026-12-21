@@ -289,6 +289,7 @@ private struct TVChannelPlaylistTile: View {
         .shadow(color: focused ? Color.black.opacity(0.55) : .clear,
                 radius: 19, y: 10)
         .animation(.easeOut(duration: 0.13), value: focused)
+        .modifier(TVFocusedTileDepth())
         .foregroundStyle(.white)
     }
 }

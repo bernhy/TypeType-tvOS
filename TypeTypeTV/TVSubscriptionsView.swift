@@ -351,6 +351,8 @@ struct TVSubscriptionsView: View {
                 )
                 .frame(width: viewport.size.width, alignment: .topLeading)
             }
+            // Let the native focus lift extend across the secondary rail gap.
+            .scrollClipDisabled(directChannelURL == nil)
             .frame(width: viewport.size.width, height: viewport.size.height)
             .focusScope(channelContentFocusScope)
             .defaultFocus($focusedVideo, preferredVideoID,
@@ -389,6 +391,7 @@ struct TVSubscriptionsView: View {
             }
             } // ScrollViewReader
         } // GeometryReader: retain a fixed 3-column grid width.
+        .zIndex(1) // Content above the local rail, inside this page only.
         } // HStack: channel rail and video content.
         // The entire page is a native focus-entry region. A Right move
         // from the global rail should prefer the last saved video even

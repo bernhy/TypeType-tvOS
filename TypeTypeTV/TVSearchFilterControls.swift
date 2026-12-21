@@ -238,5 +238,6 @@ struct TVSearchNamedCard: View {
         // Do not add a white focus frame or alter the grid's layout size.
         .scaleEffect(isFocused ? 1.065 : 1)
         .animation(.easeOut(duration: 0.18), value: isFocused)
+        .modifier(TVFocusedTileDepth())
     }
 }

@@ -330,6 +330,8 @@ struct LibraryView: View {
                 )
                 .frame(width: viewport.size.width, alignment: .topLeading)
                 }
+                // Let the native focus lift extend across the secondary rail gap.
+                .scrollClipDisabled(true)
                 .frame(width: viewport.size.width, height: viewport.size.height)
                 .focusScope(contentFocusScope)
                 .task(id: contentFocusRevision) {
@@ -364,6 +366,7 @@ struct LibraryView: View {
                 }
             }
             } // GeometryReader: library rail stays native; grid zooms.
+        .zIndex(1) // Content above the local rail, inside this page only.
         }
         // The entire page is a native focus-entry region. A Right move
         // from the global rail should prefer the last saved video even

@@ -994,6 +994,10 @@ final class TypeTypeTVUITests: XCTestCase {
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForFocus(deep, timeout: 5),
                       "The second video row must be reachable")
+        let edgeShot = XCTAttachment(screenshot: app.screenshot())
+        edgeShot.name = "Channels-Focused-Left-Card-And-Rail"
+        edgeShot.lifetime = .keepAlways
+        add(edgeShot)
         XCUIRemote.shared.press(.left)
         XCTAssertTrue(waitForFocus(rail, timeout: 5))
         XCUIRemote.shared.press(.right)

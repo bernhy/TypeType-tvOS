@@ -79,6 +79,7 @@ private struct TVHomeResumeTile: View {
             // keep the surrounding native Button and its focus key intact.
             VideoCard(api: api, video: video)
                 .id(video.url)
+                .modifier(TVFocusedTileDepth())
         }
         .buttonStyle(TVRailButtonStyle())
         .focusEffectDisabled(true)

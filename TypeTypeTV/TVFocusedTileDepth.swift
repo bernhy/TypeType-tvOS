@@ -3,13 +3,12 @@ import UIKit
 
 /// A noninteractive marker inside the native link. The focused label's
 /// environment drives depth independently of the Equatable grid snapshot.
-struct TVRecommendationDepth: ViewModifier {
-    let enabled: Bool
+struct TVFocusedTileDepth: ViewModifier {
     @Environment(\.isFocused) private var focused
 
     func body(content: Content) -> some View {
         content.background {
-            if enabled && focused {
+            if focused {
                 TVDepthProbe()
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

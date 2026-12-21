@@ -131,5 +131,6 @@ private struct TVSabrChapterCard: View {
         }
         .modifier(TVFocusedCardGlint())
         .shadow(color: isFocused ? .black.opacity(0.75) : .clear, radius: 16, y: 7)
+        .modifier(TVFocusedTileDepth())
     }
 }

@@ -110,6 +110,7 @@ struct TVEndScreenOverlay: View {
                                                   lineWidth: 4)
                             }
                             .scaleEffect(focusedID == element.id ? 1.05 : 1)
+                            .modifier(TVFocusedTileDepth())
                         }
                         .buttonStyle(.plain)
                         .focused($focusedID, equals: element.id)
