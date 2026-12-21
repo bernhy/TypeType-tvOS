@@ -38,6 +38,19 @@ final class SabrSeekTargetPolicyTests: XCTestCase {
         XCTAssertEqual(TVChapterTimeline.index(in: chapters, at: Int64.max), 1)
     }
 
+    func testChapterFocusRangeUsesExactMarkersAndVideoEnd() {
+        let chapters = [TVVideoChapter(title: "First", startMs: 3_000),
+                        TVVideoChapter(title: "Second", startMs: 12_000)]
+        func range(_ id: Int64, duration: Int64 = 20_000) -> Range<Int64>? {
+            TVChapterTimeline.focusedRange(in: chapters, id: id, durationMs: duration)
+        }
+        XCTAssertEqual(range(3_000), 3_000..<12_000)
+        XCTAssertEqual(range(12_000), 12_000..<20_000)
+        XCTAssertEqual(range(3_000, duration: 9_000), 3_000..<9_000)
+        XCTAssertNil(range(11_999))
+        XCTAssertNil(range(12_000, duration: 12_000))
+    }
+
     func testChapterImagesGoThroughTypeTypeInsteadOfExternalURLs() throws {
         let origin = try XCTUnwrap(URL(string: "https://typetype.example"))
         let raw = "https://i.ytimg.com/vi/test/1.jpg?rs=preview"

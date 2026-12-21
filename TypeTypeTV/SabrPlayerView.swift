@@ -49,6 +49,7 @@ struct SabrPlayerView: View {
     @State private var hudPanel: TVSabrHUDPanel?
     @State private var hudMenuFocus = "watch-later"
     @State private var chapterBrowserChapters: [TVVideoChapter] = []
+    @FocusState private var focusedChapterID: Int64?
     @State private var chapterBrowserInitialID: Int64 = 0
     @State private var hudSelection: TVPlayerHUDSelection?
     @State private var timelineTargetMs: Int64?
@@ -609,7 +610,10 @@ struct SabrPlayerView: View {
         }
         let scrubbing = timelineTargetMs != nil
         let live = engine.isLivePlayback
-        let chapters = playableChapters
+        let browsing = hudPanel?.isChapterBrowser == true
+        let chapters = browsing ? chapterBrowserChapters : playableChapters
+        let highlight = browsing ? TVChapterTimeline.focusedRange(in: chapters,
+            id: focusedChapterID ?? chapterBrowserInitialID, durationMs: engine.durationMs) : nil
         let chapterTitle = selectedChapterTitle
         return GeometryReader { geometry in
             let width = geometry.size.width
@@ -661,10 +665,21 @@ struct SabrPlayerView: View {
             .overlay(alignment: .topLeading) {
                 if !chapters.isEmpty, duration > 0 {
                     Canvas { context, size in
+                        func offset(_ ms: Int64) -> CGFloat {
+                            size.width * CGFloat(Double(ms) / 1_000 / duration)
+                        }
+                        // Separate marker lane keeps the playhead and SponsorBlock colors visible.
+                        if let highlight {
+                            let left = offset(highlight.lowerBound)
+                            let right = offset(highlight.upperBound)
+                            let bar = CGRect(x: left, y: 2, width: right - left, height: 4)
+                            context.fill(Path(bar.insetBy(dx: 0, dy: -1)), with: .color(.black.opacity(0.6)))
+                            context.fill(Path(bar), with: .color(.white))
+                        }
                         var marks = Path()
                         var lastX: CGFloat = -10
                         for chapter in chapters where chapter.startMs > 0 {
-                            let x = size.width * CGFloat(Double(chapter.startMs) / 1_000 / duration)
+                            let x = offset(chapter.startMs)
                             // Very short adjacent chapters may share one
                             // visual tick; their actual seek targets stay exact.
                             guard x - lastX >= 3 else { continue }
@@ -1118,7 +1133,7 @@ struct SabrPlayerView: View {
             // boundary, even when the buffered engine is idle.
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 TVSabrChapterBrowser(chapters: chapterBrowserChapters,
-                    initialID: chapterBrowserInitialID,
+                    initialID: chapterBrowserInitialID, focusedID: $focusedChapterID,
                     activeID: TVChapterTimeline.index(in: chapterBrowserChapters,
                         at: playbackChapterPosition).map { chapterBrowserChapters[$0].id },
                     origin: api.origin, storyboards: engine.seekStoryboards,

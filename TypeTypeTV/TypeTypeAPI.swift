@@ -298,6 +298,15 @@ enum TVChapterTimeline {
         return low == 0 ? nil : low - 1
     }
 
+    static func focusedRange(in chapters: [TVVideoChapter], id: Int64,
+                             durationMs: Int64) -> Range<Int64>? {
+        guard let i = index(in: chapters, at: id), chapters[i].id == id else { return nil }
+        let start = chapters[i].startMs
+        let end = i + 1 < chapters.count ? min(chapters[i + 1].startMs, durationMs) : durationMs
+        guard start < end else { return nil }
+        return start..<end
+    }
+
     /// Only same-origin public proxy requests or trusted YouTube artwork.
     /// The special image route is reserved for the seek sprite sheets.
     static func previewURL(_ value: String?, origin: URL) -> URL? {
