@@ -1026,12 +1026,23 @@ final class TypeTypeTVUITests: XCTestCase {
 
         // Restoring entry must not leave the secondary rail disabled or
         // redirect normal native navigation after the handoff.
-        XCUIRemote.shared.press(.left)
-        XCTAssertTrue(waitForFocus(rail, timeout: 5),
-                      "The channel rail must be available again after restoration")
-        XCUIRemote.shared.press(.right)
-        XCTAssertTrue(waitForFocus(deep, timeout: 5),
-                      "The restored video must remain reachable from the channel rail")
+        for roundTrip in 1...3 {
+            XCUIRemote.shared.press(.left)
+            XCTAssertTrue(waitForFocus(rail, timeout: 5),
+                          "The channel rail must be available again after restoration")
+            XCUIRemote.shared.press(.right)
+            if !waitForFocus(deep, timeout: 5) {
+                let actual = app.buttons.allElementsBoundByIndex
+                    .filter { $0.hasFocus }
+                    .map { $0.identifier.isEmpty ? $0.label : $0.identifier }
+                let hierarchy = XCTAttachment(string: app.debugDescription)
+                hierarchy.name = "Channel rail return accessibility hierarchy"
+                hierarchy.lifetime = .keepAlways
+                add(hierarchy)
+                XCTFail("Round trip \(roundTrip) must return to the saved video; actual focused buttons: \(actual)")
+                return
+            }
+        }
     }
 
     func testChannelPageDisplaysCurrentSubscriptionState() throws {

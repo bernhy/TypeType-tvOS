@@ -77,9 +77,22 @@ struct TVSubscriptionsView: View {
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 22), count: 3)
     private var visibleVideos: [VideoItem] { contentPreferences.displayed(videos) }
+    private var savedRailVideoID: String? {
+        guard error == nil, let target = railReturnVideoID,
+              visibleVideos.contains(where: { $0.url == target }) else { return nil }
+        return target
+    }
+
     private var preferredVideoID: String? {
+        // Keep the remembered rail destination independent of whether it is
+        // currently registered as a native default. A transient focus update
+        // after global entry must not erase the next secondary-rail return.
+        let headerFocused = subscriptionButtonFocused || focusedChannelTab != nil || focusedAction != nil
+        let enteringFromRail = focusedSubscription != nil ||
+            (focusedVideo == nil && !headerFocused)
+        let railTarget = enteringFromRail ? railReturnVideoID : nil
         guard error == nil,
-              let target = headerReturnVideoID ?? detailReturnVideoID ?? railReturnVideoID,
+              let target = headerReturnVideoID ?? detailReturnVideoID ?? railTarget,
               visibleVideos.contains(where: { $0.url == target }) else { return nil }
         return target
     }
@@ -320,9 +333,7 @@ struct TVSubscriptionsView: View {
                             },
                             onLeftEdge: { id in
                                 guard directChannelURL == nil else { return }
-                                railReturnVideoID = id
-                                detailReturnVideoID = nil
-                                returnToChannelRail()
+                                returnToChannelRail(from: id)
                             },
                             onApproachEnd: { Task { await loadMore() } }
                         )
@@ -481,10 +492,10 @@ struct TVSubscriptionsView: View {
             if next != nil {
                 // Consume an entry request only when a video reports focus,
                 // re-enabling the channel/header controls in the same update.
-                // Don't keep a sticky default over normal native navigation.
+                // The rail default is gated by focus ownership above, but
+                // the saved rail destination survives transient focus updates.
                 if focusRequest >= 0 { handledFocusRequest = focusRequest }
                 detailReturnVideoID = nil
-                railReturnVideoID = nil
             }
         }
         .onChange(of: selectedChannelURL) { _, _ in
@@ -750,7 +761,10 @@ struct TVSubscriptionsView: View {
     @MainActor
     private func enterChannel(_ url: String) {
         if selectedChannelURL == url, !loadingVideos {
-            if let target = preferredVideoID ?? visibleVideos.first?.url {
+            if let target = preferredVideoID ?? savedRailVideoID ?? visibleVideos.first?.url {
+                // Right/Select is intentional entry from this rail. Even if
+                // UIKit has already reported an intermediate geometric tile,
+                // use the saved destination for this command.
                 focusedVideo = target
             } else {
                 enterGridAfterLoad = true
@@ -768,8 +782,10 @@ struct TVSubscriptionsView: View {
     }
 
     @MainActor
-    private func returnToChannelRail() {
-        if let selected = focusedVideo,
+    private func returnToChannelRail(from sourceID: String? = nil) {
+        // The grid's left-edge command supplies the actual source card.
+        // FocusState may already be changing during that same native move.
+        if let selected = sourceID ?? focusedVideo,
            visibleVideos.contains(where: { $0.url == selected }) {
             railReturnVideoID = selected
         }
