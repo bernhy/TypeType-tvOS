@@ -594,10 +594,16 @@ final class SabrService: @unchecked Sendable {
     }
 
     func bootstrap(videoURL: String, qualityHint: Int? = nil,
-                   startPositionMs: Int64? = nil) async throws -> SabrBootstrap {
+                   startPositionMs: Int64? = nil,
+                   withoutAVC: Bool = false) async throws -> SabrBootstrap {
         var query = [URLQueryItem(name: "url", value: videoURL)]
         if !live, let qualityHint, qualityHint > 0 {
             query.append(URLQueryItem(name: "quality", value: String(qualityHint)))
+        }
+        // v1.25 can avoid prewarming AVC if the native decoder cannot use it.
+        // This is a hint, not a restriction on the returned track list.
+        if !live, withoutAVC {
+            query.append(URLQueryItem(name: "without", value: "avc"))
         }
         // The server expects seconds, including explicit zero to suppress
         // its automatic history-based prewarming. Fractional positions

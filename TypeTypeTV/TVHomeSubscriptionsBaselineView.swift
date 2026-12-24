@@ -1371,7 +1371,8 @@ struct TVHomeSubscriptionsBaselineView: View {
             }
         }
         do {
-            let raw = try await api.historyPage(offset: 0, limit: historyPageSize)
+            let page = try await api.historyResultPage(offset: 0, limit: historyPageSize)
+            let raw = page.items
             guard !Task.isCancelled && historyRequestID == request else { return }
             let unique = TVHistoryDeduplicator.unique(raw)
             let enriched = await api.withProgress(unique)
@@ -1388,7 +1389,7 @@ struct TVHomeSubscriptionsBaselineView: View {
                 onBatch: { details in applyResumeMetadata(details) }
             )
             historyOffset = raw.count
-            historyHasMore = raw.count == historyPageSize
+            historyHasMore = page.hasMore(offset: 0, limit: historyPageSize)
             recentNeedsLogin = false
             recentError = nil
             TVTopShelfPublisher.shared.serverRecovered(api: api)
@@ -1431,15 +1432,15 @@ struct TVHomeSubscriptionsBaselineView: View {
             // Do not replace the existing shelf or repeatedly fetch its
             // membership/metadata when paginating over duplicates.
             for _ in 0..<10 {
-                let raw = try await api.historyPage(
+                let page = try await api.historyResultPage(
                     offset: offset, limit: historyPageSize
                 )
                 try Task.checkCancellation()
                 guard historyRequestID == request else { return }
-                offset += raw.count
-                hasMore = raw.count == historyPageSize
+                hasMore = page.hasMore(offset: offset, limit: historyPageSize)
+                offset += page.items.count
                 fresh = TVHistoryDeduplicator.appendUnique(
-                    raw, to: recentVideos
+                    page.items, to: recentVideos
                 )
                 if !fresh.isEmpty || !hasMore { break }
             }

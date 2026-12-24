@@ -385,7 +385,7 @@ struct SabrRecoveryPolicy {
                 return elapsedSeconds + Double(wait) <= maxRecoverySeconds
             case .server(let code, _):
                 return code == 404 || code == 408 || code == 410 ||
-                    code == 425 || code == 429 || (500...599).contains(code)
+                    code == 425 || code == 429 || code == 499 || (500...599).contains(code)
             case .invalidResponse(let description):
                 return description == "segment window timed out" ||
                     description == "SABR window stopped advancing" ||

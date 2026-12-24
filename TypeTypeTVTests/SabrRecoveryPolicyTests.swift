@@ -447,6 +447,12 @@ final class SabrRecoveryPolicyTests: XCTestCase {
             completedAttempts: 1, elapsedSeconds: 1))
         XCTAssertTrue(policy.canRetry(SabrFailure.server(503, "segment"),
             completedAttempts: 2, elapsedSeconds: 10))
+        XCTAssertTrue(policy.canRetry(SabrFailure.server(499, "request closed"),
+            completedAttempts: 1, elapsedSeconds: 1))
+        XCTAssertFalse(policy.canRetry(CancellationError(),
+            completedAttempts: 1, elapsedSeconds: 1))
+        XCTAssertFalse(policy.canRetry(SabrFailure.server(499, "request closed"),
+            completedAttempts: 8, elapsedSeconds: 1))
         XCTAssertTrue(policy.canRetry(URLError(.networkConnectionLost),
             completedAttempts: 1, elapsedSeconds: 2))
         XCTAssertTrue(policy.canRetry(SabrFailure.stalled("renderer"),

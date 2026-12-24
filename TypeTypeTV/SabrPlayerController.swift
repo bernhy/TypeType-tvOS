@@ -1488,10 +1488,16 @@ final class SabrPlayerController: ObservableObject {
                                initialBootstrap: SabrBootstrap?,
                                qualityHint: Int?, startPositionMs: Int64?) async throws -> SabrBootstrap {
         if let initialBootstrap { return initialBootstrap }
+        // A cheap capability query once per bootstrap, not per packet or focus.
+        // AVC is usable on Apple TV normally; don't exclude it just because
+        // a higher-resolution codec is preferred.
+        let withoutAVC = !HardwareCodec.supported("avc1",
+            allowSoftware: UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode"))
         return try await retryTransient {
             do {
                 return try await service.bootstrap(videoURL: videoURL, qualityHint: qualityHint,
-                                                   startPositionMs: startPositionMs)
+                                                   startPositionMs: startPositionMs,
+                                                   withoutAVC: withoutAVC)
             } catch SabrFailure.server(let code, _) where
                 SabrGuestAuthPolicy.shouldAttemptGuest(
                     responseCode: code,
@@ -1500,7 +1506,8 @@ final class SabrPlayerController: ObservableObject {
                 try Task.checkCancellation()
                 try await service.guestLogin()
                 return try await service.bootstrap(videoURL: videoURL, qualityHint: qualityHint,
-                                                   startPositionMs: startPositionMs)
+                                                   startPositionMs: startPositionMs,
+                                                   withoutAVC: withoutAVC)
             }
         }
     }

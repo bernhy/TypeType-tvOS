@@ -34,6 +34,22 @@ enum TVLibrarySection: String, CaseIterable, Identifiable {
     }
 }
 
+/// The count header describes raw matching events, not unique video tiles.
+struct TVHistoryPage {
+    let items: [VideoItem]
+    let totalCount: Int?
+
+    func hasMore(offset: Int, limit: Int) -> Bool {
+        guard !items.isEmpty else { return false }
+        if let totalCount {
+            return max(0, offset) < totalCount &&
+                items.count < totalCount - max(0, offset)
+        }
+        // Older servers and intermediaries may omit the count header.
+        return items.count == limit
+    }
+}
+
 struct TVHistoryDTO: Decodable {
     let id: String
     let url: String

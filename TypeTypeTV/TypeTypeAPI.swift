@@ -1231,12 +1231,25 @@ struct TypeTypeAPI {
     /// unique videos after deduplication. Fetch explicit pages by raw OFFSET;
     /// the UI merges unique videos and requests additional pages as needed.
     func historyPage(offset: Int, limit: Int = 100) async throws -> [VideoItem] {
-        guard !isGuestSession else { return [] }
-        let rows: [TVHistoryDTO] = try await get("history", query: [
+        try await historyResultPage(offset: offset, limit: limit).items
+    }
+
+    /// Search title and channel name on the server, over the complete history.
+    /// No local scan of already-loaded cards or request on individual keystrokes.
+    func historyResultPage(offset: Int, limit: Int = 100,
+                           search: String = "") async throws -> TVHistoryPage {
+        guard !isGuestSession else { return TVHistoryPage(items: [], totalCount: 0) }
+        var query = [
             URLQueryItem(name: "limit", value: String(max(1, min(1_000, limit)))),
             URLQueryItem(name: "offset", value: String(max(0, offset)))
-        ])
-        return rows.map(\.video)
+        ]
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !term.isEmpty { query.append(URLQueryItem(name: "q", value: term)) }
+        let (rows, response): ([TVHistoryDTO], HTTPURLResponse) =
+            try await getResponse("history", query: query)
+        let total = response.value(forHTTPHeaderField: "X-Total-Count")
+            .flatMap { Int($0) }.flatMap { $0 >= 0 ? $0 : nil }
+        return TVHistoryPage(items: rows.map(\.video), totalCount: total)
     }
 
     func library(_ section: TVLibrarySection) async throws -> [VideoItem] {
@@ -1649,6 +1662,15 @@ struct TypeTypeAPI {
         _ endpoint: String, query: [URLQueryItem] = [],
         timeout: TimeInterval? = nil
     ) async throws -> T {
+        let (value, _): (T, HTTPURLResponse) =
+            try await getResponse(endpoint, query: query, timeout: timeout)
+        return value
+    }
+
+    private func getResponse<T: Decodable>(
+        _ endpoint: String, query: [URLQueryItem] = [],
+        timeout: TimeInterval? = nil
+    ) async throws -> (T, HTTPURLResponse) {
         var parts = URLComponents(url: base.appendingPathComponent(endpoint), resolvingAgainstBaseURL: false)
         parts?.setTypeTypeQueryItems(query.isEmpty ? nil : query)
         guard let url = parts?.url else { throw TypeTypeError.invalidServerAddress }
@@ -1666,6 +1688,6 @@ struct TypeTypeAPI {
                 data: data, response: response, route: endpoint
             )
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        return (try JSONDecoder().decode(T.self, from: data), response)
     }
 }

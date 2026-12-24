@@ -2,7 +2,7 @@
 
 A native, open-source Apple TV client for [TypeType](https://github.com/TypeType-Video/TypeType), developed from the TypeType Android TV reference.
 
-**Development version 1.24.2** on `main` targets the TypeType **Go server v1.24.1**. See [GitHub Releases](https://github.com/bernhy/TypeType-tvOS/releases) for published builds.
+**Development version 1.25.0** on `main` has been reviewed against TypeType **Go server v1.25.0-rc.6**. Final v1.25.0 compatibility has not yet been verified. See [GitHub Releases](https://github.com/bernhy/TypeType-tvOS/releases) for published builds.
 
 ## Download and install
 

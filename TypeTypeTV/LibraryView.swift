@@ -129,7 +129,8 @@ struct LibraryView: View {
         listHeaderFocus.target(in: visibleIDs)
     }
     private var headerHasFocus: Bool {
-        focusedPlayAll || focusedRefresh || focusedEditPlaylist || focusedDeletePlaylist
+        focusedPlayAll || focusedRefresh || focusedEditPlaylist || focusedDeletePlaylist ||
+            focusedHistorySearch || focusedHistorySubmit || focusedHistoryClear
     }
     @FocusState private var focusedEditPlaylist: Bool
     @FocusState private var focusedDeletePlaylist: Bool
@@ -165,6 +166,11 @@ struct LibraryView: View {
     @State private var historyHasMore = false
     @State private var historyLoadingMore = false
     @State private var historyPageError: String?
+    @State private var historySearchInput = ""
+    @State private var historySearch = ""
+    @FocusState private var focusedHistorySearch: Bool
+    @FocusState private var focusedHistorySubmit: Bool
+    @FocusState private var focusedHistoryClear: Bool
     private let historyPageSize = 100
     @State private var title = TVL10n.value("library.watchLater")
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 25), count: 4)
@@ -243,6 +249,29 @@ struct LibraryView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .focusSection()
+                    if selected == .standard(.history), !api.isGuestSession {
+                        HStack(spacing: 16) {
+                            TextField("library.searchHistory", text: $historySearchInput)
+                                .focused($focusedHistorySearch)
+                                .autocorrectionDisabled()
+                                .onSubmit { submitHistorySearch() }
+                            Button("nav.search") { submitHistorySearch() }
+                                .buttonStyle(.bordered)
+                                .focused($focusedHistorySubmit)
+                            // Keep the control mounted even after clearing, so
+                            // the native focus engine does not lose its target.
+                            Button {
+                                historySearchInput = ""
+                                submitHistorySearch()
+                            } label: {
+                                Image(systemName: "xmark.circle")
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityLabel("library.clearHistorySearch")
+                            .focused($focusedHistoryClear)
+                        }
+                        .focusSection()
+                    }
                     if let mutationError {
                         Text(mutationError).font(.callout)
                             .foregroundStyle(.orange).lineLimit(2)
@@ -261,13 +290,15 @@ struct LibraryView: View {
                         TVContentMessage(
                             symbol: "rectangle.stack",
                             title: title,
-                            detail: selected.emptyMessage
+                            detail: selected == .standard(.history) && !historySearch.isEmpty
+                                ? TVL10n.formatted("search.noResultsHint", historySearch) : selected.emptyMessage
                         )
                     } else {
                         TVSharedVideoGrid(
                             snapshot: TVSharedVideoGridSnapshot(
                                 videos: visibleVideos, scope: api.metadataCacheScope,
-                                destination: "library-" + String(describing: selected),
+                                destination: "library-" + String(describing: selected) +
+                                    (selected == .standard(.history) ? "|" + historySearch : ""),
                                 focusPrefix: "",
                                 accessibilityPrefix: "library-video-",
                                 columns: columns.count, columnSpacing: 25,
@@ -414,7 +445,8 @@ struct LibraryView: View {
             if next != nil { listHeaderFocus = TVListHeaderFocusMemory() }
         }
         .rememberListHeaderFocus($listHeaderFocus,
-            context: api.metadataCacheScope + "|library|" + String(describing: selected),
+            context: api.metadataCacheScope + "|library|" + String(describing: selected) +
+                (selected == .standard(.history) ? "|" + historySearch : ""),
             focusedID: focusedVideoURL, headerFocused: headerHasFocus,
             visibleIDs: visibleIDs)
         .onChange(of: loading) { _, isLoading in
@@ -432,7 +464,7 @@ struct LibraryView: View {
             if preferredVideoID != nil || focusContentAfterLoad { return }
             await Task.yield()
             guard !Task.isCancelled, !focusContentAfterLoad,
-                  focusedVideoURL == nil, !focusedRefresh, !focusedLayout else { return }
+                  focusedVideoURL == nil, !headerHasFocus, !focusedLayout else { return }
             focusedDestination = selected
         }
         .onChange(of: selected) { _, _ in
@@ -867,6 +899,28 @@ struct LibraryView: View {
         await loadSelected()
     }
 
+    @MainActor
+    private func submitHistorySearch() {
+        let term = historySearchInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard selected == .standard(.history), term != historySearch else { return }
+        historySearchInput = term
+        historySearch = term
+        libraryRequestID = UUID() // Invalidate any in-flight previous query.
+        loading = true
+        historyHasMore = false
+        let revision = libraryRequestID
+        removalFocus = TVLibraryRemovalFocus()
+        listHeaderFocus = TVListHeaderFocusMemory()
+        railReturnVideoID = nil
+        detailReturnVideoID = nil
+        focusedVideoURL = nil
+        focusContentAfterLoad = false
+        Task { @MainActor in
+            guard selected == .standard(.history), libraryRequestID == revision else { return }
+            await loadSelected()
+        }
+    }
+
     /// Load further raw history events until at least one *new* video is
     /// found. A whole page can contain only previously displayed videos.
     /// Never replace the existing grid: preserve focus, scroll and zoom.
@@ -875,6 +929,7 @@ struct LibraryView: View {
         guard selected == .standard(.history),
               !historyLoadingMore && !loading && historyHasMore else { return }
         let requestID = libraryRequestID
+        let search = historySearch
         historyLoadingMore = true
         historyPageError = nil
         defer {
@@ -887,15 +942,15 @@ struct LibraryView: View {
             // Duplicated history events can span several consecutive pages.
             // This is bounded to avoid a very long blocking UI operation.
             for _ in 0..<10 {
-                let page = try await api.historyPage(
-                    offset: nextOffset, limit: historyPageSize
+                let page = try await api.historyResultPage(
+                    offset: nextOffset, limit: historyPageSize, search: search
                 )
                 try Task.checkCancellation()
                 guard selected == .standard(.history),
                       libraryRequestID == requestID else { return }
-                nextOffset += page.count
-                more = page.count == historyPageSize
-                newVideos = TVHistoryDeduplicator.appendUnique(page, to: videos)
+                more = page.hasMore(offset: nextOffset, limit: historyPageSize)
+                nextOffset += page.items.count
+                newVideos = TVHistoryDeduplicator.appendUnique(page.items, to: videos)
                 if !newVideos.isEmpty || !more { break }
             }
             historyOffset = nextOffset
@@ -940,13 +995,14 @@ struct LibraryView: View {
             switch requested {
             case .standard(let section):
                 if section == .history {
-                    let page = try await api.historyPage(offset: 0, limit: historyPageSize)
-                    loaded = TVHistoryDeduplicator.unique(page)
+                    let page = try await api.historyResultPage(
+                        offset: 0, limit: historyPageSize, search: historySearch)
+                    loaded = TVHistoryDeduplicator.unique(page.items)
                     // Do not use unique count as HTTP offset: duplicated
                     // playback events still occupy rows in the server.
                     guard requested == selected, libraryRequestID == identifier else { return }
-                    historyOffset = page.count
-                    historyHasMore = page.count == historyPageSize
+                    historyOffset = page.items.count
+                    historyHasMore = page.hasMore(offset: 0, limit: historyPageSize)
                 } else {
                     loaded = try await api.library(section)
                 }

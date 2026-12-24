@@ -1869,6 +1869,8 @@ extension TVAPIWireTests {
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
             XCTAssertEqual(query.first(where: { $0.name == "quality" })?.value, "1080")
             XCTAssertEqual(query.first(where: { $0.name == "t" })?.value, "0")
+            XCTAssertNil(query.first(where: { $0.name == "without" }))
+            XCTAssertNil(query.first(where: { $0.name == "savedMs" }))
             return (200, Data(#"{"id":"abc123def45"}"#.utf8))
         }
         let config = URLSessionConfiguration.ephemeral
@@ -1878,6 +1880,61 @@ extension TVAPIWireTests {
         let service = SabrService(api: api, session: session, bindAccount: true)
         _ = try await service.bootstrap(videoURL: "https://youtu.be/abc123def45",
                                         qualityHint: 1080, startPositionMs: 0)
+    }
+
+    func test125HistorySearchAndRawCountHeader() async throws {
+        let host = "v125-history-search.invalid"
+        TVAPIWireProtocol.install(host: host, headers: ["X-Total-Count": "101"]) { request in
+            XCTAssertEqual(request.url?.path, "/api/history")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(query.first(where: { $0.name == "q" })?.value, "Köln & Musik")
+            XCTAssertEqual(query.first(where: { $0.name == "offset" })?.value, "100")
+            XCTAssertEqual(query.first(where: { $0.name == "limit" })?.value, "1")
+            return (200, Data(#"[{"id":"row-101","url":"https://youtu.be/abc123def45","title":"Köln & Musik","thumbnail":"","channelName":"Test","duration":120,"progress":12}]"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        let page = try await api.historyResultPage(offset: 100, limit: 1, search: "  Köln & Musik  ")
+        XCTAssertEqual(page.items.count, 1)
+        XCTAssertEqual(page.totalCount, 101)
+        XCTAssertEqual(page.items.first?.historyEntryID, "row-101")
+        XCTAssertFalse(page.hasMore(offset: 100, limit: 1))
+        XCTAssertTrue(page.hasMore(offset: 99, limit: 1))
+
+        let legacy = TVHistoryPage(items: page.items, totalCount: nil)
+        XCTAssertTrue(legacy.hasMore(offset: 100, limit: 1))
+        XCTAssertFalse(legacy.hasMore(offset: 100, limit: 100))
+        XCTAssertFalse(TVHistoryPage(items: [], totalCount: 101).hasMore(offset: 0, limit: 1))
+    }
+
+    func test125HistoryUnfilteredOmitsSearch() async throws {
+        let host = "v125-history-unfiltered.invalid"
+        TVAPIWireProtocol.install(host: host) { request in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertNil(query.first(where: { $0.name == "q" }))
+            return (200, Data("[]".utf8))
+        }
+        let page = try await fixtureAPI(host: host).historyResultPage(offset: 0, search: "   ")
+        XCTAssertNil(page.totalCount)
+        XCTAssertTrue(page.items.isEmpty)
+    }
+
+    func test125BootstrapExcludesOnlyUnavailableAVC() async throws {
+        let host = "v125-without-avc.invalid"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/streams/youtube/sabr/bootstrap")
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(query.first(where: { $0.name == "without" })?.value, "avc")
+            XCTAssertEqual(query.first(where: { $0.name == "t" })?.value, "0")
+            return (200, Data(#"{"id":"abc123def45"}"#.utf8))
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TVAPIWireProtocol.self]
+        let session = URLSession(configuration: config)
+        let api = try TypeTypeAPI(address: "https://\(host)", session: session, token: "fixture-token")
+        let service = SabrService(api: api, session: session, bindAccount: true)
+        _ = try await service.bootstrap(videoURL: "https://youtu.be/abc123def45",
+                                        startPositionMs: 0, withoutAVC: true)
     }
 
     @MainActor

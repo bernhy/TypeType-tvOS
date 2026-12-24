@@ -7,6 +7,12 @@
 > commit once CI verifies the code (a commit cannot reference its own SHA).
 > Partial implementations stay open, with progress noted separately.
 
+## v1.25.0 development — 2026-12-24
+
+- App and Top Shelf version 1.25.0; no release or tag created. Compatibility review covers Go v1.25.0-rc.6 at `3e4dfdba74c2ad02e4708ca73a17ea970ee2f849`. See [the full 40-commit decision log](CAPABILITIES.md#typetype-v1250-rc6--development-checkpoint-2026-12-24). At the final release compare from that exact SHA, not from v1.24.1.
+- Native history search, count-aware pagination for both History and Continue Watching, AVC availability early-warmup hint and bounded SABR HTTP 499 recovery implemented. Existing startup, navigation, provider and history mutation policies remain authoritative.
+- German, English, French and Spanish resource coverage checked. Wire/paging/recovery tests added; tvOS build, simulator and physical hardware verification remain required. Live streams are still not certified.
+
 ## v1.24.2 development — 2026-12-21
 
 - The app and Top Shelf extension share version 1.24.2. The server compatibility checkpoint remains Go v1.24.1.
@@ -42,7 +48,7 @@ Debug startup logs (`TypeType SABR STARTUP`) report bootstrap, session, audio/vi
 
 ## Scope and conventions
 
-- Historical reference: TypeType Server, Android, and Frontend **main** branches (2026-11-16). The current compatibility checkpoint is Go v1.24.1 (above); the older sections are historical.
+- Historical reference: TypeType Server, Android, and Frontend **main** branches (2026-11-16). The current compatibility checkpoint is listed above; the older sections are historical.
 - **Code**: `[x]` means feature implementation is committed; `[ ]` means open or partial.
 - **Verified**: `[x]` means the combined CI build/tests passed; `[ ]` means still unverified.
 - `CI pending` in Notes means code exists but validation is outstanding.
