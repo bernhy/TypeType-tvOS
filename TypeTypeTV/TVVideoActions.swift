@@ -262,12 +262,21 @@ final class TVHomeMenuCoordinator: ObservableObject {
     private var playlistFocusID: String?
     var activeMutationFocusID: String? { working ? lastFocusID : playlistFocusID }
     private var feedbackTask: Task<Void, Never>?
+    private let restoresFocusOnAction: Bool
+
+    init(restoresFocusOnAction: Bool = false) {
+        self.restoresFocusOnAction = restoresFocusOnAction
+    }
+
+    private func publishFocusRestore(_ id: String) {
+        focusRestoreTarget = id
+        focusRestoreRequest &+= 1
+    }
 
     func restoreFocus(_ id: String) {
         Task { @MainActor in
             await Task.yield()
-            focusRestoreTarget = id
-            focusRestoreRequest &+= 1
+            publishFocusRestore(id)
         }
     }
 
@@ -303,6 +312,10 @@ final class TVHomeMenuCoordinator: ObservableObject {
         guard !working else { return }
         lastFocusID = focusID
         working = true
+        // Register the menu origin in the channel page's native focus
+        // scope at selection time, before the asynchronous mutation. The
+        // server response must never pull focus back from a later move.
+        if restoresFocusOnAction { publishFocusRestore(focusID) }
         Task { @MainActor in
             defer { working = false }
             do {

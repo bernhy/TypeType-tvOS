@@ -88,6 +88,14 @@ struct PlaybackView: View {
         errorMessage = nil
         blockedProblem = nil
         liveBootstrap = nil
+        #if DEBUG
+        // Exercise the real direct-play navigation and Back path without
+        // network retries in the channel focus UI regression.
+        if api.origin.host == "preview.invalid" {
+            errorMessage = "Preview playback"
+            return
+        }
+        #endif
         // Explicit playback only. Use the same hardware/codec eligibility
         // as VOD. Upstream exposes live SABR only for suitable broadcasts;
         // low-resolution or unsupported broadcasts keep native HLS.

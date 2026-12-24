@@ -1045,6 +1045,70 @@ final class TypeTypeTVUITests: XCTestCase {
         }
     }
 
+    func testChannelTileRestoresFocusAfterContextActionAndDirectPlayback() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "channels", "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        let firstChannel = app.buttons["subscription-https://preview.invalid/channel/a"]
+        let channel = app.buttons["subscription-https://preview.invalid/channel/b"]
+        let firstVideo = app.buttons["subscription-video-0"]
+        let origin = app.buttons["subscription-video-3"]
+        let adjacent = app.buttons["subscription-video-4"]
+
+        XCTAssertTrue(waitForFocus(firstChannel, timeout: 20))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(channel))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(firstVideo, timeout: 10))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(origin))
+
+        // Selecting a non-first channel exposes a wrong, geometrically
+        // chosen secondary-rail focus rather than hiding it on channel A.
+        XCUIRemote.shared.press(.select, forDuration: 1.0)
+        let markWatched = app.buttons["Als angesehen markieren"]
+        XCTAssertTrue(waitForFocus(markWatched, timeout: 8))
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(waitForFocus(origin, timeout: 8),
+                      "The context action must return directly to its source card")
+        XCUIRemote.shared.press(.select, forDuration: 1.0)
+        let markUnwatched = app.buttons["Als ungesehen markieren"]
+        XCTAssertTrue(markUnwatched.waitForExistence(timeout: 8),
+                      "The actual watched mutation must have completed")
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForFocus(origin))
+
+        // Change cards after the action: the direct player must NOT use
+        // the earlier saved menu/rail return ID.
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(adjacent))
+        XCUIRemote.shared.press(.playPause)
+        XCTAssertTrue(app.staticTexts["Preview playback"].waitForExistence(timeout: 10),
+                      "Play/Pause must open the direct playback destination")
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForFocus(adjacent, timeout: 10),
+                      "Back from direct playback must restore the exact card")
+
+        // No delayed correction or disabled rail/grid may swallow input.
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(origin))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(adjacent))
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(waitForFocus(app.buttons["video-play"], timeout: 10))
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForFocus(adjacent, timeout: 8),
+                      "The established detail return must still work")
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(origin))
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(channel))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(origin))
+    }
+
     func testChannelPageDisplaysCurrentSubscriptionState() throws {
         let app = XCUIApplication()
         app.launchArguments = [

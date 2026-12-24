@@ -53,7 +53,7 @@ struct TVSubscriptionsView: View {
     @Namespace private var channelContentFocusScope
     @Environment(\.resetFocus) private var resetFocus
     @State private var mutationCursor = TVVideoMutationCursor()
-    @StateObject private var videoMenu = TVHomeMenuCoordinator()
+    @StateObject private var videoMenu = TVHomeMenuCoordinator(restoresFocusOnAction: true)
     @FocusState private var focusedVideo: String?
     @FocusState private var loadingRailFocused: Bool
     @FocusState private var subscriptionButtonFocused: Bool
@@ -83,16 +83,26 @@ struct TVSubscriptionsView: View {
         return target
     }
 
+    private var headerHasFocus: Bool {
+        subscriptionButtonFocused || focusedChannelTab != nil || focusedAction != nil
+    }
+
     private var preferredVideoID: String? {
         // Keep the remembered rail destination independent of whether it is
         // currently registered as a native default. A transient focus update
         // after global entry must not erase the next secondary-rail return.
-        let headerFocused = subscriptionButtonFocused || focusedChannelTab != nil || focusedAction != nil
-        let enteringFromRail = focusedSubscription != nil ||
-            (focusedVideo == nil && !headerFocused)
-        let railTarget = enteringFromRail ? railReturnVideoID : nil
+        let railTarget: String?
+        if focusedSubscription != nil {
+            railTarget = railReturnVideoID
+        } else if focusedVideo == nil && !headerHasFocus {
+            // Menus and pushed playback temporarily clear native focus.
+            // Prefer the actual last card, not an earlier rail round trip.
+            railTarget = listHeaderFocus.lastCardID ?? railReturnVideoID
+        } else {
+            railTarget = nil
+        }
         guard error == nil,
-              let target = headerReturnVideoID ?? detailReturnVideoID ?? railTarget,
+              let target = detailReturnVideoID ?? headerReturnVideoID ?? railTarget,
               visibleVideos.contains(where: { $0.url == target }) else { return nil }
         return target
     }
@@ -107,6 +117,10 @@ struct TVSubscriptionsView: View {
 
     var body: some View {
         let entryVideoID = preferredVideoID
+        // Always advertise the current card to the native page/content
+        // scopes, even before a modal or direct-play transition starts.
+        // Leave the Equatable grid snapshot independent of ordinary moves.
+        let nativeVideoID = entryVideoID ?? focusedVideo
         // The global rail and the secondary rail otherwise compete with the
         // saved video during the same native focus update. Keep the two
         // secondary/header regions out of that update until a video takes
@@ -124,7 +138,7 @@ struct TVSubscriptionsView: View {
                     .focusSection()
                     .defaultFocus(
                         $focusedSubscription, selectedChannelURL,
-                        priority: entryVideoID == nil ? .userInitiated : .automatic
+                        priority: nativeVideoID == nil ? .userInitiated : .automatic
                     )
             }
             GeometryReader { viewport in
@@ -327,10 +341,10 @@ struct TVSubscriptionsView: View {
                             ),
                             api: api, focus: $focusedVideo, menu: videoMenu,
                             headerReturnID: entryVideoID,
-                            onReturnToList: { id in
-                                detailReturnVideoID = id
-                                focusedVideo = id
-                            },
+                            onReturnToList: restoreVideoFocus,
+                            // Direct Play/Pause has no detail screen to
+                            // publish its return preference before popping.
+                            onReturnedVideo: { restoreVideoFocus($0.url) },
                             onLeftEdge: { id in
                                 guard directChannelURL == nil else { return }
                                 returnToChannelRail(from: id)
@@ -366,8 +380,8 @@ struct TVSubscriptionsView: View {
             .scrollClipDisabled(directChannelURL == nil)
             .frame(width: viewport.size.width, height: viewport.size.height)
             .focusScope(channelContentFocusScope)
-            .defaultFocus($focusedVideo, preferredVideoID,
-                          priority: preferredVideoID == nil ? .automatic : .userInitiated)
+            .defaultFocus($focusedVideo, nativeVideoID,
+                          priority: nativeVideoID == nil ? .automatic : .userInitiated)
             .task(id: focusRequest) {
                 guard focusRequest >= 0, handledFocusRequest != focusRequest,
                       !Task.isCancelled else { return }
@@ -409,8 +423,8 @@ struct TVSubscriptionsView: View {
         // though the secondary navigation sits geometrically to its left.
         // A nil saved ID leaves first-entry rail focus unchanged.
         .defaultFocus(
-            $focusedVideo, entryVideoID,
-            priority: entryVideoID == nil ? .automatic : .userInitiated
+            $focusedVideo, nativeVideoID,
+            priority: nativeVideoID == nil ? .automatic : .userInitiated
         )
         .background(TTTheme.ink)
         // As in Settings, the global sidebar exclusively owns focus in
@@ -421,15 +435,14 @@ struct TVSubscriptionsView: View {
             context: api.metadataCacheScope + "|channel|" + (selectedChannelURL ?? "") +
                 (showingShorts ? "|shorts" : "|videos"),
             focusedID: focusedVideo,
-            headerFocused: subscriptionButtonFocused || focusedChannelTab != nil || focusedAction != nil,
+            headerFocused: headerHasFocus,
             visibleIDs: visibleVideos.map(\.url))
         .modifier(TVHomeMenuPresentation(model: videoMenu))
         .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
         .onAppear { reconcileMutations(TVVideoMutationCenter.shared.events) }
         .onChange(of: videoMenu.focusRestoreRequest) { _, _ in
-            if let id = videoMenu.focusRestoreTarget,
-               visibleVideos.contains(where: { $0.url == id }) {
-                focusedVideo = id
+            if let id = videoMenu.focusRestoreTarget {
+                restoreVideoFocus(id)
             }
         }
         .task { await TVWatchLaterMembership.shared.ensureLoaded(api: api) }
@@ -782,6 +795,16 @@ struct TVSubscriptionsView: View {
     }
 
     @MainActor
+    private func restoreVideoFocus(_ id: String) {
+        guard error == nil, visibleVideos.contains(where: { $0.url == id }) else { return }
+        // Keep both native return paths tied to the exact action origin.
+        // No delayed reassignment after the user continues navigating.
+        detailReturnVideoID = id
+        railReturnVideoID = id
+        focusedVideo = id
+    }
+
+    @MainActor
     private func returnToChannelRail(from sourceID: String? = nil) {
         // The grid's left-edge command supplies the actual source card.
         // FocusState may already be changing during that same native move.
@@ -808,16 +831,36 @@ struct TVSubscriptionsView: View {
             }
             return false
         }
+        guard blockedSelectedChannel || videos.contains(where: { video in
+            pending.contains { $0.removes(video) }
+        }) else { return }
+        let previous = visibleVideos.map(\.url)
+        let origin = focusedVideo ?? (focusedSubscription == nil && !headerHasFocus
+            ? detailReturnVideoID ?? videoMenu.activeMutationFocusID : nil)
         if blockedSelectedChannel {
             videos.removeAll()
-        } else if videos.contains(where: { video in
-            pending.contains { $0.removes(video) }
-        }) {
+        } else {
             videos.removeAll { video in pending.contains { $0.removes(video) } }
         }
-        if let target = railReturnVideoID,
-           !videos.contains(where: { $0.url == target }) {
+        let remaining = visibleVideos.map(\.url)
+        if let target = railReturnVideoID, !remaining.contains(target) {
             railReturnVideoID = nil
+        }
+        if let target = detailReturnVideoID, !remaining.contains(target) {
+            detailReturnVideoID = nil
+        }
+        // A blocking action can remove the source card altogether. Keep
+        // focus at the adjacent surviving card (or Refresh if none remain).
+        // Never pull a user back from a rail/header they already moved to.
+        if let origin, previous.contains(origin), !remaining.contains(origin) {
+            if let successor = TVHomeReturnFocusPolicy.afterRemoving(
+                origin, previous: previous, remaining: remaining
+            ) {
+                restoreVideoFocus(successor)
+            } else {
+                focusedVideo = nil
+                focusedAction = "refresh"
+            }
         }
     }
 
