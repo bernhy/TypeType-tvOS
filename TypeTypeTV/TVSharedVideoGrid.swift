@@ -121,8 +121,9 @@ private struct TVSharedVideoGridTile: View {
             .id(video.url)
             .modifier(TVFocusedTileDepth())
         }
-        .buttonStyle(TVRailButtonStyle())
-        .focusEffectDisabled(true)
+        // Use the system media button style with the explicit highlight
+        // on the complete card. tvOS owns both the lift and menu transition.
+        .buttonStyle(.borderless)
         .id(focusID)
         .modifier(TVHomeLightweightVideoActions(
             api: api, video: video, model: menu,

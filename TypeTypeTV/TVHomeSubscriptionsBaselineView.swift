@@ -81,8 +81,9 @@ private struct TVHomeResumeTile: View {
                 .id(video.url)
                 .modifier(TVFocusedTileDepth())
         }
-        .buttonStyle(TVRailButtonStyle())
-        .focusEffectDisabled(true)
+        // Use the system media button style with the explicit highlight
+        // on the complete card. tvOS owns both the lift and menu transition.
+        .buttonStyle(.borderless)
         .id(id)
         .modifier(TVHomeLightweightVideoActions(
             api: api, video: video, model: homeMenu,
