@@ -7,18 +7,19 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Verwendung: build-tvos.sh {Debug|Release} [clean] [install] [console]
+Verwendung: build-tvos.sh {Debug|Release} [clean] [install|install-only] [console]
 
   Debug / Release   Pflicht: Build-Konfiguration
   clean             Vor dem Build bereinigen
-  install           Auf Apple TV installieren und starten
-  console           App mit Live-Konsole starten (erfordert install)
+  install           Bauen, für Apple TV provisionieren, installieren und starten
+  install-only      Vorhandene signierte App installieren und starten, ohne Build
+  console           App mit Live-Konsole starten (install oder install-only)
 
 Ohne Zusatzoptionen: nur bauen (und signieren), nicht installieren.
 Konfiguration: scripts/build-tvos.conf (Vorlage: scripts/build-tvos.conf.example)
   TEAM       Apple Developer Team-ID (Pflicht)
-  TV_ID      Apple-TV-Geraete-ID (bei install erforderlich)
-  BUNDLE_ID  Bundle-ID der Haupt-App (bei install erforderlich)
+  TV_ID      Apple-TV-Geraete-ID (bei Installation erforderlich)
+  BUNDLE_ID  Bundle-ID der Haupt-App (bei Installation erforderlich)
   DERIVED_DATA und KEYCHAIN sind optional.
 USAGE
 }
@@ -40,11 +41,13 @@ esac
 
 CLEAN=false
 INSTALL=false
+INSTALL_ONLY=false
 CONSOLE=false
 for ARG in "$@"; do
   case "$ARG" in
     clean)   CLEAN=true ;;
     install) INSTALL=true ;;
+    install-only) INSTALL=true; INSTALL_ONLY=true ;;
     console) CONSOLE=true ;;
     *) echo "FEHLER: Unbekannte Option: $ARG" >&2
        usage >&2
@@ -52,8 +55,12 @@ for ARG in "$@"; do
   esac
 done
 
+if [[ "$INSTALL_ONLY" == true && "$CLEAN" == true ]]; then
+  echo "FEHLER: clean und install-only schließen sich aus." >&2
+  exit 2
+fi
 if [[ "$CONSOLE" == true && "$INSTALL" != true ]]; then
-  echo "FEHLER: console benötigt install (z.B. Debug install console)." >&2
+  echo "FEHLER: console benötigt install oder install-only (z.B. Debug install-only console)." >&2
   exit 2
 fi
 
@@ -97,23 +104,174 @@ if [[ "$INSTALL" == true ]]; then
   fi
 fi
 
-if [[ ! -d "$PROJECT_FILE" ]]; then
-  echo "FEHLER: $PROJECT_FILE existiert nicht." >&2
-  echo "Falls das Xcode-Projekt fehlt: im Projektordner 'xcodegen generate' ausführen." >&2
-  exit 1
-fi
+APP="$DERIVED_DATA/Build/Products/${CONFIG}-appletvos/TypeTypeTV.app"
+TOPSHELF="$APP/PlugIns/TypeTypeTVTopShelf.appex"
 
-for CMD in xcodebuild xcrun security; do
+COMMANDS=(python3)
+if [[ "$INSTALL_ONLY" != true ]]; then
+  COMMANDS+=(xcodebuild security)
+  if [[ ! -d "$PROJECT_FILE" ]]; then
+    echo "FEHLER: $PROJECT_FILE existiert nicht." >&2
+    echo "Falls das Xcode-Projekt fehlt: im Projektordner 'xcodegen generate' ausführen." >&2
+    exit 1
+  fi
+fi
+if [[ "$INSTALL" == true ]]; then
+  COMMANDS+=(xcrun security codesign)
+fi
+for CMD in "${COMMANDS[@]}"; do
   if ! command -v "$CMD" >/dev/null 2>&1; then
     echo "FEHLER: $CMD nicht gefunden. Xcode/Command Line Tools prüfen." >&2
     exit 1
   fi
 done
 
-if [[ ! -x /usr/libexec/PlistBuddy ]]; then
-  echo "FEHLER: /usr/libexec/PlistBuddy fehlt (macOS erforderlich)." >&2
-  exit 1
-fi
+# Prüfungen gelten auch für install-only, ohne Xcode-Projekt oder Keychain-Unlock.
+check_built_app() {
+  if [[ ! -d "$APP" ]]; then
+    echo "FEHLER: Fertige App fehlt: $APP" >&2
+    echo "Zuerst bauen: ./scripts/build-tvos.sh $CONFIG" >&2
+    exit 1
+  fi
+  if [[ ! -d "$TOPSHELF" ]]; then
+    echo "FEHLER: Top Shelf fehlt: $TOPSHELF" >&2
+    echo "Prüfe die Target-Abhängigkeit TypeTypeTV -> TypeTypeTVTopShelf (Embed)." >&2
+    exit 1
+  fi
+
+  local ids
+  ids="$(python3 - "$APP" "$TOPSHELF" <<'PYTHON'
+import os
+import plistlib
+import sys
+from pathlib import Path
+
+for path in sys.argv[1:]:
+    bundle = Path(path)
+    try:
+        with (bundle / "Info.plist").open("rb") as file:
+            info = plistlib.load(file)
+        executable = bundle / info["CFBundleExecutable"]
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            raise ValueError(f"Ausführbare Datei fehlt: {executable}")
+        if "AppleTVOS" not in info.get("CFBundleSupportedPlatforms", []):
+            raise ValueError("Kein Apple-TV-Gerätebuild (appletvos)")
+        print(info["CFBundleIdentifier"])
+    except (OSError, KeyError, TypeError, ValueError, plistlib.InvalidFileException) as error:
+        sys.exit(f"FEHLER: {bundle.name}: {error}")
+PYTHON
+)"
+  ACTUAL_APP_ID="${ids%%$'\n'*}"
+  ACTUAL_SHELF_ID="${ids#*$'\n'}"
+  if [[ "$ACTUAL_SHELF_ID" != "${ACTUAL_APP_ID}.topshelf" ]]; then
+    echo "FEHLER: Unerwartete Top-Shelf-Bundle-ID: $ACTUAL_SHELF_ID" >&2
+    echo "Erwartet: ${ACTUAL_APP_ID}.topshelf" >&2
+    exit 1
+  fi
+  if [[ "$INSTALL" == true && "$ACTUAL_APP_ID" != "$BUNDLE_ID" ]]; then
+    echo "FEHLER: App-Bundle-ID '$ACTUAL_APP_ID', erwartet '$BUNDLE_ID'." >&2
+    echo "Bundle-IDs für Haupt-App und Top Shelf in project.yml prüfen." >&2
+    exit 1
+  fi
+}
+
+lookup_device_udid() {
+  # devicectl akzeptiert auch CoreDevice-UUIDs. Xcode-Provisioning und
+  # ProvisionedDevices verwenden dagegen die Hardware-UDID.
+  local work
+  work="$(mktemp -d "${TMPDIR:-/tmp}/typetype-device.XXXXXXXX")"
+  if ! xcrun devicectl device info details --device "$TV_ID" \
+      --json-output "$work/device.json" >/dev/null; then
+    rm -rf -- "$work"
+    echo "FEHLER: Apple TV nicht verfügbar. Verbindung und Pairing prüfen." >&2
+    return 1
+  fi
+  if ! DEVICE_UDID="$(python3 - "$work/device.json" <<'PYTHON'
+import json
+import re
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as file:
+        result = json.load(file)["result"]
+    udid = (result.get("hardwareProperties") or {}).get("udid")
+    if not udid:
+        udid = (result.get("properties") or {}).get("udid")
+    if not isinstance(udid, str) or not re.fullmatch(r"[a-fA-F0-9-]+", udid):
+        raise ValueError("Hardware-UDID fehlt")
+    print(udid)
+except (OSError, KeyError, TypeError, ValueError) as error:
+    sys.exit(f"FEHLER: Apple-TV-UDID konnte nicht ermittelt werden: {error}")
+PYTHON
+)"; then
+    rm -rf -- "$work"
+    return 1
+  fi
+  rm -rf -- "$work"
+  echo "==> Apple-TV-UDID: $DEVICE_UDID"
+}
+
+check_provisioning() {
+  # Eine erfolgreiche Kompilierung bzw. codesign-Prüfung alleine sagt noch
+  # nicht, ob die eingebetteten Profile das konkrete Gerät autorisieren.
+  if ! python3 - "$TEAM" "$DEVICE_UDID" "$APP" "$ACTUAL_APP_ID" "$TOPSHELF" "$ACTUAL_SHELF_ID" <<'PYTHON'
+from datetime import datetime, timezone
+from fnmatch import fnmatchcase
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+
+team, udid, app, app_id, shelf, shelf_id = sys.argv[1:]
+now = datetime.now(timezone.utc)
+failed = False
+for path, bundle_id in ((app, app_id), (shelf, shelf_id)):
+    profile = Path(path) / "embedded.mobileprovision"
+    try:
+        if not profile.is_file():
+            raise ValueError("embedded.mobileprovision fehlt")
+        data = subprocess.run(
+            ["security", "cms", "-D", "-i", str(profile)],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        ).stdout
+        info = plistlib.loads(data)
+        expiry = info["ExpirationDate"]
+        if not isinstance(expiry, datetime):
+            raise ValueError("Ungültiges Ablaufdatum im Profil")
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        print(f"==> Profil {bundle_id}: Ablaufdatum {expiry.astimezone().isoformat(timespec='seconds')}", flush=True)
+        errors = []
+        if expiry <= now:
+            errors.append("Provisioning-Profil abgelaufen")
+        if team not in info.get("TeamIdentifier", []):
+            errors.append("Provisioning-Profil gehört nicht zum konfigurierten Team")
+        pattern = info.get("Entitlements", {}).get("application-identifier", "")
+        prefix, _, suffix = pattern.partition(".")
+        if prefix not in info.get("ApplicationIdentifierPrefix", []) or not fnmatchcase(bundle_id, suffix):
+            errors.append("Provisioning-Profil passt nicht zur Bundle-ID")
+        devices = {device.casefold() for device in info.get("ProvisionedDevices", [])}
+        if udid.casefold() not in devices and not info.get("ProvisionsAllDevices", False):
+            errors.append("Apple TV nicht im Provisioning-Profil registriert")
+        if errors:
+            raise ValueError("; ".join(errors))
+    except (OSError, KeyError, TypeError, ValueError, plistlib.InvalidFileException,
+            subprocess.CalledProcessError) as error:
+        print(f"FEHLER: {bundle_id}: {error}", file=sys.stderr)
+        failed = True
+sys.exit(1 if failed else 0)
+PYTHON
+  then
+    echo "Profile erneuern und neu signieren: ./scripts/build-tvos.sh $CONFIG install" >&2
+    echo "Wenn Xcode kein gültiges Profil erzeugt, Apple-Account/Team in Xcode prüfen." >&2
+    exit 1
+  fi
+  if ! codesign --verify --deep --strict "$APP"; then
+    echo "FEHLER: Signaturprüfung fehlgeschlagen. Neu bauen und signieren." >&2
+    exit 1
+  fi
+  echo "==> App und eingebettete Erweiterung: Signaturprüfung erfolgreich."
+}
 
 # Beim CLI-Build (insbesondere per SSH) kann der login-Schluesselbund
 # gesperrt sein, obwohl die Signatur in der Xcode-GUI funktioniert.
@@ -151,55 +309,49 @@ ensure_signing_keychain() {
   echo "==> Signatur-Schluesselbund erfolgreich entsperrt."
 }
 
-ensure_signing_keychain
-
-ACTIONS=(build)
-if [[ "$CLEAN" == true ]]; then
-  ACTIONS=(clean build)
+if [[ "$INSTALL_ONLY" == true ]]; then
+  check_built_app
+  echo "==> Verwende vorhandenen Build (keine Kompilierung): $APP"
 fi
 
-echo "==> TypeTypeTV $CONFIG (Team $TEAM)"
-echo "==> Projekt: $PROJECT_DIR"
-echo "==> Aktionen: ${ACTIONS[*]}"
-echo "==> Ziel: generic/platform=tvOS"
-
-# Das TypeTypeTV-Schema baut und bettet TypeTypeTVTopShelf automatisch ein,
-# sofern die Target-Abhaengigkeit im Xcode-Projekt vorhanden ist.
-xcodebuild \
-  -project "$PROJECT_FILE" \
-  -scheme TypeTypeTV \
-  -configuration "$CONFIG" \
-  -sdk appletvos \
-  -destination 'generic/platform=tvOS' \
-  -derivedDataPath "$DERIVED_DATA" \
-  -allowProvisioningUpdates \
-  DEVELOPMENT_TEAM="$TEAM" \
-  CODE_SIGN_STYLE=Automatic \
-  "${ACTIONS[@]}"
-
-APP="$DERIVED_DATA/Build/Products/${CONFIG}-appletvos/TypeTypeTV.app"
-TOPSHELF="$APP/PlugIns/TypeTypeTVTopShelf.appex"
-
-if [[ ! -d "$APP" ]]; then
-  echo "FEHLER: Fertige App fehlt: $APP" >&2
-  exit 1
-fi
-if [[ ! -d "$TOPSHELF" ]]; then
-  echo "FEHLER: Top Shelf wurde nicht in die App eingebettet: $TOPSHELF" >&2
-  echo "Pruefe die Target-Abhaengigkeit TypeTypeTV -> TypeTypeTVTopShelf (Embed)." >&2
-  exit 1
+DESTINATION='generic/platform=tvOS'
+PROVISIONING_ARGS=(-allowProvisioningUpdates)
+if [[ "$INSTALL" == true ]]; then
+  lookup_device_udid
+  DESTINATION="platform=tvOS,id=$DEVICE_UDID"
+  PROVISIONING_ARGS+=(-allowProvisioningDeviceRegistration)
 fi
 
-ACTUAL_APP_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
-ACTUAL_SHELF_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$TOPSHELF/Info.plist")"
+if [[ "$INSTALL_ONLY" != true ]]; then
+  ensure_signing_keychain
+  ACTIONS=(build)
+  if [[ "$CLEAN" == true ]]; then
+    ACTIONS=(clean build)
+  fi
 
-if [[ "$ACTUAL_SHELF_ID" != "${ACTUAL_APP_ID}.topshelf" ]]; then
-  echo "FEHLER: Unerwartete Top-Shelf-Bundle-ID: $ACTUAL_SHELF_ID" >&2
-  echo "Erwartet: ${ACTUAL_APP_ID}.topshelf" >&2
-  exit 1
+  echo "==> TypeTypeTV $CONFIG (Team $TEAM)"
+  echo "==> Projekt: $PROJECT_DIR"
+  echo "==> Aktionen: ${ACTIONS[*]}"
+  echo "==> Ziel: $DESTINATION"
+
+  # Mit konkretem Apple TV darf Xcode dessen Registrierung erneuern und
+  # neue Profile für beide automatisch signierten Targets erstellen.
+  xcodebuild \
+    -project "$PROJECT_FILE" \
+    -scheme TypeTypeTV \
+    -configuration "$CONFIG" \
+    -sdk appletvos \
+    -destination "$DESTINATION" \
+    -derivedDataPath "$DERIVED_DATA" \
+    "${PROVISIONING_ARGS[@]}" \
+    DEVELOPMENT_TEAM="$TEAM" \
+    CODE_SIGN_STYLE=Automatic \
+    "${ACTIONS[@]}"
+
+  check_built_app
+  echo "==> Build erfolgreich: $APP"
 fi
 
-echo "==> Build erfolgreich: $APP"
 echo "==> Top Shelf eingebettet: $TOPSHELF"
 echo "==> Bundle-IDs: $ACTUAL_APP_ID / $ACTUAL_SHELF_ID"
 
@@ -208,18 +360,16 @@ if [[ "$INSTALL" != true ]]; then
   exit 0
 fi
 
-if [[ "$ACTUAL_APP_ID" != "$BUNDLE_ID" ]]; then
-  echo "FEHLER: Die gebaute App hat die Bundle-ID '$ACTUAL_APP_ID'," >&2
-  echo "aber erwartet wird '$BUNDLE_ID'." >&2
-  echo "Setze die Bundle-IDs fuer Haupt-App und Top Shelf in der Projektkonfiguration" >&2
-  echo "korrekt (nicht global PRODUCT_BUNDLE_IDENTIFIER ueberschreiben)." >&2
-  exit 1
-fi
+check_provisioning
 
 echo "==> Installiere $APP auf Apple TV $TV_ID ..."
-xcrun devicectl device install app \
-  --device "$TV_ID" \
-  "$APP"
+if ! xcrun devicectl device install app \
+    --device "$TV_ID" \
+    "$APP"; then
+  echo "FEHLER: Apple TV hat die Installation abgelehnt." >&2
+  echo "Bei Profilfehlern: ./scripts/build-tvos.sh $CONFIG install (ohne clean)." >&2
+  exit 1
+fi
 
 if [[ "$CONSOLE" == true ]]; then
   echo "==> Starte $ACTUAL_APP_ID mit Live-Konsole (Strg+C zum Beenden der Anzeige) ..."

@@ -12,7 +12,7 @@
 # team member ID, not necessarily the Developer Team ID (OU).
 TEAM="YOUR_TEAM_ID"
 
-# Paired Apple TV device identifier (needed only with the "install" option).
+# Paired Apple TV device identifier (needed with "install" or "install-only").
 # To list available devices and their identifiers, run:
 #   xcrun devicectl list devices
 # Pair the Apple TV with Xcode first if it is not listed.

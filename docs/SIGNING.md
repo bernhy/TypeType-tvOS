@@ -29,6 +29,25 @@ A free Apple account (Personal Team) can be used for development signing where A
 
 The generated Xcode project is not the source of truth for bundle identifiers and group IDs; persist your local changes in `project.yml` so they survive regeneration. Do not commit personalized signing settings to the repo.
 
+### Command-line builds and reinstalls
+
+Once the Apple account is configured in Xcode and the Apple TV is paired, copy `scripts/build-tvos.conf.example` to `scripts/build-tvos.conf` and set your team, device identifier and main app bundle identifier. Generate the local project with `xcodegen generate` after changing its configuration.
+
+```sh
+# Incremental signed device build, provisioning, install and launch
+./scripts/build-tvos.sh Release install
+
+# Install and launch the existing signed Release build without compiling
+./scripts/build-tvos.sh Release install-only
+
+# Same for Debug, with live console output
+./scripts/build-tvos.sh Debug install-only console
+```
+
+The build-and-install path resolves the `devicectl` identifier to the actual hardware UDID and allows Xcode to update signing profiles and register the selected device. After the seven-day Personal Team provisioning period, run the incremental build-and-install command again. A clean build is usually unnecessary. Xcode must still have a valid Apple account session, and a GUI sign-in may be necessary if it has expired.
+
+Install-only requires an existing physical-device build for the selected configuration in the configured DerivedData directory. It does not generate a project, build, unlock the signing keychain or renew signing. It verifies both bundles, their code signatures, embedded provisioning profile expiry, team, app identifiers and authorization for the selected Apple TV before invoking `devicectl`. The device remains the final authority on installation. Use the build-and-install command if either profile has expired; install-only cannot extend its validity. Do not combine `install-only` with `clean`.
+
 ## B. Sign the downloaded unsigned IPA
 
 Download `TypeType-tvOS-1.24.1-unsigned.ipa` and `SHA256SUMS.txt` from the same [release](https://github.com/bernhy/TypeType-tvOS/releases). In the download directory, verify the checksum before extracting:
