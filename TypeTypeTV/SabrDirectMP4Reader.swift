@@ -2,6 +2,46 @@ import AVFoundation
 import CoreMedia
 import CryptoKit
 import Foundation
+#if DEBUG
+import VideoToolbox
+
+/// Test-branch diagnostics: only VP9/AV1, and only on a prepared-format
+/// cache miss. These sessions are independent of the playback renderer.
+enum SabrCodecDiagnostics {
+    static func targets(_ codec: String) -> Bool {
+        let family = SabrVideoCodecFamily(codec: codec)
+        return family == .vp9 || family == .av1
+    }
+
+    static func originalError(_ error: Error) -> String {
+        String(reflecting: error)
+    }
+
+    /// Probe allocation for the actual stream format, not a synthetic
+    /// codec identifier. A created session is not proof of decoded frames.
+    static func probe(format: CMFormatDescription, codec: String) {
+        guard targets(codec) else { return }
+        let modes: [(String, [String: Bool])] = [
+            ("hardware-required", [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true]),
+            ("software-only", [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: false])
+        ]
+        for (mode, specification) in modes {
+            var session: VTDecompressionSession?
+            let status = VTDecompressionSessionCreate(
+                allocator: kCFAllocatorDefault,
+                formatDescription: format,
+                decoderSpecification: specification as CFDictionary,
+                imageBufferAttributes: nil,
+                outputCallback: nil,
+                decompressionSessionOut: &session
+            )
+            NSLog("TypeType CODEC PROBE codec=%@ mode=%@ status=%d sessionCreated=%d",
+                  codec, mode, status, status == noErr && session != nil ? 1 : 0)
+            if let session { VTDecompressionSessionInvalidate(session) }
+        }
+    }
+}
+#endif
 
 /// Native fMP4 compressed samples: no AVAssetReader or temporary MP4 files.
 enum SabrNativePlaybackPolicy {
@@ -100,6 +140,13 @@ enum SabrDirectMP4Reader {
                 } catch let error as SabrMalformedCompressedMedia {
                     continuation.resume(throwing: error)
                 } catch {
+                    #if DEBUG
+                    // Preserve the actual Swift error and embedded OSStatus
+                    // before converting it to the existing playback failure.
+                    NSLog("TypeType CODEC PREPARE-ERROR media=%@ initBytes=%ld fragmentBytes=%ld underlying=%@",
+                          mediaType.rawValue, initialization.count, fragment.count,
+                          SabrCodecDiagnostics.originalError(error))
+                    #endif
                     continuation.resume(throwing: SabrFailure.unsupported(
                         "Native fMP4 sample format unavailable"
                     ))
@@ -118,9 +165,22 @@ enum SabrDirectMP4Reader {
         guard let track = tracks.first(where: { $0.kind == kind }) else {
             throw MP4Error.missingBox("trak")
         }
-        let cached = SabrPreparedSampleTrack(
-            track: track, format: try MP4FormatDescription.make(for: track)
-        )
+        #if DEBUG
+        let codec = track.codec.description
+        if kind == .video, SabrCodecDiagnostics.targets(codec) {
+            let configPrefix = track.configuration.prefix(16)
+                .map { String(format: "%02x", $0) }.joined()
+            NSLog("TypeType CODEC FORMAT codec=%@ width=%d height=%d configBytes=%ld configPrefix=%@",
+                  codec, track.width, track.height, track.configuration.count, configPrefix)
+        }
+        #endif
+        let format = try MP4FormatDescription.make(for: track)
+        #if DEBUG
+        if kind == .video {
+            SabrCodecDiagnostics.probe(format: format, codec: codec)
+        }
+        #endif
+        let cached = SabrPreparedSampleTrack(track: track, format: format)
         trackCache.setObject(cached, forKey: key)
         return cached
     }

@@ -46,6 +46,15 @@ final class MP4InitSegmentTests: XCTestCase {
     XCTAssertEqual(track.width, 1920)
   }
 
+  func testRejectsTruncatedVP9FullBoxConfiguration() {
+    let bytes = MP4TestBoxes.initSegment(
+      video: true, configuration: [1, 0, 0, 0, 0, 41, 8, 1, 1, 1, 1], codec: "vp09"
+    )
+    XCTAssertThrowsError(try MP4InitSegment.tracks(in: Data(bytes))) { error in
+      XCTAssertTrue(String(reflecting: error).contains("vpcC"))
+    }
+  }
+
   func testReadsAV1CodecConfiguration() throws {
     let config: [UInt8] = [0x81, 0x00, 0x0C, 0x00]
     let bytes = MP4TestBoxes.initSegment(

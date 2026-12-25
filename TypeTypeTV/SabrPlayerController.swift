@@ -3,6 +3,9 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import CoreMedia
+#if DEBUG
+import CoreVideo
+#endif
 
 /// A resumed stream can have a nonzero playhead before the initial SABR
 /// response tells us its duration. Clamp the HUD value explicitly; SwiftUI
@@ -303,6 +306,7 @@ final class SabrPlayerController: ObservableObject {
     private var startupStartedUptime: TimeInterval = 0
     private var startupMode = "start"
     private var startupDisplayProbeTask: Task<Void, Never>?
+    private var codecDisplayProbeTask: Task<Void, Never>?
     private var rendererProbeTask: Task<Void, Never>?
     private var maxVideoDeliveryMs = 0
     private var lateVideoSamples = 0
@@ -377,6 +381,44 @@ final class SabrPlayerController: ObservableObject {
               startupMode, status, elapsed(.bootstrap), elapsed(.session),
               elapsed(.audioQueued), elapsed(.videoQueued),
               elapsed(.clockStarted), elapsed(.displayReady))
+    }
+
+    /// Bounded observations for the two experimental codecs. Inspect the
+    /// renderer's pixel buffer, not the audio clock or queued sample count.
+    private func startCodecDisplayProbe() {
+        codecDisplayProbeTask?.cancel()
+        codecDisplayProbeTask = nil
+        guard let video = selection?.video,
+              SabrCodecDiagnostics.targets(video.codec) else { return }
+        let epoch = playbackEpoch
+        let itag = video.itag
+        let codec = video.codec
+        let started = ProcessInfo.processInfo.systemUptime
+        codecDisplayProbeTask = Task { [weak self] in
+            // Cumulative observations at about 1, 3 and 7 seconds.
+            // No per-frame work, and no retained pixel buffer.
+            for delay in [1, 2, 4] {
+                do { try await Task.sleep(for: .seconds(delay)) }
+                catch { return }
+                guard let self, !Task.isCancelled,
+                      self.playbackEpoch == epoch,
+                      self.selection?.video.itag == itag,
+                      self.isInitialized else { return }
+                let renderer = self.videoLayer.sampleBufferRenderer
+                let pixels = renderer.displayedPixelBuffer().map {
+                    "\(CVPixelBufferGetWidth($0))x\(CVPixelBufferGetHeight($0))"
+                } ?? "none"
+                let renderError = renderer.error.map {
+                    SabrCodecDiagnostics.originalError($0)
+                } ?? "none"
+                NSLog("TypeType CODEC DISPLAY codec=%@ itag=%d elapsedMs=%ld displayReady=%d pixelBuffer=%@ rendererStatus=%ld rate=%.2f error=%@",
+                      codec, itag,
+                      Int((ProcessInfo.processInfo.systemUptime - started) * 1_000),
+                      self.videoLayer.isReadyForDisplay ? 1 : 0, pixels,
+                      renderer.status.rawValue, Double(self.synchronizer.rate),
+                      renderError)
+            }
+        }
     }
 
     private func startStartupDisplayProbe() {
@@ -543,6 +585,8 @@ final class SabrPlayerController: ObservableObject {
         rendererProbeTask = nil
         startupDisplayProbeTask?.cancel()
         startupDisplayProbeTask = nil
+        codecDisplayProbeTask?.cancel()
+        codecDisplayProbeTask = nil
         #endif
         synchronizer.setRate(0, time: synchronizer.currentTime())
         videoLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
@@ -1077,6 +1121,8 @@ final class SabrPlayerController: ObservableObject {
         rendererProbeTask = nil
         startupDisplayProbeTask?.cancel()
         startupDisplayProbeTask = nil
+        codecDisplayProbeTask?.cancel()
+        codecDisplayProbeTask = nil
         startupMetrics = SabrStartupMetrics()
         startupStartedUptime = ProcessInfo.processInfo.systemUptime
         startupMode = audioHandover == nil ? "fast-seek" : "audio-handover"
@@ -3807,6 +3853,11 @@ final class SabrPlayerController: ObservableObject {
             try await SabrNativeRendererReadiness.waitUntilReady(renderer)
             try Task.checkCancellation()
             guard renderer.status != .failed else {
+                #if DEBUG
+                NSLog("TypeType CODEC RENDERER-ERROR codec=%@ underlying=%@",
+                      selection?.video.codec ?? "unknown",
+                      renderer.error.map { SabrCodecDiagnostics.originalError($0) } ?? "none")
+                #endif
                 throw SabrFailure.stalled("native video renderer failed")
             }
             #if DEBUG
@@ -3864,6 +3915,7 @@ final class SabrPlayerController: ObservableObject {
             self.failedManualFormat = nil
         }
         #if DEBUG
+        startCodecDisplayProbe()
         // The 100 ms renderer poll and 50 ms display poll are opt-in only.
         // Ordinary Debug sessions retain failures without high-rate logging.
         if UserDefaults.standard.bool(forKey: "typetype.sabrVerboseDiagnostics") {

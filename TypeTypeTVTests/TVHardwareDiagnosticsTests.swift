@@ -27,6 +27,23 @@ final class TVHardwareDiagnosticsTests: XCTestCase {
         XCTAssertFalse(HardwareCodec.supported("unknown", allowSoftware: true))
     }
 
+    #if DEBUG
+    func testExperimentalCodecDiagnosticsPreserveOriginalErrors() {
+        XCTAssertTrue(SabrCodecDiagnostics.targets("vp9"))
+        XCTAssertTrue(SabrCodecDiagnostics.targets("vp09.00.51.08"))
+        XCTAssertTrue(SabrCodecDiagnostics.targets("av01.0.08M.08"))
+        XCTAssertFalse(SabrCodecDiagnostics.targets("avc1.640028"))
+        XCTAssertFalse(SabrCodecDiagnostics.targets("hvc1"))
+        XCTAssertFalse(SabrCodecDiagnostics.targets("unknown"))
+
+        let underlying = SabrCodecDiagnostics.originalError(
+            MP4MediaError.formatDescription(-12906)
+        )
+        XCTAssertTrue(underlying.contains("formatDescription"))
+        XCTAssertTrue(underlying.contains("-12906"))
+    }
+    #endif
+
     func testDirectRendererReportsFormatButNotUndocumentedHardwareUse() throws {
         var description: CMVideoFormatDescription?
         let status = CMVideoFormatDescriptionCreate(
