@@ -23,8 +23,8 @@ enum SabrVP9SoftwarePolicy {
         if width < 0 || (width > 0 && !supportsDimensions(width: width, height: height)) {
             return false
         }
-        let fps = video.fps ?? 0
-        if fps < 0 || fps > maximumFPS(width: width, height: height) { return false }
+        let fps = video.advertisedFPS ?? 0
+        if (video.fps ?? 0) < 0 || fps > maximumFPS(width: width, height: height) { return false }
         let mime = (video.mimeType ?? "").lowercased()
         guard mime.isEmpty || mime.contains("video/webm") else { return false }
         let parts = video.codec.lowercased().split(separator: ".")
@@ -67,16 +67,51 @@ enum SabrVP9SoftwarePolicy {
         fps.isFinite && fps > 0 && fps <= Double(maximumFPS(width: width, height: height)) + 0.5
     }
 
-    static func threads(for video: SabrBootstrap.Video) -> Int {
+    static func threads(for video: SabrBootstrap.Video,
+                        activeCPUs: Int = ProcessInfo.processInfo.activeProcessorCount) -> Int {
         let width = video.width ?? 0, height = video.height ?? 0
-        let fps = video.fps ?? 0
-        return width > 2560 || height > 1440 ||
-            ((width > 1920 || height > 1080) && (fps <= 0 || fps > 30)) ? 2 : 1
+        let fps = video.advertisedFPS ?? 0
+        let limit: Int
+        if width > 2560 || height > 1440 { limit = 3 }
+        else if (width > 1920 || height > 1080) && (fps <= 0 || fps > 30) { limit = 2 }
+        else { limit = 1 }
+        return min(limit, max(1, activeCPUs))
     }
 
     /// The pool bounds all renderer-owned uncompressed surfaces as well as
     /// the in-flight output. At 4K, 12 NV12 surfaces are ~142 MiB (plus stride).
     static func surfaceLimit(width: Int, height: Int) -> Int {
         width > 2560 || height > 1440 ? 12 : 16
+    }
+}
+
+/// Count CPU decoding/copy time only, excluding renderer waits, pool waits
+/// and seek preroll. Three successive strained windows avoid reacting to a
+/// single expensive keyframe or temporary network starvation.
+struct SabrVP9LoadMonitor {
+    private var durationMs = 0.0
+    private var workMs = 0.0
+    private var strained = 0
+
+    struct Window {
+        let load: Double
+        let consecutive: Int
+        var overloaded: Bool { consecutive >= 3 }
+    }
+
+    mutating func record(decodeMs: Double, frameMs: Double,
+                         headroom: () -> (video: Int64, audio: Int64, cache: Int64)) -> Window? {
+        guard frameMs.isFinite, frameMs > 0, frameMs <= 1_000,
+              decodeMs.isFinite, decodeMs >= 0 else { return nil }
+        durationMs += frameMs
+        workMs += min(decodeMs, 4 * frameMs)
+        guard durationMs >= 2_000 else { return nil }
+        let load = workMs / durationMs
+        durationMs = 0
+        workMs = 0
+        let ahead = headroom()
+        let slow = load > 1.02 && ahead.video <= 120 && ahead.audio >= 250 && ahead.cache >= 3_000
+        strained = slow ? strained + 1 : 0
+        return Window(load: load, consecutive: strained)
     }
 }

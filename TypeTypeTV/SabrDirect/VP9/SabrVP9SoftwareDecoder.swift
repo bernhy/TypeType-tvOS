@@ -169,39 +169,55 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
             throw SabrFailure.unsupported("libvpx: oversized preroll batch")
         }
         try Task.checkCancellation()
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-            queue.async {
-                continuation.resume(with: Result {
-                    try autoreleasepool {
-                        #if DEBUG
-                        let before = ProcessInfo.processInfo.systemUptime
-                        #endif
-                        for packet in packets {
-                            guard Self.isHidden(packet, attachments: Self.attachments(packet),
-                                                discardBeforeMs: discardBeforeMs),
-                                  case .skipped = try self.decodeOnQueue(packet,
-                                                       discardBeforeMs: discardBeforeMs) else {
-                                throw SabrFailure.unsupported("libvpx: visible packet in preroll batch")
+        // A cancelled seek may finish the current packet, but should not
+        // use the CPU for the remaining obsolete frames in this batch.
+        let cancellation = DispatchWorkItem {}
+        try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                queue.async {
+                    continuation.resume(with: Result {
+                        try autoreleasepool {
+                            #if DEBUG
+                            let before = ProcessInfo.processInfo.systemUptime
+                            #endif
+                            for packet in packets {
+                                if cancellation.isCancelled { throw CancellationError() }
+                                guard Self.isHidden(packet, attachments: Self.attachments(packet),
+                                                    discardBeforeMs: discardBeforeMs),
+                                      case .skipped = try self.decodeOnQueue(packet,
+                                                           discardBeforeMs: discardBeforeMs) else {
+                                    throw SabrFailure.unsupported("libvpx: visible packet in preroll batch")
+                                }
                             }
+                            #if DEBUG
+                            self.prerollPackets += packets.count
+                            self.prerollMs += (ProcessInfo.processInfo.systemUptime - before) * 1_000
+                            #endif
                         }
-                        #if DEBUG
-                        self.prerollPackets += packets.count
-                        self.prerollMs += (ProcessInfo.processInfo.systemUptime - before) * 1_000
-                        #endif
-                    }
-                })
+                    })
+                }
             }
-        }
+        }, onCancel: { cancellation.cancel() })
         try Task.checkCancellation()
     }
 
     func decode(_ sample: CMSampleBuffer, discardBeforeMs: Int64) async throws -> Output {
         try Task.checkCancellation()
-        let result: Output = try await withCheckedThrowingContinuation { continuation in
+        let measured = try await decodeTimed(sample, discardBeforeMs: discardBeforeMs)
+        return measured.output
+    }
+
+    func decodeTimed(_ sample: CMSampleBuffer, discardBeforeMs: Int64) async throws
+        -> (output: Output, milliseconds: Double) {
+        try Task.checkCancellation()
+        let result: (Output, Double) = try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 continuation.resume(with: Result {
                     try autoreleasepool {
-                        try self.decodeOnQueue(sample, discardBeforeMs: discardBeforeMs)
+                        let before = DispatchTime.now().uptimeNanoseconds
+                        let output = try self.decodeOnQueue(sample, discardBeforeMs: discardBeforeMs)
+                        let elapsed = DispatchTime.now().uptimeNanoseconds - before
+                        return (output, Double(elapsed) / 1_000_000)
                     }
                 })
             }

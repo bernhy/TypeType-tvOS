@@ -40,11 +40,99 @@ final class SabrVP9SoftwareTests: XCTestCase {
         XCTAssertEqual(itags(hardware: false, software: false), [])
         XCTAssertEqual(itags(hardware: false, software: true, library: false), [])
         XCTAssertEqual(itags(hardware: true, software: false), Set(videos.map(\.itag)))
-        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[0]), 2)
-        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[2]), 2)
+        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[0], activeCPUs: 3), 3)
+        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[0], activeCPUs: 6), 3)
+        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[0], activeCPUs: 2), 2)
+        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[0], activeCPUs: 1), 1)
+        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[2], activeCPUs: 3), 2)
         XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[6]), 1)
         XCTAssertEqual(SabrVP9SoftwarePolicy.surfaceLimit(width: 3840, height: 2160), 12)
-        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[8]), 2)
+        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[8], activeCPUs: 3), 2)
+    }
+
+    func testAutomaticModeAndLegacyPreference() throws {
+        let suite = "TypeType.decode.tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(SabrDecoderMode.read(from: defaults), .automatic)
+        defaults.set(false, forKey: "typetype.allowSoftwareDecode")
+        XCTAssertEqual(SabrDecoderMode.read(from: defaults), .hardware)
+        defaults.set(true, forKey: "typetype.allowSoftwareDecode")
+        XCTAssertEqual(SabrDecoderMode.read(from: defaults), .automatic)
+        defaults.set("experimental", forKey: SabrDecoderMode.key)
+        XCTAssertTrue(SabrDecoderMode.read(from: defaults).allowSystemSoftware)
+        XCTAssertFalse(SabrDecoderMode.automatic.allowSystemSoftware)
+        XCTAssertFalse(SabrDecoderMode.hardware.allowIntegratedVP9)
+    }
+
+    func testIntegratedVP9DoesNotEnableSoftwareAV1() {
+        let tracks = [
+            video(313, width: 3840, height: 2160, fps: 0, codec: "vp9"),
+            video(271, width: 2560, height: 1440, fps: 30),
+            video(248, width: 1920, height: 1080, fps: 30),
+            video(137, width: 1920, height: 1080, fps: 30, codec: "avc1", mime: "video/mp4"),
+            video(401, width: 3840, height: 2160, fps: 30, codec: "av01", mime: "video/mp4")
+        ]
+        let stream = SabrBootstrap(id: nil, hlsUrl: nil, isLive: nil,
+            videoOnlyStreams: tracks, audioStreams: [
+                SabrBootstrap.Audio(itag: 140, codec: "mp4a", mimeType: "audio/mp4",
+                    audioTrackId: nil, audioTrackName: nil, audioLocale: nil,
+                    isOriginal: true, deliveryMethod: "sabr")
+            ])
+        let hardware: (String) -> Bool = { $0 == "avc1" }
+        let options = HardwareCodec.candidates(from: stream, allowIntegratedVP9: true,
+            hardwareSupported: hardware, softwareVP9Available: true)
+        func order(_ max: Int, _ quality: String? = nil) -> [Int] {
+            SabrPlaybackPreferences.orderedAutomaticVideos(options, defaultQuality: quality,
+                deviceMax: max, hardwareSupported: hardware).map { $0.video.itag }
+        }
+        XCTAssertEqual(order(2160), [313, 271, 137, 248])
+        XCTAssertEqual(order(2160, "1080p").first, 137)
+        XCTAssertEqual(order(2159), [271, 137, 248])
+        XCTAssertEqual(order(1439), [137, 248])
+        XCTAssertEqual(SabrPlaybackPreferences.automaticLimit(
+            deviceMax: 2160, model: "AppleTV5,3", loadLimit: nil), 1080)
+        XCTAssertEqual(SabrPlaybackPreferences.automaticLimit(
+            deviceMax: 2160, model: "AppleTV6,2", loadLimit: 1439), 1439)
+    }
+
+    func testRateHintsAndUnknownValues() {
+        var track = video(315, width: 3840, height: 2160, fps: 0)
+        XCTAssertNil(track.advertisedFPS)
+        track.resolution = "2160p"
+        XCTAssertNil(track.advertisedFPS)
+        track.resolution = "2160p60 HDR"
+        XCTAssertEqual(track.advertisedFPS, 60)
+        XCTAssertFalse(SabrVP9SoftwarePolicy.supports(track))
+        XCTAssertNil(SabrFrameRate.label(0))
+        XCTAssertNil(SabrFrameRate.label(nil))
+        XCTAssertEqual(SabrFrameRate.label(25), "25 fps")
+        XCTAssertEqual(SabrFrameRate.label(29.97), "29.97 fps")
+    }
+
+    func testOverloadNeedsSustainedDecodePressureAndBufferedData() {
+        var monitor = SabrVP9LoadMonitor()
+        func window(_ work: Double, video: Int64 = 20, audio: Int64 = 500,
+                    disk: Int64 = 8_000) -> Bool {
+            var result = false
+            for _ in 0..<50 {
+                if let sample = monitor.record(decodeMs: work, frameMs: 40,
+                                               headroom: { (video, audio, disk) }) {
+                    result = sample.overloaded
+                }
+            }
+            return result
+        }
+        XCTAssertFalse(window(50))
+        XCTAssertFalse(window(50))
+        XCTAssertFalse(window(50, disk: 100))
+        XCTAssertFalse(window(50, audio: 0))
+        XCTAssertFalse(window(50, video: 300))
+        XCTAssertFalse(window(17))
+        XCTAssertFalse(window(50))
+        XCTAssertFalse(window(50))
+        XCTAssertTrue(window(50))
+        XCTAssertFalse(window(17))
     }
 
     func testRealWebMTimingLimits() throws {
@@ -74,6 +162,7 @@ final class SabrVP9SoftwareTests: XCTestCase {
             fragment: fragment, presentationStartMs: 40, softwareVP9: true)
         XCTAssertEqual(batch.buffers.count, 3)
         XCTAssertEqual(batch.selectedRAPMs, 0)
+        XCTAssertEqual(try XCTUnwrap(batch.sourceFPS), 25, accuracy: 0.001)
         XCTAssertEqual(batch.buffers.map { Int((CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp($0)) * 1000).rounded()) },
                        [0, 40, 80])
         XCTAssertTrue((CMSampleBufferGetSampleAttachmentsArray(batch.buffers[0],

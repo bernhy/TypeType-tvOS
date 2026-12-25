@@ -3445,58 +3445,30 @@
         }
       }
     },
-    "settings.allowSoftware": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Softwaredecoding ausdrücklich erlauben"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Allow software decoding"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Autoriser le décodage logiciel"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Permitir decodificación por software"
-          }
-        }
-      }
-    },
     "settings.softwareWarning": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bei Aktivierung sind zusätzlich die von tvOS bereitgestellten Softwaredecoder erlaubt; das kann mehr Rechenleistung benötigen. Bei Deaktivierung werden nur hardwaregestützte Decoder verwendet. TypeType enthält keine eigenen AV1- oder VP9-Decoder."
+            "value": "Automatisch nutzt für höhere Auflösungen bei Bedarf den integrierten VP9-Decoder. Nur Hardware spart Rechenleistung. Experimentell erlaubt zusätzlich die manuelle Wahl von tvOS-Softwaredecodern."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When enabled, software decoders provided by tvOS are also allowed; this can require more processing power. When disabled, only hardware-supported decoders are used. TypeType includes no custom AV1 or VP9 decoder."
+            "value": "Automatic uses the built-in VP9 decoder for higher resolutions when needed. Hardware only reduces CPU usage. Experimental also lets you select tvOS software decoders manually."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si l’option est activée, les décodeurs logiciels fournis par tvOS sont aussi autorisés, ce qui peut demander plus de puissance de calcul. Si elle est désactivée, seuls les décodeurs matériels sont utilisés. TypeType n’inclut aucun décodeur AV1 ou VP9 propre."
+            "value": "Le mode automatique utilise le décodeur VP9 intégré si nécessaire pour les hautes résolutions. Le mode matériel réduit la charge du processeur. Le mode expérimental permet aussi de sélectionner manuellement les décodeurs logiciels de tvOS."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al activar la opción, también se permiten los decodificadores por software de tvOS, lo que puede exigir más potencia de cálculo. Al desactivarla, solo se usan decodificadores por hardware. TypeType no incluye decodificadores AV1 ni VP9 propios."
+            "value": "El modo automático usa el decodificador VP9 integrado si se necesita para resoluciones superiores. Solo hardware reduce el uso de CPU. El modo experimental también permite elegir manualmente los decodificadores por software de tvOS."
           }
         }
       }
@@ -6530,25 +6502,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kein geeigneter Hardwaredecoder/Audioformat gefunden. Softwaredecoding ist standardmäßig ausgeschaltet."
+            "value": "Keine passende Video- und Audiospur gefunden. Prüfe die Videodekodierung und die maximale Auflösung."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No suitable hardware video decoder or audio format found. Software decoding is disabled by default."
+            "value": "No compatible video and audio tracks found. Check video decoding and maximum resolution."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aucun décodeur matériel ou format audio compatible. Le décodage logiciel est désactivé par défaut."
+            "value": "Aucune piste vidéo et audio compatible. Vérifiez le décodage vidéo et la résolution maximale."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se encontró un decodificador de hardware ni un formato de audio adecuado. La decodificación por software está desactivada por defecto."
+            "value": "No se han encontrado pistas de vídeo y audio compatibles. Comprueba la decodificación de vídeo y la resolución máxima."
           }
         }
       }
@@ -8350,25 +8322,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beste verfügbare (Startqualität)"
+            "value": "Automatisch"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Best available (startup quality)"
+            "value": "Automatic"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meilleure disponible (au démarrage)"
+            "value": "Automatique"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mejor disponible (al iniciar)"
+            "value": "Automática"
           }
         }
       }
@@ -18477,6 +18449,146 @@
           "stringUnit": {
             "state": "translated",
             "value": "Visto parcialmente"
+          }
+        }
+      }
+    },
+    "settings.decoderMode": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Videodekodierung"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video decoding"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décodage vidéo"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decodificación de vídeo"
+          }
+        }
+      }
+    },
+    "settings.decoderAuto": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatique"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automática"
+          }
+        }
+      }
+    },
+    "settings.decoderHardware": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Hardware"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardware only"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matériel uniquement"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo hardware"
+          }
+        }
+      }
+    },
+    "settings.decoderExperimental": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimentell"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimental"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expérimental"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Experimental"
+          }
+        }
+      }
+    },
+    "player.decoderOverload": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dekodierung zu langsam"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decoding too slow"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décodage trop lent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decodificación demasiado lenta"
           }
         }
       }

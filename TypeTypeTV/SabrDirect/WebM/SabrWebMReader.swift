@@ -63,13 +63,14 @@ enum SabrWebMReader {
             throw SabrMalformedCompressedMedia.mediaFragment
         }
 
+        let measured = SabrVP9SoftwarePolicy.measuredFPS(track: track, media: media)
         if softwareVP9 {
             let frame = media.firstKeyframe
             let width = max(track.width, frame?.width ?? 0)
             let height = max(track.height, frame?.height ?? 0)
             guard SabrVP9SoftwarePolicy.supportsDimensions(width: width, height: height)
             else { throw SabrFailure.unsupported("libvpx: unsupported WebM dimensions") }
-            if let fps = SabrVP9SoftwarePolicy.measuredFPS(track: track, media: media),
+            if let fps = measured,
                !SabrVP9SoftwarePolicy.supportsFrameRate(fps, width: width, height: height) {
                 #if DEBUG
                 NSLog("TypeType VP9 LIBVPX rejected rate=%.3f size=%dx%d maxFPS=%d",
@@ -79,7 +80,7 @@ enum SabrWebMReader {
             }
         }
 
-        let allowSoftware = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")
+        let allowSoftware = SabrDecoderMode.current.allowSystemSoftware
         let formatKey = "\(softwareVP9 ? "vpx" : (allowSoftware ? "s" : "h")):\(key)" as NSString
         let format = try preparedFormat(track: track, media: media, bytes: bytes,
                                         key: formatKey, allowSoftware: allowSoftware, softwareVP9: softwareVP9)
@@ -97,7 +98,9 @@ enum SabrWebMReader {
             buffers.append(buffer)
         }
         let rap = first.map { media.samples[$0].ptsNS / 1_000_000 }
-        return SabrCompressedSampleBatch(buffers: buffers, selectedRAPMs: rap, nativeStartMs: media.nativeStartMs)
+        let reliable = track.defaultDuration != nil || media.samples.lazy.filter { !$0.invisible }.prefix(3).count == 3
+        return SabrCompressedSampleBatch(buffers: buffers, selectedRAPMs: rap,
+                                         nativeStartMs: media.nativeStartMs, sourceFPS: reliable ? measured : nil)
     }
 
     private static func makeSample(_ sample: SabrWebMDemuxer.Sample, bytes: Data,

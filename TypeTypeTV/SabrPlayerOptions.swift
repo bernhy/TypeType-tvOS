@@ -115,10 +115,10 @@ struct SabrPlayerOptions: View {
                     .padding(.top, 8)
                 ForEach(SabrVideoQualityGroups.variants(
                     codec: qualityCodec, from: engine.availableVideos,
-                    selectedItag: engine.fixedVideoItag
+                    selectedItag: engine.fixedVideoItag ?? engine.currentVideoItag
                 ), id: \.itag) { track in
                     optionRow(
-                        "\(track.height ?? 0)p · \(track.fps ?? 0) fps" +
+                        "\(track.height ?? 0)p" + (engine.fpsLabel(for: track).map { " · " + $0 } ?? "") +
                             SabrStreamSizeLabel.suffix(track.contentLength),
                         checked: SabrPlayerOptionSelection.qualityMatches(
                             current: engine.fixedVideoItag, requested: track.itag)
@@ -130,7 +130,7 @@ struct SabrPlayerOptions: View {
                 Text("player.optionsVideoCodec")
                     .font(.headline)
                 optionRow(
-                    TVL10n.value("player.optionsAuto"),
+                    engine.automaticQualityLabel,
                     checked: SabrPlayerOptionSelection.qualityMatches(
                         current: engine.fixedVideoItag, requested: nil)
                 ) { onQuality(nil) }
@@ -195,7 +195,7 @@ struct SabrPlayerOptions: View {
         focusedQualityRow = nil
         let choices = SabrVideoQualityGroups.variants(
             codec: codec, from: engine.availableVideos,
-            selectedItag: engine.fixedVideoItag
+            selectedItag: engine.fixedVideoItag ?? engine.currentVideoItag
         )
         Task { @MainActor in
             await Task.yield()
@@ -297,13 +297,13 @@ enum SabrVideoQualityGroups {
         let eligible = tracks.filter { SabrVideoCodecFamily(codec: $0.codec) == codec }
         let sorted = eligible.sorted {
             if $0.height != $1.height { return ($0.height ?? 0) > ($1.height ?? 0) }
-            if $0.fps != $1.fps { return ($0.fps ?? 0) > ($1.fps ?? 0) }
+            if $0.advertisedFPS != $1.advertisedFPS { return ($0.advertisedFPS ?? 0) > ($1.advertisedFPS ?? 0) }
             return ($0.bitrate ?? 0) > ($1.bitrate ?? 0)
         }
         var byResolution: [String: SabrBootstrap.Video] = [:]
         var order: [String] = []
         for track in sorted {
-            let key = "\(track.height ?? 0):\(track.fps ?? 0)"
+            let key = "\(track.height ?? 0):\(track.advertisedFPS ?? 0)"
             if byResolution[key] == nil {
                 byResolution[key] = track
                 order.append(key)

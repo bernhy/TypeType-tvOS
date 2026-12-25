@@ -169,7 +169,27 @@ actor SabrFragmentCache {
     private var used = 0
     private var clock: UInt64 = 0
     private var invalidated = false
-    private var replayWindows: [SabrWindow] = []
+    private var replayWindows: [SabrWindow] = [] {
+        didSet { replayTimeIndex = nil }
+    }
+    // A numeric index only. The bounded archive keeps its original eviction
+    // order. Generation, track and byte availability are rechecked every seek.
+    private var replayTimeIndex: [Int]?
+
+    private func chronologicalReplayIndices() -> [Int] {
+        if let replayTimeIndex { return replayTimeIndex }
+        let starts = replayWindows.map { window -> Int64 in
+            let audio = window.audio?.segments.lazy.map(\.startMs).min() ?? Int64.max
+            let video = window.video?.segments.lazy.map(\.startMs).min() ?? Int64.max
+            return min(audio, video)
+        }
+        let order = replayWindows.indices.sorted { left, right in
+            starts[left] == starts[right] ? left < right : starts[left] < starts[right]
+        }
+        replayTimeIndex = order
+        return order
+    }
+
     private struct ReplayIdentity: Hashable {
         let session: String
         let generation: Int64
@@ -438,9 +458,8 @@ actor SabrFragmentCache {
     private func hasReplayBytes(_ window: SabrWindow) -> Bool {
         guard let audio = window.audio, let video = window.video,
               entries[audio.initUrl] != nil, entries[video.initUrl] != nil else { return false }
-        return (audio.segments + video.segments).allSatisfy {
-            entries[$0.url]?.media != nil
-        }
+        return audio.segments.allSatisfy { entries[$0.url]?.media != nil } &&
+            video.segments.allSatisfy { entries[$0.url]?.media != nil }
     }
 
     /// Replay only a contiguous prefix whose initialization and media bytes
@@ -451,23 +470,19 @@ actor SabrFragmentCache {
         guard !invalidated, targetMs >= 0, targetMs < Int64.max - 1_000 else { return nil }
         let current = ReplayIdentity(session: sessionId, generation: generation)
         let allowed = (replayAncestors[current] ?? []).union([current])
-        let windows = replayWindows.filter {
-            guard let sid = $0.sessionId, let gen = $0.generation else { return false }
-            return allowed.contains(ReplayIdentity(session: sid, generation: gen)) && hasReplayBytes($0)
-        }.enumerated().sorted { left, right in
-            func earliest(_ window: SabrWindow) -> Int64 {
-                ((window.audio?.segments ?? []) + (window.video?.segments ?? []))
-                    .map(\.startMs).min() ?? Int64.max
-            }
-            let a = earliest(left.element), b = earliest(right.element)
-            return a == b ? left.offset < right.offset : a < b
-        }.map(\.element)
+        let windows = chronologicalReplayIndices().compactMap { index -> SabrWindow? in
+            let window = replayWindows[index]
+            guard let sid = window.sessionId, let gen = window.generation,
+                  allowed.contains(ReplayIdentity(session: sid, generation: gen)),
+                  hasReplayBytes(window) else { return nil }
+            return window
+        }
         // Select the latest cached A/V window preceding the seek preroll.
         // On the first cached window (e.g. at time zero), allow the target
         // itself as long as a complete A/V prefix exists beyond it.
         for index in windows.indices.reversed() {
             let first = windows[index]
-            guard hasReplayBytes(first), let a = first.audio, let v = first.video,
+            guard let a = first.audio, let v = first.video,
                   let aStart = a.segments.map(\.startMs).min(),
                   let vStart = v.segments.map(\.startMs).min() else { continue }
             let start = max(aStart, vStart)
@@ -478,7 +493,7 @@ actor SabrFragmentCache {
                                                 positionMs: start, stage: "cache-replay")
             var selected: [SabrWindow] = []
             for window in windows[index...] {
-                guard hasReplayBytes(window), let audio = window.audio,
+                guard let audio = window.audio,
                       let video = window.video,
                       audio.segments.allSatisfy({ entries[$0.url]?.media?.itag == audioItag }),
                       video.segments.allSatisfy({ entries[$0.url]?.media?.itag == videoItag })

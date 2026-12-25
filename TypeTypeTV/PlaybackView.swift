@@ -105,9 +105,10 @@ struct PlaybackView: View {
                 let bootstrap = try await SabrService(api: api, live: true, bindAccount: true).bootstrap(videoURL: video.url)
                 try Task.checkCancellation()
                 let maximum = UserDefaults.standard.integer(forKey: "typetype.maxHeight")
-                let software = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")
+                let mode = SabrDecoderMode.current
                 let options = HardwareCodec.candidates(from: bootstrap,
-                    maxHeight: maximum > 0 ? maximum : 2160, allowSoftware: software)
+                    maxHeight: maximum > 0 ? maximum : 2160, allowSoftware: mode.allowSystemSoftware,
+                    allowIntegratedVP9: mode.allowIntegratedVP9)
                 NSLog("TypeType LIVE probe isLive=%d advertised=%d playable=%d",
                       bootstrap.isLive == true ? 1 : 0, bootstrap.videoOnlyStreams?.count ?? 0, options.count)
                 if bootstrap.isLive == true, !options.isEmpty {

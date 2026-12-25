@@ -16,7 +16,7 @@ struct PreferencesView: View {
 
     @ObservedObject private var hardware = TVHardwareDiagnostics.shared
     @AppStorage("typetype.uiLanguage") private var uiLanguage = TVLanguages.followSystem
-    @AppStorage("typetype.allowSoftwareDecode") private var allowSoftware = false
+    @AppStorage(SabrDecoderMode.key) private var decoderMode = SabrDecoderMode.current.rawValue
     @AppStorage("typetype.maxHeight") private var maxHeight = 2160
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
     @AppStorage(TVPlayerHUDPreferences.durationKey) private var hudSeconds = TVPlayerHUDPreferences.defaultSeconds
@@ -359,10 +359,14 @@ struct PreferencesView: View {
 
     private var videoQualityCard: some View {
         TVSettingsCard("settings.videoQuality") {
-            TVSettingsSwitchRow(
-                "settings.allowSoftware", isOn: $allowSoftware,
-                focus: $focusedControl, focusID: "device.software"
-            )
+            TVSettingsMenuRow(
+                "settings.decoderMode", selection: $decoderMode,
+                focus: $focusedControl, focusTarget: "device.software"
+            ) {
+                Text("settings.decoderAuto").tag(SabrDecoderMode.automatic.rawValue)
+                Text("settings.decoderHardware").tag(SabrDecoderMode.hardware.rawValue)
+                Text("settings.decoderExperimental").tag(SabrDecoderMode.experimental.rawValue)
+            }
             Text("settings.softwareWarning")
                 .font(.caption).foregroundStyle(TTTheme.muted)
             TVSettingsMenuRow(
@@ -711,7 +715,7 @@ struct PreferencesView: View {
             videoQualityCard
             TVSettingsHelpText("settings.resetHelp")
             Button("settings.reset") {
-                allowSoftware = false
+                decoderMode = SabrDecoderMode.automatic.rawValue
                 maxHeight = 2160
                 skipSeconds = 10
                 hudSeconds = TVPlayerHUDPreferences.defaultSeconds

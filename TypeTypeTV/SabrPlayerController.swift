@@ -290,6 +290,28 @@ final class SabrPlayerController: ObservableObject {
     private var selection: SabrSelection?
     private var usesSoftwareVP9 = false
     private var softwareVP9Surfaces: SabrVP9SurfacePool?
+    private var vp9Load = SabrVP9LoadMonitor()
+    private var sourceRates: [Int: Double] = [:]
+    private var automaticHeightLimit: Int?
+    private var performanceFallbackFrom: String?
+
+    func fpsLabel(for video: SabrBootstrap.Video) -> String? {
+        SabrFrameRate.label(sourceRates[video.itag] ?? video.advertisedFPS.map { Double($0) })
+    }
+
+    var automaticQualityLabel: String {
+        let title = TVL10n.value("player.optionsAuto")
+        guard fixedVideoItag == nil, let selection else { return title }
+        let video = selection.video
+        let rate = fpsLabel(for: video).map { " · " + $0 } ?? ""
+        return title + " · " + formatLabel(video) + rate
+    }
+
+    private func updateSelectionDescription(_ choice: SabrSelection) {
+        let text = choice.description(measuredFPS: sourceRates[choice.video.itag]) +
+            (usesSoftwareVP9 ? " · libvpx" : "")
+        if selectionDescription != text { selectionDescription = text }
+    }
     private var playbackPositionMs: Int64 = 0
     private var isInitialized = false
     private var hasQueuedFirstAudio = false
@@ -479,13 +501,16 @@ final class SabrPlayerController: ObservableObject {
                               initialBootstrap: SabrBootstrap? = nil) {
         let countsKey = api.accountIdentityScope + "|" + video.url
         let sameVideo = reactionCountsKey == countsKey
+        if !sameVideo { sourceRates.removeAll() }
         if reactionCountsKey != countsKey {
             pendingSystemCaptions = false
             lastSystemCaptionURL = nil
             reactionCounts = TVVideoReactionCounts()
             reactionCountsKey = countsKey
         }
+        let retainedLimit = sameVideo && positionMs != nil ? automaticHeightLimit : nil
         stop(preservingSessionId: reusing?.sessionId, preservingChapters: sameVideo)
+        automaticHeightLimit = retainedLimit
         liveWindow = nil
         durationMs = 0
         #if DEBUG
@@ -544,6 +569,10 @@ final class SabrPlayerController: ObservableObject {
         currentBootstrap = nil
         usesSoftwareVP9 = false
         softwareVP9Surfaces = nil
+        automaticHeightLimit = nil
+        performanceFallbackFrom = nil
+        selection = nil
+        selectionDescription = ""
         qualityFallbackNotice = nil
         failedManualFormat = nil
         hasRecordedHistory = false
@@ -712,6 +741,7 @@ final class SabrPlayerController: ObservableObject {
         guard !SabrPlayerOptionSelection.qualityMatches(
             current: fixedVideoItag, requested: itag
         ) else { return }
+        automaticHeightLimit = nil
         requestedVideoItag = itag
         let wasPaused = prefersPause
         let position = max(0, Int64(playbackSeconds() * 1_000))
@@ -1118,7 +1148,7 @@ final class SabrPlayerController: ObservableObject {
             generation = audioHandover.generation
             currentAudioItag = reusing.selection.audio.itag
             currentAudioTrackId = reusing.selection.audio.audioTrackId
-            selectionDescription = reusing.selection.description + (usesSoftwareVP9 ? " · libvpx" : "")
+            updateSelectionDescription(reusing.selection)
         }
         #if DEBUG
         rendererProbeTask?.cancel()
@@ -1293,6 +1323,7 @@ final class SabrPlayerController: ObservableObject {
         guard currentVideo != nil, failure == nil, !playbackFinished else { return false }
         if prefersPause == paused { return true }
         prefersPause = paused
+        vp9Load = SabrVP9LoadMonitor()
 
         if bufferingClockPaused {
             // Keep the synchronizer paused until both media tracks are ready.
@@ -1318,6 +1349,7 @@ final class SabrPlayerController: ObservableObject {
     var userRequestedPause: Bool { prefersPause }
 
     private func resetBufferClock() {
+        vp9Load = SabrVP9LoadMonitor()
         bufferingClockPaused = false
         bufferingNeedsAudio = false
         bufferingNeedsVideo = false
@@ -1414,6 +1446,7 @@ final class SabrPlayerController: ObservableObject {
             bufferingNeedsVideo = queuedVideoEndMs <= now + 450
         }
         bufferingClockPaused = true
+        vp9Load = SabrVP9LoadMonitor()
         #if DEBUG
         NSLog("TypeType SABR BUFFER paused at %lldms audioQueued=%lldms videoQueued=%lldms",
               now, queuedAudioEndMs, queuedVideoEndMs)
@@ -1548,7 +1581,7 @@ final class SabrPlayerController: ObservableObject {
         // AVC is usable on Apple TV normally; don't exclude it just because
         // a higher-resolution codec is preferred.
         let withoutAVC = !HardwareCodec.supported("avc1",
-            allowSoftware: UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode"))
+            allowSoftware: SabrDecoderMode.current.allowSystemSoftware)
         return try await retryTransient {
             do {
                 return try await service.bootstrap(videoURL: videoURL, qualityHint: qualityHint,
@@ -1678,12 +1711,13 @@ final class SabrPlayerController: ObservableObject {
                     self?.sponsorSegments = reply.segments
                 }
             }
-            let allowSoftware = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")
+            let decoderMode = SabrDecoderMode.current
+            let allowSoftware = decoderMode.allowSystemSoftware
             let maximum = UserDefaults.standard.integer(forKey: "typetype.maxHeight")
 
             let options = HardwareCodec.candidates(
                 from: bootstrap, maxHeight: maximum > 0 ? maximum : 2160,
-                allowSoftware: allowSoftware
+                allowSoftware: allowSoftware, allowIntegratedVP9: decoderMode.allowIntegratedVP9
             )
             #if DEBUG
             // The selection menu only shows server-advertised SABR tracks
@@ -1699,10 +1733,10 @@ final class SabrPlayerController: ObservableObject {
             }
             let offered = bootstrap.videoOnlyStreams ?? []
             let sabrOffered = offered.filter { $0.deliveryMethod == "sabr" }
-            NSLog("TypeType SABR CODECS server=%@ sabr=%@ playable=%@ maxHeight=%d allowSoftware=%d",
+            NSLog("TypeType SABR CODECS server=%@ sabr=%@ playable=%@ maxHeight=%d mode=%@",
                   codecCounts(offered), codecCounts(sabrOffered),
                   codecCounts(options.map(\.video)),
-                  maximum > 0 ? maximum : 2160, allowSoftware ? 1 : 0)
+                  maximum > 0 ? maximum : 2160, decoderMode.rawValue)
             #endif
             availableVideos = options.map(\.video)
             availableAudios = HardwareCodec.audioCandidates(from: bootstrap)
@@ -1739,12 +1773,13 @@ final class SabrPlayerController: ObservableObject {
                         videoID: id, origin: api.origin, settings: settings)
                 }
             }
-            // Automatic selection prefers an actual hardware decoder, even
-            // when the optional software-decoding setting is enabled. A
-            // manual codec/itag choice still has absolute precedence.
+            // Keep the full manual menu available after an adaptive downgrade.
+            let automaticMaximum = SabrPlaybackPreferences.automaticLimit(
+                deviceMax: maximum > 0 ? maximum : 2160,
+                model: TVHardwareDiagnostics.shared.deviceIdentifier,
+                loadLimit: automaticHeightLimit)
             let automaticOrder = SabrPlaybackPreferences.orderedAutomaticVideos(
-                options, defaultQuality: settings?.defaultQuality,
-                deviceMax: maximum > 0 ? maximum : 2160
+                options, defaultQuality: settings?.defaultQuality, deviceMax: automaticMaximum
             )
             let orderedOptions: [SabrSelection]
             if let requested = requestedVideoItag,
@@ -1790,24 +1825,17 @@ final class SabrPlayerController: ObservableObject {
                 ) ?? option.audio
                 let choice = SabrSelection(video: option.video, audio: audio)
                 let hardwareReported = HardwareCodec.supported(choice.video.codec)
-                // A first-generation Apple TV 4K does not have an AV1
-                // hardware decoder. If AV1 appears in a log while software
-                // is OFF, the exact runtime codec/setting mismatch is now
-                // visible instead of merely inferred from a menu label.
-                #if DEBUG
-                NSLog("TypeType SABR SELECT itag=%d codec=%@ resolution=%dp fps=%d hwProbe=%d softwareAllowed=%d manual=%d",
-                      choice.video.itag, choice.video.codec,
-                      choice.video.height ?? 0, choice.video.fps ?? 0,
-                      hardwareReported ? 1 : 0, allowSoftware ? 1 : 0,
-                      requestedVideoItag == choice.video.itag ? 1 : 0)
-                #endif
-                guard hardwareReported || allowSoftware else {
-                    throw SabrFailure.unsupported(
-                        "Selected SABR stream has no hardware decoder while software decoding is disabled"
-                    )
-                }
-                usesSoftwareVP9 = !hardwareReported && allowSoftware &&
+                usesSoftwareVP9 = !hardwareReported && decoderMode.allowIntegratedVP9 &&
                     SabrVP9SoftwarePolicy.available && SabrVP9SoftwarePolicy.supports(choice.video)
+                #if DEBUG
+                NSLog("TypeType SABR SELECT itag=%d codec=%@ resolution=%dp fps=%@ hwProbe=%d mode=%@ manual=%d",
+                      choice.video.itag, choice.video.codec, choice.video.height ?? 0,
+                      fpsLabel(for: choice.video) ?? "unknown", hardwareReported ? 1 : 0,
+                      decoderMode.rawValue, requestedVideoItag == choice.video.itag ? 1 : 0)
+                #endif
+                guard hardwareReported || usesSoftwareVP9 || allowSoftware else {
+                    throw SabrFailure.unsupported("Selected SABR stream has no permitted decoder")
+                }
                 if !usesSoftwareVP9 || selection?.video.itag != choice.video.itag {
                     softwareVP9Surfaces = nil
                 }
@@ -1819,7 +1847,7 @@ final class SabrPlayerController: ObservableObject {
                 currentVideoItag = choice.video.itag
                 currentAudioItag = choice.audio.itag
                 currentAudioTrackId = choice.audio.audioTrackId
-                selectionDescription = choice.description + (usesSoftwareVP9 ? " · libvpx" : "")
+                updateSelectionDescription(choice)
                 guard SabrNativePlaybackPolicy.supports(
                     videoCodec: choice.video.codec,
                     audioCodec: choice.audio.codec,
@@ -3629,6 +3657,17 @@ final class SabrPlayerController: ObservableObject {
                         softwareVP9: softwareVP9
                     )
                 }
+                try Task.checkCancellation()
+                // Publish a single stable source rate per representation, even
+                // for native fMP4. It describes the stream, not the display.
+                if sourceRates[choice.video.itag] == nil, let rate = videoBatch.sourceFPS,
+                   SabrFrameRate.label(rate) != nil {
+                    sourceRates[choice.video.itag] = rate
+                    updateSelectionDescription(choice)
+                    #if DEBUG
+                    NSLog("TypeType SABR SOURCE-FPS itag=%d fps=%.3f", choice.video.itag, rate)
+                    #endif
+                }
                 let rawSamples = videoBatch.buffers
                 if let rapMs = videoBatch.selectedRAPMs,
                    !isInitialized, !hasQueuedFirstVideo,
@@ -3953,12 +3992,15 @@ final class SabrPlayerController: ObservableObject {
             }
             #endif
             let rendered: CMSampleBuffer
+            var decodeMs = 0.0
             if let softwareDecoder {
                 var decoded: CMSampleBuffer?
                 var blockedSince: Double?
                 decodePacket: while true {
                     try Task.checkCancellation()
-                    switch try await softwareDecoder.decode(sample, discardBeforeMs: startMs) {
+                    let measured = try await softwareDecoder.decodeTimed(sample, discardBeforeMs: startMs)
+                    decodeMs = measured.milliseconds
+                    switch measured.output {
                     case .frame(let frame):
                         decoded = frame
                         break decodePacket
@@ -4009,8 +4051,53 @@ final class SabrPlayerController: ObservableObject {
             #if DEBUG
             videoSamplesDelivered += CMSampleBufferGetNumSamples(sample)
             #endif
+            if softwareDecoder != nil, isInitialized,
+               evaluateVP9Performance(frame: rendered, decodeMs: decodeMs) {
+                throw CancellationError()
+            }
             startDirectClockIfReady(at: startMs)
         }
+    }
+
+    /// The caller is the current playback consumer. An actual downgrade
+    /// starts a new epoch just like a quality change, cancelling this one.
+    private func evaluateVP9Performance(frame: CMSampleBuffer, decodeMs: Double) -> Bool {
+        guard !prefersPause, !bufferingClockPaused, isPlaying else {
+            vp9Load = SabrVP9LoadMonitor()
+            return false
+        }
+        let frameMs = CMTimeGetSeconds(CMSampleBufferGetDuration(frame)) * 1_000
+        let audioEnd = queuedAudioEndMs, videoEnd = queuedVideoEndMs, cacheEnd = cachedThroughMs
+        let clock = synchronizer
+        guard let window = vp9Load.record(decodeMs: decodeMs, frameMs: frameMs, headroom: {
+            let time = CMTimeGetSeconds(clock.currentTime())
+            guard time.isFinite, time >= 0, time < Double(Int64.max / 1_000) else { return (0, 0, 0) }
+            let now = Int64(time * 1_000)
+            return (videoEnd - now, audioEnd - now, cacheEnd - now)
+        }) else { return false }
+        #if DEBUG
+        NSLog("TypeType VP9 LOAD ratio=%.3f strained=%d", window.load, window.consecutive)
+        #endif
+        guard window.overloaded, fixedVideoItag == nil, requestedVideoItag == nil,
+              pendingSeekTargetMs == nil, pendingAudioSwitch == nil, !isLivePlayback,
+              let choice = selection, let height = choice.video.height, height > 1,
+              let api = currentAPI, let video = currentVideo,
+              let bootstrap = reusableBootstrap(api: api, video: video) else { return false }
+        let options = HardwareCodec.candidates(from: bootstrap, maxHeight: height - 1,
+                                               allowIntegratedVP9: SabrDecoderMode.current.allowIntegratedVP9)
+        guard !options.isEmpty else { return false }
+        let time = playbackSeconds()
+        guard time.isFinite, time >= 0, time < Double(Int64.max / 1_000) else { return false }
+        let position = Int64(time * 1_000)
+        let previous = formatLabel(choice.video)
+        NSLog("TypeType VP9 LOAD downgrade itag=%d positionMs=%lld ratio=%.3f",
+              choice.video.itag, position, window.load)
+        prepareStart(api: api, video: video, positionMs: position, reusing: nil,
+                     initialBootstrap: bootstrap)
+        // MainActor: these assignments precede the new playback task's run.
+        automaticHeightLimit = height - 1
+        performanceFallbackFrom = previous
+        return true
     }
 
     private func startDirectClockIfReady(at startMs: Int64) {
@@ -4023,6 +4110,12 @@ final class SabrPlayerController: ObservableObject {
         )
         isInitialized = true
         isPlaying = !prefersPause
+        if let previous = performanceFallbackFrom, let selection {
+            performanceFallbackFrom = nil
+            postPlayerNotice(String(format: TVL10n.value("player.automaticQualitySwitch"),
+                                    previous, formatLabel(selection.video),
+                                    TVL10n.value("player.decoderOverload")))
+        }
         if let failedManualFormat, let selection {
             let activeFormat = "\(SabrVideoCodecFamily(codec: selection.video.codec)?.title ?? selection.video.codec) \(selection.video.height ?? 0)p"
             qualityFallbackNotice = String(

@@ -17,15 +17,14 @@ enum SabrPlaybackPreferences {
         return min(deviceMax, height ?? deviceMax)
     }
 
-    /// The automatic quality choice must prefer a real VideoToolbox
-    /// hardware decoder before considering an optional software codec.
-    /// Explicit manual itags are handled by the player and take precedence.
-    ///
-    /// Keep the user's requested height cap first, then choose hardware
-    /// support within that cap. Unverified software-only AV1 is not an
-    /// automatic/fallback candidate: an apparently running audio clock
-    /// with no decoded video was observed on real hardware. A manual AV1
-    /// selection remains possible and must pass actual-format preflight.
+    /// Apple TV HD has a 1080p output. Keep manual choices separate.
+    static func automaticLimit(deviceMax: Int, model: String, loadLimit: Int?) -> Int {
+        min(deviceMax, model == "AppleTV5,3" ? 1080 : 2160, loadLimit ?? 2160)
+    }
+
+    /// Candidates have already passed the device/decoder gate. Rank usable
+    /// VP9 alongside native tracks, with hardware winning equal resolutions.
+    /// Other experimental software codecs remain manual-only.
     static func orderedAutomaticVideos(
         _ candidates: [SabrSelection],
         defaultQuality: String?,
@@ -33,21 +32,20 @@ enum SabrPlaybackPreferences {
         hardwareSupported: (String) -> Bool = { HardwareCodec.supported($0) }
     ) -> [SabrSelection] {
         let cap = defaultHeight(defaultQuality, deviceMax: deviceMax)
-        let within = candidates.filter { ($0.video.height ?? 0) <= cap }
-        let above = candidates.filter { ($0.video.height ?? 0) > cap }
-        func preferredHardwareFirst(_ entries: [SabrSelection]) -> [SabrSelection] {
-            var hardware: [SabrSelection] = []
-            var software: [SabrSelection] = []
-            for entry in entries {
-                if hardwareSupported(entry.video.codec) {
-                    hardware.append(entry)
-                } else if SabrVideoCodecFamily(codec: entry.video.codec) != .av1 {
-                    software.append(entry)
-                }
-            }
-            return hardware + software
+        var ranked: [(item: SabrSelection, height: Int, native: Bool, index: Int)] = []
+        for (index, item) in candidates.enumerated() {
+            let video = item.video
+            guard let height = video.height, height > 0, height <= deviceMax else { continue }
+            let native = hardwareSupported(video.codec)
+            guard native || SabrVP9SoftwarePolicy.supports(video) else { continue }
+            ranked.append((item, height, native, index))
         }
-        return preferredHardwareFirst(within) + preferredHardwareFirst(above)
+        return ranked.sorted { a, b in
+            if (a.height <= cap) != (b.height <= cap) { return a.height <= cap }
+            if a.height != b.height { return a.height > b.height }
+            if a.native != b.native { return a.native }
+            return a.index < b.index
+        }.map { $0.item }
     }
 
     /// A manually requested resolution should not silently fall straight
@@ -106,5 +104,35 @@ enum SabrPlaybackPreferences {
         }.first {
             ($0.languageTag ?? "").lowercased().hasPrefix(code)
         }
+    }
+}
+
+
+enum SabrDecoderMode: String {
+    case automatic, hardware, experimental
+
+    static let key = "typetype.decoderMode"
+    static var current: Self { read(from: .standard) }
+
+    static func read(from defaults: UserDefaults) -> Self {
+        if let raw = defaults.string(forKey: key), let value = Self(rawValue: raw) {
+            return value
+        }
+        // Preserve an explicit opt-out. A prior opt-in gets the integrated
+        // decoder without automatically exposing unverified software codecs.
+        if let legacy = defaults.object(forKey: "typetype.allowSoftwareDecode") as? Bool,
+           !legacy { return .hardware }
+        return .automatic
+    }
+
+    var allowIntegratedVP9: Bool { self != .hardware }
+    var allowSystemSoftware: Bool { self == .experimental }
+}
+
+enum SabrFrameRate {
+    static func label(_ rate: Double?) -> String? {
+        guard let rate, rate.isFinite, rate >= 1, rate <= 240 else { return nil }
+        let digits = abs(rate - rate.rounded()) < 0.005 ? "%.0f" : "%.2f"
+        return String(format: digits, rate) + " fps"
     }
 }

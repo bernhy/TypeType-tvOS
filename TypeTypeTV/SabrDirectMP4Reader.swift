@@ -152,7 +152,11 @@ struct SabrCompressedSampleBatch {
     /// WebM parser provides the original window timestamp before seek trimming.
     let nativeStartMs: Int64?
 
-    init(buffers: [CMSampleBuffer], selectedRAPMs: Int64?, nativeStartMs: Int64? = nil) {
+    let sourceFPS: Double?
+
+    init(buffers: [CMSampleBuffer], selectedRAPMs: Int64?, nativeStartMs: Int64? = nil,
+         sourceFPS: Double? = nil) {
+        self.sourceFPS = sourceFPS
         self.buffers = buffers
         self.selectedRAPMs = selectedRAPMs
         self.nativeStartMs = nativeStartMs
@@ -260,7 +264,7 @@ enum SabrDirectMP4Reader {
         let key = "\(kind == .audio ? "a" : "v"):\(digest)" as NSString
         if let cached = trackCache.object(forKey: key) {
             if cached.decoderSoftwareAllowed == nil || cached.decoderSoftwareAllowed ==
-                UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode") { return cached }
+                SabrDecoderMode.current.allowSystemSoftware { return cached }
         }
         let tracks = try MP4InitSegment.tracks(in: initialization)
         guard let track = tracks.first(where: { $0.kind == kind }) else {
@@ -278,7 +282,7 @@ enum SabrDirectMP4Reader {
         let format = try MP4FormatDescription.make(for: track)
         var decoderSoftwareAllowed: Bool?
         if kind == .video, SabrVideoDecoderPreflight.targets(codec) {
-            let allowSoftware = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")
+            let allowSoftware = SabrDecoderMode.current.allowSystemSoftware
             guard SabrVideoDecoderPreflight.validate(format: format, codec: codec,
                                                      allowSoftware: allowSoftware, label: "fmp4") else {
                 throw SabrFailure.unsupported("No usable native VideoToolbox decoder for \(codec)")
@@ -369,7 +373,14 @@ enum SabrDirectMP4Reader {
             }
             buffers.append(buffer)
         }
+        // Measure the full video fragment, including pre-seek samples. Avoid
+        // inferring a rate from a single potentially shortened end frame.
+        var sourceFPS: Double?
+        if kind == .video, source.count >= 3, track.timescale > 0 {
+            let ticks = source.reduce(0.0) { $0 + Double($1.duration) }
+            if ticks > 0 { sourceFPS = Double(source.count) * Double(track.timescale) / ticks }
+        }
         return SabrCompressedSampleBatch(buffers: buffers,
-                                         selectedRAPMs: selectedRAPMs)
+                                         selectedRAPMs: selectedRAPMs, sourceFPS: sourceFPS)
     }
 }

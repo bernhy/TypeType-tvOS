@@ -15,6 +15,18 @@ struct SabrBootstrap: Decodable {
         let bitrate: Int?
         let deliveryMethod: String?
         var contentLength: Int64? = nil
+        var resolution: String? = nil
+
+        // Some Go bootstrap versions send fps=0 but retain e.g. "2160p60".
+        // A bare "2160p" says nothing about the frame rate.
+        var advertisedFPS: Int? {
+            if let fps, fps > 0 { return fps }
+            guard let height, let label = resolution?.lowercased(),
+                  label.hasPrefix("\(height)p") else { return nil }
+            let digits = label.dropFirst(String(height).count + 1).prefix { $0.isNumber }
+            guard let rate = Int(digits), (1...240).contains(rate) else { return nil }
+            return rate
+        }
     }
     struct Audio: Decodable {
         let itag: Int
@@ -203,16 +215,13 @@ enum SabrTokenRenewalWindowPolicy {
 struct SabrSelection {
     let video: SabrBootstrap.Video
     let audio: SabrBootstrap.Audio
-    var description: String {
+    var description: String { description(measuredFPS: nil) }
+
+    func description(measuredFPS: Double?) -> String {
         let height = video.height.map { "\($0)p" } ?? "Video"
-        // A missing frame-rate in the server bootstrap is *unknown*, not 0.
-        let frameRate: String
-        if let fps = video.fps, fps > 0 {
-            frameRate = " @ \(fps)fps"
-        } else {
-            frameRate = ""
-        }
-        return "\(video.codec) \(height)\(frameRate) (itag \(video.itag))"
+        let rate = SabrFrameRate.label(measuredFPS ?? video.advertisedFPS.map { Double($0) })
+        let suffix = rate.map { " @ " + $0 } ?? ""
+        return "\(video.codec) \(height)\(suffix) (itag \(video.itag))"
     }
 }
 
@@ -309,15 +318,16 @@ enum HardwareCodec {
     static func candidates(from stream: SabrBootstrap,
                            maxHeight: Int = 2160,
                            allowSoftware: Bool = false,
+                           allowIntegratedVP9: Bool = false,
                            hardwareSupported: (String) -> Bool = { HardwareCodec.supported($0) },
                            softwareVP9Available: Bool = SabrVP9SoftwarePolicy.available) -> [SabrSelection] {
         let available = (stream.videoOnlyStreams ?? []).filter { video in
             guard video.deliveryMethod == "sabr", (video.height ?? 0) > 0,
-                  (video.height ?? 0) <= maxHeight, (video.fps ?? 0) <= 60,
+                  (video.height ?? 0) <= maxHeight, (video.advertisedFPS ?? 0) <= 60,
                   fourCC(video.codec) != nil else { return false }
             if SabrVideoCodecFamily(codec: video.codec) == .vp9 {
                 return hardwareSupported(video.codec) ||
-                    (allowSoftware && softwareVP9Available && SabrVP9SoftwarePolicy.supports(video))
+                    ((allowIntegratedVP9 || allowSoftware) && softwareVP9Available && SabrVP9SoftwarePolicy.supports(video))
             }
             return allowSoftware || hardwareSupported(video.codec)
         }
@@ -330,7 +340,7 @@ enum HardwareCodec {
         }
         let videos = available.sorted {
             if $0.height != $1.height { return ($0.height ?? 0) > ($1.height ?? 0) }
-            if $0.fps != $1.fps { return ($0.fps ?? 0) > ($1.fps ?? 0) }
+            if $0.advertisedFPS != $1.advertisedFPS { return ($0.advertisedFPS ?? 0) > ($1.advertisedFPS ?? 0) }
             return rank($0.codec) > rank($1.codec)
         }
         let audio = audioCandidates(from: stream).first
