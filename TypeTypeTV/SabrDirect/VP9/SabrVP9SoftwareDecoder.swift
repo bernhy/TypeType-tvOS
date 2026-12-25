@@ -71,9 +71,9 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         case backpressure
     }
 
-    // Bound a preroll submission so a repeated seek need not wait for an
-    // obsolete long GOP to finish decoding before cancellation takes effect.
-    static let prerollBatchLimit = 4
+    // Cancellation is checked between packets, so longer batches reduce
+    // actor round trips during 4K seeks without delaying the next seek.
+    static let prerollBatchLimit = 12
 
     private let queue = DispatchQueue(label: "org.typetype.tv.vp9.decode", qos: .userInitiated)
     private let threads: Int
@@ -182,10 +182,8 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
                             #endif
                             for packet in packets {
                                 if cancellation.isCancelled { throw CancellationError() }
-                                guard Self.isHidden(packet, attachments: Self.attachments(packet),
-                                                    discardBeforeMs: discardBeforeMs),
-                                      case .skipped = try self.decodeOnQueue(packet,
-                                                           discardBeforeMs: discardBeforeMs) else {
+                                guard case .skipped = try self.decodeOnQueue(packet,
+                                    discardBeforeMs: discardBeforeMs, prerollOnly: true) else {
                                     throw SabrFailure.unsupported("libvpx: visible packet in preroll batch")
                                 }
                             }
@@ -262,7 +260,7 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
     }
 
     private func decodeOnQueue(_ sample: CMSampleBuffer,
-                               discardBeforeMs: Int64) throws -> Output {
+                               discardBeforeMs: Int64, prerollOnly: Bool = false) throws -> Output {
         guard let format = CMSampleBufferGetFormatDescription(sample),
               CMSampleBufferGetNumSamples(sample) == 1 else {
             throw SabrFailure.unsupported("libvpx: missing VP9 format")
@@ -273,9 +271,12 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         // Skip any leading undecodable inter frames after a new seek. Once
         // a real RAP arrives all packets, including invisible ones, matter.
-        if !started && !isSync { return .skipped }
         let hidden = Self.isHidden(sample, attachments: attachments,
                                    discardBeforeMs: discardBeforeMs)
+        if prerollOnly && !hidden {
+            throw SabrFailure.unsupported("libvpx: visible packet in preroll batch")
+        }
+        if !started && !isSync { return .skipped }
 
         var pixelBuffer: CVPixelBuffer?
         if !hidden {

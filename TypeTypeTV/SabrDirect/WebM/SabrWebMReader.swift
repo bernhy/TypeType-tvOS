@@ -4,7 +4,7 @@ import Foundation
 
 /// Turn demuxed VP9 byte ranges into native compressed CMSampleBuffers.
 /// The same SABR window/cache/renderer and independent AAC fMP4 track are
-/// used as for H.264/HEVC; no additional codec or temporary container.
+/// used as for H.264/HEVC. The integrated path decodes the same packets with libvpx.
 enum SabrWebMReader {
     private static let timescale: UInt32 = 1_000_000_000
 
@@ -76,7 +76,7 @@ enum SabrWebMReader {
                 NSLog("TypeType VP9 LIBVPX rejected rate=%.3f size=%dx%d maxFPS=%d",
                       fps, width, height, SabrVP9SoftwarePolicy.maximumFPS(width: width, height: height))
                 #endif
-                throw SabrFailure.unsupported("libvpx: WebM frame rate exceeds experimental limit")
+                throw SabrFailure.unsupported("libvpx: WebM frame rate exceeds the supported limit")
             }
         }
 

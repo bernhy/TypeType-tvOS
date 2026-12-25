@@ -1,6 +1,6 @@
 import Foundation
 
-/// Deliberately conservative device-only experiment. Actual keyframes are
+/// Integrated VP9 is available on physical devices. Actual keyframes are
 /// checked again by the WebM reader; the native path is not limited by this.
 enum SabrVP9SoftwarePolicy {
     static var available: Bool {

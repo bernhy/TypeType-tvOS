@@ -87,6 +87,15 @@ final class SabrVP9SoftwareTests: XCTestCase {
                 deviceMax: max, hardwareSupported: hardware).map { $0.video.itag }
         }
         XCTAssertEqual(order(2160), [313, 271, 137, 248])
+        let device = SabrPlaybackPreferences.startQuality(account: "1440p", useAccount: false)
+        let account = SabrPlaybackPreferences.startQuality(account: "1440p", useAccount: true)
+        XCTAssertEqual(order(2160, device).first, 313)
+        XCTAssertEqual(order(2160, account).first, 271)
+        XCTAssertEqual(order(1440, device).first, 271)
+        XCTAssertEqual(order(1080, account).first, 137)
+        XCTAssertEqual(order(1439, device).first, 137)
+        XCTAssertEqual(SabrPlaybackPreferences.defaultHeight(device, deviceMax: 2160), 2160)
+        XCTAssertEqual(SabrPlaybackPreferences.defaultHeight(account, deviceMax: 2160), 1440)
         XCTAssertEqual(order(2160, "1080p").first, 137)
         XCTAssertEqual(order(2159), [271, 137, 248])
         XCTAssertEqual(order(1439), [137, 248])
@@ -135,6 +144,33 @@ final class SabrVP9SoftwareTests: XCTestCase {
         XCTAssertFalse(window(17))
     }
 
+    func testOrdinaryVP9IncludesUHDAndHighRate1440p() {
+        for rate in [23.976, 24, 25, 29.97, 30] {
+            XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(rate, width: 3840, height: 2160))
+        }
+        for rate in [50.0, 59.94, 60] {
+            XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(rate, width: 2560, height: 1440))
+            XCTAssertFalse(SabrVP9SoftwarePolicy.supportsFrameRate(rate, width: 3840, height: 2160))
+        }
+        XCTAssertFalse(SabrDecoderMode.hardware.allowIntegratedVP9)
+        XCTAssertTrue(SabrDecoderMode.automatic.allowIntegratedVP9)
+        XCTAssertTrue(SabrDecoderMode.experimental.allowIntegratedVP9)
+        XCTAssertFalse(SabrDecoderMode.automatic.allowSystemSoftware)
+    }
+
+    func testPrerollRejectsVisiblePacketBeforeCallingCodec() async throws {
+        let (initialization, fragment) = try fixture()
+        let batch = try SabrWebMReader.decode(initialization: initialization,
+            fragment: fragment, presentationStartMs: nil, softwareVP9: true)
+        let decoder = SabrVP9SoftwareDecoder(threads: 1)
+        do {
+            try await decoder.decodePreroll(batch.buffers.prefix(1), discardBeforeMs: 0)
+            XCTFail("Visible packet accepted as hidden reference")
+        } catch SabrFailure.unsupported(let reason) {
+            XCTAssertTrue(reason.contains("visible packet"))
+        }
+    }
+
     func testRealWebMTimingLimits() throws {
         let (initialization, fragment) = try fixture()
         let track = try SabrWebMDemuxer.track(in: initialization)
@@ -178,7 +214,8 @@ final class SabrVP9SoftwareTests: XCTestCase {
         XCTAssertEqual(SabrVP9SoftwareDecoder.hiddenPrefixEnd(in: packets, from: 1, discardBeforeMs: 40), 1)
         XCTAssertEqual(SabrVP9SoftwareDecoder.hiddenPrefixEnd(in: packets, from: 0, discardBeforeMs: 80), 2)
         XCTAssertEqual(SabrVP9SoftwareDecoder.hiddenPrefixEnd(
-            in: Array(repeating: packets[0], count: 10), from: 0, discardBeforeMs: 40),
+            in: Array(repeating: packets[0], count: SabrVP9SoftwareDecoder.prerollBatchLimit + 1),
+            from: 0, discardBeforeMs: 40),
             SabrVP9SoftwareDecoder.prerollBatchLimit)
 
         // A second real independent packet later in the pending queue.

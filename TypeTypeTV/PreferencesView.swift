@@ -18,6 +18,7 @@ struct PreferencesView: View {
     @AppStorage("typetype.uiLanguage") private var uiLanguage = TVLanguages.followSystem
     @AppStorage(SabrDecoderMode.key) private var decoderMode = SabrDecoderMode.current.rawValue
     @AppStorage("typetype.maxHeight") private var maxHeight = 2160
+    @AppStorage(SabrPlaybackPreferences.useAccountQualityKey) private var useAccountQuality = false
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
     @AppStorage(TVPlayerHUDPreferences.durationKey) private var hudSeconds = TVPlayerHUDPreferences.defaultSeconds
     @AppStorage(TVPlayerHUDPreferences.diagnosticsKey) private var hudShowDiagnostics = TVPlayerHUDPreferences.defaultDiagnostics
@@ -379,6 +380,10 @@ struct PreferencesView: View {
                 Text("720p").tag(720)
                 Text("480p").tag(480)
             }
+            TVSettingsSwitchRow(
+                "settings.accountStartQuality", isOn: $useAccountQuality,
+                focus: $focusedControl, focusID: "device.accountStartQuality"
+            )
             TVSettingsHelpText("settings.maxResolutionHelp")
         }
     }
@@ -717,6 +722,7 @@ struct PreferencesView: View {
             Button("settings.reset") {
                 decoderMode = SabrDecoderMode.automatic.rawValue
                 maxHeight = 2160
+                useAccountQuality = false
                 skipSeconds = 10
                 hudSeconds = TVPlayerHUDPreferences.defaultSeconds
                 hudShowDiagnostics = TVPlayerHUDPreferences.defaultDiagnostics

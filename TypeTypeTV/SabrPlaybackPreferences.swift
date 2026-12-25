@@ -1,8 +1,14 @@
 import Foundation
 
-/// TypeType account preferences affect the initial stream choice. Device
-/// limits and explicit in-player choices always take priority.
+/// One device-local start policy for the server hint and the actual selection.
+/// Do not change the account default on other devices.
 enum SabrPlaybackPreferences {
+    static let useAccountQualityKey = "typetype.useAccountStartQuality"
+
+    static func startQuality(account: String?, useAccount: Bool) -> String? {
+        useAccount ? account : nil
+    }
+
     static func defaultHeight(_ server: String?, deviceMax: Int) -> Int {
         let raw = (server ?? "").lowercased()
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -14,7 +20,8 @@ enum SabrPlaybackPreferences {
         } else {
             height = nil
         }
-        return min(deviceMax, height ?? deviceMax)
+        guard let height, height > 0 else { return deviceMax }
+        return min(deviceMax, height)
     }
 
     /// Apple TV HD has a 1080p output. Keep manual choices separate.
@@ -106,7 +113,6 @@ enum SabrPlaybackPreferences {
         }
     }
 }
-
 
 enum SabrDecoderMode: String {
     case automatic, hardware, experimental

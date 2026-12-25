@@ -18,7 +18,7 @@ This is not an App Store distribution. The simulator ZIP from [GitHub Actions](h
 - Native SwiftUI sidebar, focus navigation, full-card zoom/lighting, paginated recommendations, Continue Watching, search with filters and suggestions, subscriptions and subscription groups, channels, public playlists, details and comments.
 - Account-synced Watch Later, likes/dislikes, playlists, history and progress, including removing videos from history; configurable Library layout, blocking, content visibility, DeArrow and SponsorBlock.
 - Native Top Shelf Continue Watching extension, account switching, guest login where supported and device-code pairing.
-- **Native YouTube VOD playback via SABR:** hardware-aware codec selection, direct fMP4 demux and experimental WebM VP9 demux, Apple compressed-sample audio/video renderers, bounded disk cache, cache-aware seeking, subtitle and audio/video selection, playlists, chapters and seek thumbnails.
+- **Native YouTube VOD playback via SABR:** hardware-aware codec selection, direct fMP4 and WebM demux, integrated VP9 decoding, Apple audio/video renderers, bounded disk cache, cache-aware seeking, subtitle and audio/video selection, playlists, chapters and seek thumbnails.
 - Custom playback OSD with SponsorBlock segments and actual buffered-range display, chapter browser, direct video/audio/subtitle selectors, reactions, library/status badges, description, channel and playlist actions, configurable skip distance, OSD/notification duration and diagnostics. In-player help explains badges, remote gestures, DeArrow and SponsorBlock.
 - Opt-in, authenticated foreground remote reception: open videos and entire playlists, queue items, play, pause and seek via the TypeType remote API. The web sender UI is upstream work and is not supplied by this client. The system media remote also advertises appropriate playback/seek commands where available.
 - German, English, French and Spanish interface via a single Xcode String Catalog; the System language option follows Apple TV.
@@ -26,7 +26,9 @@ This is not an App Store distribution. The simulator ZIP from [GitHub Actions](h
 
 ## Playback and known limitations
 
-YouTube VOD normally uses the TypeType SABR API directly without an HLS bridge or server-side transcoding. The native pipeline sends compressed samples to Apple's video/audio renderers using a shared clock, with bounded seek preroll and a lookahead cache. The default VOD forward/back targets are 600/120 seconds, subject to server availability, bitrate and the 1024 MiB cache cap; these targets are not proof that the full interval is cached. Automatic selection prefers hardware-supported codecs, and the software-decoding override is off by default. The experimental native VP9 path demuxes WebM video without transcoding while AAC stays in the existing fMP4 stream. VP9/AV1 must pass native decoder preflight; unverified software-only AV1 is not an automatic fallback. VP9 playback remains unverified on hardware.
+YouTube VOD normally uses the TypeType SABR API directly without an HLS bridge or server-side transcoding. Audio and video use a shared clock. The default VOD forward/back targets are 600/120 seconds within a 1024 MiB compressed cache. Actual coverage depends on bitrate and available segments.
+
+Automatic playback selects the highest suitable resolution within the local maximum, preferring native hardware at equal resolution. Enable **Use account start quality** to follow the server preference. On Apple TV 4K without native VP9 support, the bundled libvpx decoder supports SDR WebM profile 0 up to 2160p30 or 1440p60. AAC stays on the native fMP4 path. Automatic playback can reduce quality on sustained decoder overload. **Hardware only** disables integrated decoding. **Experimental** adds manual tvOS software codec attempts, including AV1 where available. See [VP9 playback and device checks](docs/vp9-software-playback.md).
 
 **Live YouTube playback is experimental and not verified on real hardware.** The app probes live SABR and falls back to native HLS if no usable SABR selection is offered. Compatible non-YouTube streams may use AVPlayer. An upstream/server or proxy issue blocked successful live testing in the development deployment. See [implementation status](docs/IMPLEMENTATION_STATUS.md#experimental-live-playback) for the diagnostic notes. 4K/HDR, decoder combinations and additional Apple TV generations also need broader hardware validation.
 
@@ -34,13 +36,12 @@ The client does not implement every web/Android feature, including live chat, ba
 
 ## Build from source
 
-On a Mac (or macOS VM) with Xcode 26.2 or newer and the matching tvOS SDK:
+On a Mac (or macOS VM) with Xcode 26.2 or newer and the matching tvOS SDK, install XcodeGen if missing. The first generation fetches and builds pinned libvpx for tvOS arm64. Subsequent generations reuse the verified archive. No FFmpeg installation is needed.
 
 ```sh
-brew install xcodegen
+command -v xcodegen >/dev/null || brew install xcodegen
 git clone https://github.com/bernhy/TypeType-tvOS.git
 cd TypeType-tvOS
-git checkout main
 xcodegen generate
 open TypeTypeTV.xcodeproj
 ```

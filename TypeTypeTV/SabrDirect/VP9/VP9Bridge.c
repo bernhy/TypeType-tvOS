@@ -132,7 +132,7 @@ int TTVP9Decode(TTVP9Context *ctx, CMSampleBufferRef packet, CVPixelBufferRef de
 
 #else
 // The app and policy tests also build on the tvOS simulator, but the
-// experimental static arm64 device library is not linked into that target.
+// static arm64 device library is not linked into that target.
 struct TTVP9Context { int unused; };
 TTVP9Context *TTVP9Create(int threads) { (void)threads; return NULL; }
 void TTVP9Destroy(TTVP9Context *ctx) { (void)ctx; }

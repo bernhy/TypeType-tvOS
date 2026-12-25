@@ -34,6 +34,11 @@ final class TVHardwareDiagnostics: ObservableObject {
     @Published private(set) var totalMemoryMiB: UInt64 = 0
     @Published private(set) var outputSize = ""
 
+    // Avoid formatting codec and dimensions for every submitted video frame.
+    private var lastMediaSubtype: FourCharCode?
+    private var lastSize: CMVideoDimensions?
+    private var lastSoftwareDecoder: String?
+
     private init() { refresh() }
 
     func refresh() {
@@ -67,7 +72,7 @@ final class TVHardwareDiagnostics: ObservableObject {
         ]
     }
 
-    /// Only records compressed media submitted to Apple's video renderer.
+    /// Record the compressed source format for native and integrated playback.
     /// Public AVSampleBufferVideoRenderer does not disclose whether a specific
     /// frame was decoded in hardware; do not guess from VTIsHardwareDecodeSupported.
     func recordNativeRendererSample(_ sample: CMSampleBuffer, softwareDecoder: String? = nil) {
@@ -75,10 +80,15 @@ final class TVHardwareDiagnostics: ObservableObject {
               CMFormatDescriptionGetMediaType(format) == kCMMediaType_Video
         else { return }
         let dimensions = CMVideoFormatDescriptionGetDimensions(format)
-        let codec = Self.fourCCName(CMFormatDescriptionGetMediaSubType(format)) + (softwareDecoder.map { " (\($0))" } ?? "")
+        let subtype = CMFormatDescriptionGetMediaSubType(format)
+        guard subtype != lastMediaSubtype || lastSize?.width != dimensions.width ||
+              lastSize?.height != dimensions.height || lastSoftwareDecoder != softwareDecoder
+        else { return }
+        lastMediaSubtype = subtype
+        lastSize = dimensions
+        lastSoftwareDecoder = softwareDecoder
+        let codec = Self.fourCCName(subtype) + (softwareDecoder.map { " (\($0))" } ?? "")
         let resolution = "\(dimensions.width) × \(dimensions.height)"
-        guard lastAttempt?.codec != codec ||
-              lastAttempt?.resolution != resolution else { return }
         lastAttempt = TVDecoderAttempt(
             codec: codec, resolution: resolution, timestamp: Date()
         )

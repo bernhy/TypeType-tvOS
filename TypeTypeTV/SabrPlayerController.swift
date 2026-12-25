@@ -1623,14 +1623,21 @@ final class SabrPlayerController: ObservableObject {
             let requiresCurrentAccount = !scoped.isGuestSession
             // The Go bootstrap prepares the default session. Overlap it with
             // independent account I/O, only after confirmed playback intent.
-            // v1.24 can warm the requested quality tier. Use only a cached
-            // account setting (no additional wait or request on startup);
-            // the native itag/codec/audio selection remains authoritative.
-            let deviceLimit = UserDefaults.standard.integer(forKey: "typetype.maxHeight")
-            let cachedSettings = TVContentPreferences.shared.cachedSettings(api: scoped)
-            let qualityHint = cachedSettings.map {
-                SabrPlaybackPreferences.defaultHeight($0.defaultQuality,
-                    deviceMax: deviceLimit > 0 ? deviceLimit : 2160)
+            // Match prewarming to the local choice without waiting for account I/O.
+            let configuredHeight = UserDefaults.standard.integer(forKey: "typetype.maxHeight")
+            let maximum = configuredHeight > 0 ? configuredHeight : 2160
+            let useAccount = live || UserDefaults.standard.bool(
+                forKey: SabrPlaybackPreferences.useAccountQualityKey)
+            let automaticMaximum = SabrPlaybackPreferences.automaticLimit(
+                deviceMax: maximum, model: TVHardwareDiagnostics.shared.deviceIdentifier,
+                loadLimit: automaticHeightLimit)
+            let qualityHint: Int?
+            if useAccount {
+                qualityHint = TVContentPreferences.shared.cachedSettings(api: scoped).map {
+                    SabrPlaybackPreferences.defaultHeight($0.defaultQuality, deviceMax: automaticMaximum)
+                }
+            } else {
+                qualityHint = automaticMaximum
             }
             async let bootstrapResult: SabrBootstrap = loadBootstrap(
                 service: service, api: api, videoURL: video.url,
@@ -1713,10 +1720,9 @@ final class SabrPlayerController: ObservableObject {
             }
             let decoderMode = SabrDecoderMode.current
             let allowSoftware = decoderMode.allowSystemSoftware
-            let maximum = UserDefaults.standard.integer(forKey: "typetype.maxHeight")
 
             let options = HardwareCodec.candidates(
-                from: bootstrap, maxHeight: maximum > 0 ? maximum : 2160,
+                from: bootstrap, maxHeight: maximum,
                 allowSoftware: allowSoftware, allowIntegratedVP9: decoderMode.allowIntegratedVP9
             )
             #if DEBUG
@@ -1736,7 +1742,7 @@ final class SabrPlayerController: ObservableObject {
             NSLog("TypeType SABR CODECS server=%@ sabr=%@ playable=%@ maxHeight=%d mode=%@",
                   codecCounts(offered), codecCounts(sabrOffered),
                   codecCounts(options.map(\.video)),
-                  maximum > 0 ? maximum : 2160, decoderMode.rawValue)
+                  maximum, decoderMode.rawValue)
             #endif
             availableVideos = options.map(\.video)
             availableAudios = HardwareCodec.audioCandidates(from: bootstrap)
@@ -1774,13 +1780,21 @@ final class SabrPlayerController: ObservableObject {
                 }
             }
             // Keep the full manual menu available after an adaptive downgrade.
-            let automaticMaximum = SabrPlaybackPreferences.automaticLimit(
-                deviceMax: maximum > 0 ? maximum : 2160,
-                model: TVHardwareDiagnostics.shared.deviceIdentifier,
-                loadLimit: automaticHeightLimit)
+            let startQuality = SabrPlaybackPreferences.startQuality(
+                account: settings?.defaultQuality, useAccount: useAccount)
             let automaticOrder = SabrPlaybackPreferences.orderedAutomaticVideos(
-                options, defaultQuality: settings?.defaultQuality, deviceMax: automaticMaximum
+                options, defaultQuality: startQuality, deviceMax: automaticMaximum
             )
+            #if DEBUG
+            let preferred = SabrPlaybackPreferences.defaultHeight(startQuality, deviceMax: automaticMaximum)
+            let accountSetting = settings?.defaultQuality?.lowercased() ?? "unset"
+            let knownQuality = ["unset", "auto", "4k", "uhd", "2160p", "1440p", "1080p", "720p",
+                                "480p", "360p", "240p", "144p"].contains(accountSetting)
+            NSLog("TypeType SABR AUTO source=%@ account=%@ deviceMax=%d loadMax=%d preferred=%d firstItag=%d firstHeight=%d",
+                  useAccount ? "account" : "device", knownQuality ? accountSetting : "other",
+                  maximum, automaticHeightLimit ?? 0,
+                  preferred, automaticOrder.first?.video.itag ?? -1, automaticOrder.first?.video.height ?? 0)
+            #endif
             let orderedOptions: [SabrSelection]
             if let requested = requestedVideoItag,
                let selected = options.first(where: { $0.video.itag == requested }) {
@@ -3968,9 +3982,11 @@ final class SabrPlayerController: ObservableObject {
             }
             let sample = buffers[index]
             index += 1
-            let spliceVideoEnqueueStart = ProcessInfo.processInfo.systemUptime
             #if DEBUG
+            let spliceVideoEnqueueStart = ProcessInfo.processInfo.systemUptime
             let waitingSince = spliceVideoEnqueueStart
+            #else
+            let spliceVideoEnqueueStart = spliceAwaitingVideoAfterMs == nil ? 0 : ProcessInfo.processInfo.systemUptime
             #endif
             try await SabrNativeRendererReadiness.waitUntilReady(renderer)
             try Task.checkCancellation()
@@ -4030,8 +4046,9 @@ final class SabrPlayerController: ObservableObject {
                 rendered = sample
             }
             renderer.enqueue(rendered)
+            let sampleEndMs = SabrSampleTimingProbe.actualEndMs([sample])
             if let cutoff = spliceAwaitingVideoAfterMs,
-               let end = SabrSampleTimingProbe.actualEndMs([sample]),
+               let end = sampleEndMs,
                end > cutoff {
                 let first = SabrSampleTimingProbe.actualStartMs([sample]) ?? -1
                 let clockMs = max(0, Int64(playbackSeconds() * 1_000))
@@ -4044,7 +4061,7 @@ final class SabrPlayerController: ObservableObject {
             if !hasQueuedFirstVideo { noteStartup(.videoQueued) }
             #endif
             TVHardwareDiagnostics.shared.recordNativeRendererSample(sample, softwareDecoder: softwareDecoder != nil ? "libvpx" : nil)
-            if let endMs = SabrSampleTimingProbe.actualEndMs([sample]) {
+            if let endMs = sampleEndMs {
                 noteQueuedTime(.video, seconds: Double(endMs) / 1_000)
                 hasQueuedFirstVideo = true
             }
@@ -4112,9 +4129,12 @@ final class SabrPlayerController: ObservableObject {
         isPlaying = !prefersPause
         if let previous = performanceFallbackFrom, let selection {
             performanceFallbackFrom = nil
+            let next = formatLabel(selection.video)
             postPlayerNotice(String(format: TVL10n.value("player.automaticQualitySwitch"),
-                                    previous, formatLabel(selection.video),
-                                    TVL10n.value("player.decoderOverload")))
+                                    previous, next, TVL10n.value("player.decoderOverload")))
+            #if DEBUG
+            NSLog("TypeType VP9 LOAD notice=shown old=%@ new=%@", previous, next)
+            #endif
         }
         if let failedManualFormat, let selection {
             let activeFormat = "\(SabrVideoCodecFamily(codec: selection.video.codec)?.title ?? selection.video.codec) \(selection.video.height ?? 0)p"
