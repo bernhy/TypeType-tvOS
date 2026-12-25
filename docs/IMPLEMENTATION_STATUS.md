@@ -46,6 +46,12 @@ The HLS startup poster is non-interactive, displays loading, and checks actual p
 
 Debug startup logs (`TypeType SABR STARTUP`) report bootstrap, session, audio/video queued, clock-start and display-readiness milestones; `-1` denotes a milestone not reached. Queued audio and display readiness are not guaranteed audible/visible output. Routine probes remain Debug-only, and high-frequency diagnostics are opt-in (`typetype.sabrVerboseDiagnostics`, default off). Actionable repair/failure/recovery records remain in Release. The 600/120 second VOD targets are bounded by server windows, combined track bitrate and the configured disk-cache cap; report contiguous overlapping audio/video availability, not merely requested buffer length.
 
+### Experimental WebM/VP9 probe (test branch only)
+
+A VP9 SABR stream with an EBML initialization segment must not be interpreted by the native fMP4 parser. In Debug builds on this branch, the first WebM video window is inspected for a VP9 track and a visible unlaced keyframe (SimpleBlock or BlockGroup). The actual keyframe supplies the VP9 profile, depth, range, and coded dimensions for a vpcC/CoreMedia description. CodecPrivate supplies the level when present; otherwise the ISO undefined level (0) is used. Missing color metadata remains unspecified. No additional downloads, persistent files or transcoding are performed.
+
+Logs: `TypeType WEBM HEADER`, `TRACK`, `KEYFRAME`, `FORMAT`, followed by `CODEC PROBE` (hardware-required, software-only, automatic when a sample can be constructed), actual hardware property, and `CODEC FRAME` (callback OSStatus and decoded pixel-buffer presence/dimensions). Session creation alone is not evidence that VP9 decodes. A missing keyframe/unsupported header means no decoder conclusion; a successful frame does not establish sustained real-time playback. This is deliberately not a full WebM demuxer: no lacing, playback timestamps, streaming/seek integration, or WebM audio. WebM is still rejected by the existing playback path after the probe; Release code is unchanged.
+
 ## Scope and conventions
 
 - Historical reference: TypeType Server, Android, and Frontend **main** branches (2026-11-16). The current compatibility checkpoint is listed above; the older sections are historical.

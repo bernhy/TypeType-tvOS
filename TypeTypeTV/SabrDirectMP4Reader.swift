@@ -4,9 +4,10 @@ import CryptoKit
 import Foundation
 #if DEBUG
 import VideoToolbox
+import CoreVideo
 
-/// Test-branch diagnostics: only VP9/AV1, and only on a prepared-format
-/// cache miss. These sessions are independent of the playback renderer.
+/// Test-branch diagnostics: VP9/AV1 on prepared-format cache misses or an
+/// explicit WebM probe. These sessions are independent of the playback renderer.
 enum SabrCodecDiagnostics {
     static func targets(_ codec: String) -> Bool {
         let family = SabrVideoCodecFamily(codec: codec)
@@ -19,12 +20,15 @@ enum SabrCodecDiagnostics {
 
     /// Probe allocation for the actual stream format, not a synthetic
     /// codec identifier. A created session is not proof of decoded frames.
-    static func probe(format: CMFormatDescription, codec: String) {
+    static func probe(format: CMFormatDescription, codec: String, sample: CMSampleBuffer? = nil) {
         guard targets(codec) else { return }
-        let modes: [(String, [String: Bool])] = [
+        var modes: [(String, [String: Bool])] = [
             ("hardware-required", [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true]),
             ("software-only", [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: false])
         ]
+        if sample != nil {
+            modes.append(("automatic", [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: true]))
+        }
         for (mode, specification) in modes {
             var session: VTDecompressionSession?
             let status = VTDecompressionSessionCreate(
@@ -37,7 +41,28 @@ enum SabrCodecDiagnostics {
             )
             NSLog("TypeType CODEC PROBE codec=%@ mode=%@ status=%d sessionCreated=%d",
                   codec, mode, status, status == noErr && session != nil ? 1 : 0)
-            if let session { VTDecompressionSessionInvalidate(session) }
+            if let session {
+                if status == noErr, let sample {
+                    var hardware: CFTypeRef?
+                    let propertyStatus = VTSessionCopyProperty(session,
+                        key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                        allocator: kCFAllocatorDefault, valueOut: &hardware)
+                    NSLog("TypeType CODEC PROBE HARDWARE codec=%@ mode=%@ status=%d value=%@",
+                          codec, mode, propertyStatus, hardware.map { String(describing: $0) } ?? "unknown")
+                    // Decode one real visible keyframe without a display layer.
+                    // Empty flags request synchronous (non-temporally delayed) output.
+                    let decodeStatus = VTDecompressionSessionDecodeFrame(
+                        session, sampleBuffer: sample, flags: [], infoFlagsOut: nil
+                    ) { result, flags, image, _, _ in
+                        NSLog("TypeType CODEC FRAME codec=%@ mode=%@ status=%d flags=%u pixelBuffer=%d width=%ld height=%ld",
+                              codec, mode, result, flags.rawValue, image == nil ? 0 : 1,
+                              image.map { CVPixelBufferGetWidth($0) } ?? 0,
+                              image.map { CVPixelBufferGetHeight($0) } ?? 0)
+                    }
+                    NSLog("TypeType CODEC FRAME SUBMIT codec=%@ mode=%@ status=%d", codec, mode, decodeStatus)
+                }
+                VTDecompressionSessionInvalidate(session)
+            }
         }
     }
 }
@@ -143,8 +168,9 @@ enum SabrDirectMP4Reader {
                     #if DEBUG
                     // Preserve the actual Swift error and embedded OSStatus
                     // before converting it to the existing playback failure.
-                    NSLog("TypeType CODEC PREPARE-ERROR media=%@ initBytes=%ld fragmentBytes=%ld underlying=%@",
-                          mediaType.rawValue, initialization.count, fragment.count,
+                    let signature = initialization.prefix(12).map { String(format: "%02x", $0) }.joined()
+                    NSLog("TypeType CODEC PREPARE-ERROR media=%@ initBytes=%ld fragmentBytes=%ld initPrefix=%@ underlying=%@",
+                          mediaType.rawValue, initialization.count, fragment.count, signature,
                           SabrCodecDiagnostics.originalError(error))
                     #endif
                     continuation.resume(throwing: SabrFailure.unsupported(
@@ -210,6 +236,14 @@ enum SabrDirectMP4Reader {
         case .audio: kind = .audio
         default: throw MP4Error.unsupportedCodec(mediaType.rawValue)
         }
+        #if DEBUG
+        if kind == .video, SabrWebMHeaderProbe.isEBML(initialization) {
+            SabrWebMHeaderProbe.inspect(initialization: initialization, fragment: fragment)
+            // Do not feed WebM bytes into the fMP4 parser or claim playback
+            // support. Retain the existing unsupported-codec fallback.
+            throw SabrFailure.unsupported("WebM diagnostic only")
+        }
+        #endif
         let prepared = try preparedTrack(initialization: initialization, kind: kind)
         let track = prepared.track
         let source = try mediaSamples(fragment: fragment, track: track)
