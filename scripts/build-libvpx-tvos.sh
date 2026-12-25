@@ -8,12 +8,36 @@ PREFIX="$BUILD/install"
 VPX_SHA=6df3ec34557879fff673706f4a1d9fbd0f3a6f0e
 SDK="$(xcrun --sdk appletvos --show-sdk-path)"
 STAMP="$( { shasum -a 256 "$ROOT/scripts/build-libvpx-tvos.sh"; xcodebuild -version; echo "$SDK"; } | shasum -a 256 | cut -d' ' -f1 )"
+# Confirm architecture before writing the success marker and bundled notices.
+finish_install() {
+    xcrun lipo "$PREFIX/lib/libvpx.a" -verify_arch arm64
+    { printf 'libvpx 1.17.0 (%s)\n\n' "$VPX_SHA"; cat "$BUILD/vpx-src/LICENSE"; printf '\n'; cat "$BUILD/vpx-src/PATENTS"; } > "$BUILD/libvpx-notices.txt"
+    printf '%s\n' "$STAMP" > "$BUILD/stamp"
+    echo "Prepared $PREFIX/lib/libvpx.a"
+}
 if [[ -f "$BUILD/stamp" && "$(cat "$BUILD/stamp")" == "$STAMP" &&
       -f "$PREFIX/lib/libvpx.a" && -f "$PREFIX/include/vpx/vp8dx.h" &&
       -f "$BUILD/libvpx-notices.txt" ]] &&
-    xcrun lipo -verify_arch arm64 "$PREFIX/lib/libvpx.a"; then
+    xcrun lipo "$PREFIX/lib/libvpx.a" -verify_arch arm64; then
     echo "Reusing verified tvOS arm64 libvpx"
     exit 0
+fi
+# Explicitly resume a completed installation interrupted only during
+# final verification. Never adopt an unrelated or incomplete archive.
+if [[ "${VP9_RESUME_VERIFY:-0}" == 1 ]]; then
+    if [[ -f "$PREFIX/lib/libvpx.a" && -f "$PREFIX/include/vpx/vp8dx.h" &&
+          -f "$BUILD/vpx-obj/libvpx.a" && -f "$BUILD/vpx-obj/vpx_config.h" &&
+          -f "$BUILD/vpx-src/LICENSE" && -f "$BUILD/vpx-src/PATENTS" ]] &&
+        [[ "$(git -C "$BUILD/vpx-src" rev-parse HEAD)" == "$VPX_SHA" ]] &&
+        grep -Eq '^#define HAVE_NEON 1' "$BUILD/vpx-obj/vpx_config.h" &&
+        grep -Eq '^#define CONFIG_VP9_DECODER 1' "$BUILD/vpx-obj/vpx_config.h" &&
+        cmp -s "$BUILD/vpx-obj/libvpx.a" "$PREFIX/lib/libvpx.a"; then
+        echo "Resuming final verification of previously compiled libvpx"
+        finish_install
+        exit 0
+    fi
+    echo "Cannot verify the previous installation; rerun without VP9_RESUME_VERIFY to rebuild." >&2
+    exit 1
 fi
 JOBS="$(sysctl -n hw.logicalcpu)"
 rm -rf "$BUILD"
@@ -53,8 +77,4 @@ mkdir "$BUILD/vpx-obj"
     make -j"$JOBS"
     make install
 )
-xcrun lipo -verify_arch arm64 "$PREFIX/lib/libvpx.a"
-# The app bundles the exact license and patent grant from the pinned source.
-{ printf 'libvpx 1.17.0 (%s)\n\n' "$VPX_SHA"; cat "$BUILD/vpx-src/LICENSE"; printf '\n'; cat "$BUILD/vpx-src/PATENTS"; } > "$BUILD/libvpx-notices.txt"
-printf '%s\n' "$STAMP" > "$BUILD/stamp"
-echo "Prepared $PREFIX/lib/libvpx.a"
+finish_install
