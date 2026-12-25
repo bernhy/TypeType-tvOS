@@ -22,8 +22,10 @@ enum SabrPlaybackPreferences {
     /// Explicit manual itags are handled by the player and take precedence.
     ///
     /// Keep the user's requested height cap first, then choose hardware
-    /// support within that cap; only if no suitable hardware stream exists
-    /// may software decoding be used when it has been explicitly enabled.
+    /// support within that cap. Unverified software-only AV1 is not an
+    /// automatic/fallback candidate: an apparently running audio clock
+    /// with no decoded video was observed on real hardware. A manual AV1
+    /// selection remains possible and must pass actual-format preflight.
     static func orderedAutomaticVideos(
         _ candidates: [SabrSelection],
         defaultQuality: String?,
@@ -34,8 +36,15 @@ enum SabrPlaybackPreferences {
         let within = candidates.filter { ($0.video.height ?? 0) <= cap }
         let above = candidates.filter { ($0.video.height ?? 0) > cap }
         func preferredHardwareFirst(_ entries: [SabrSelection]) -> [SabrSelection] {
-            let hardware = entries.filter { hardwareSupported($0.video.codec) }
-            let software = entries.filter { !hardwareSupported($0.video.codec) }
+            var hardware: [SabrSelection] = []
+            var software: [SabrSelection] = []
+            for entry in entries {
+                if hardwareSupported(entry.video.codec) {
+                    hardware.append(entry)
+                } else if SabrVideoCodecFamily(codec: entry.video.codec) != .av1 {
+                    software.append(entry)
+                }
+            }
             return hardware + software
         }
         return preferredHardwareFirst(within) + preferredHardwareFirst(above)

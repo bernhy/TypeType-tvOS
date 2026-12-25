@@ -2,73 +2,129 @@ import AVFoundation
 import CoreMedia
 import CryptoKit
 import Foundation
-#if DEBUG
 import VideoToolbox
+#if DEBUG
 import CoreVideo
+#endif
 
-/// Test-branch diagnostics: VP9/AV1 on prepared-format cache misses or an
-/// explicit WebM probe. These sessions are independent of the playback renderer.
-enum SabrCodecDiagnostics {
+/// Actual-format decoder preflight for VP9/AV1 only. A coarse codec-type
+/// hardware probe is not sufficient to validate a VP9 profile or AV1
+/// configuration. Cache successful descriptions in the corresponding reader.
+enum SabrVideoDecoderPreflight {
     static func targets(_ codec: String) -> Bool {
         let family = SabrVideoCodecFamily(codec: codec)
         return family == .vp9 || family == .av1
     }
 
-    static func originalError(_ error: Error) -> String {
-        String(reflecting: error)
+    static func validate(format: CMFormatDescription, codec: String,
+                         allowSoftware: Bool, sample: CMSampleBuffer? = nil,
+                         label: String = "") -> Bool {
+        guard targets(codec) else { return true }
+        // Ensure supplemental VP9 registration even if called outside the
+        // normal candidate selection path, before any decoder creation.
+        _ = HardwareCodec.supported(codec)
+        #if DEBUG
+        return SabrCodecDiagnostics.probe(format: format, codec: codec, sample: sample,
+                                          allowSoftware: allowSoftware, label: label)
+        #else
+        let spec: [String: Bool] = [
+            kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: true,
+            kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: !allowSoftware
+        ]
+        var session: VTDecompressionSession?
+        let status = VTDecompressionSessionCreate(
+            allocator: kCFAllocatorDefault, formatDescription: format,
+            decoderSpecification: spec as CFDictionary, imageBufferAttributes: nil,
+            outputCallback: nil, decompressionSessionOut: &session)
+        let available = status == noErr && session != nil
+        if let session { VTDecompressionSessionInvalidate(session) }
+        if !available {
+            NSLog("TypeType CODEC unavailable codec=%@ status=%d", codec, status)
+        }
+        return available
+        #endif
+    }
+}
+
+#if DEBUG
+/// Independent, one-off debug decoder probes. When supplied an actual
+/// visible VP9 keyframe, verify decoding too, without a display layer.
+enum SabrCodecDiagnostics {
+    static func targets(_ codec: String) -> Bool { SabrVideoDecoderPreflight.targets(codec) }
+
+    static func originalError(_ error: Error) -> String { String(reflecting: error) }
+
+    private final class FrameResult: @unchecked Sendable {
+        private let lock = NSLock()
+        private var success = false
+        func record(_ value: Bool) {
+            lock.lock()
+            success = success || value
+            lock.unlock()
+        }
+        var decoded: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return success
+        }
     }
 
-    /// Probe allocation for the actual stream format, not a synthetic
-    /// codec identifier. A created session is not proof of decoded frames.
-    static func probe(format: CMFormatDescription, codec: String, sample: CMSampleBuffer? = nil) {
-        guard targets(codec) else { return }
-        var modes: [(String, [String: Bool])] = [
-            ("hardware-required", [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true]),
-            ("software-only", [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: false])
+    static func probe(format: CMFormatDescription, codec: String, sample: CMSampleBuffer? = nil,
+                      allowSoftware: Bool, label: String) -> Bool {
+        let enable = kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String
+        let require = kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String
+        let modes: [(String, [String: Bool])] = [
+            ("hardware-required", [enable: true, require: true]),
+            ("software-only", [enable: false, require: false]),
+            ("automatic", [enable: true, require: false])
         ]
-        if sample != nil {
-            modes.append(("automatic", [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder as String: true]))
-        }
+        var allowed = false
         for (mode, specification) in modes {
             var session: VTDecompressionSession?
             let status = VTDecompressionSessionCreate(
-                allocator: kCFAllocatorDefault,
-                formatDescription: format,
+                allocator: kCFAllocatorDefault, formatDescription: format,
                 decoderSpecification: specification as CFDictionary,
-                imageBufferAttributes: nil,
-                outputCallback: nil,
-                decompressionSessionOut: &session
+                imageBufferAttributes: nil, outputCallback: nil, decompressionSessionOut: &session
             )
-            NSLog("TypeType CODEC PROBE codec=%@ mode=%@ status=%d sessionCreated=%d",
-                  codec, mode, status, status == noErr && session != nil ? 1 : 0)
+            NSLog("TypeType CODEC PROBE codec=%@ mode=%@ config=%@ status=%d sessionCreated=%d",
+                  codec, mode, label, status, status == noErr && session != nil ? 1 : 0)
+            var usable = status == noErr && session != nil
             if let session {
-                if status == noErr, let sample {
+                if usable, let sample {
                     var hardware: CFTypeRef?
                     let propertyStatus = VTSessionCopyProperty(session,
                         key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
                         allocator: kCFAllocatorDefault, valueOut: &hardware)
-                    NSLog("TypeType CODEC PROBE HARDWARE codec=%@ mode=%@ status=%d value=%@",
-                          codec, mode, propertyStatus, hardware.map { String(describing: $0) } ?? "unknown")
-                    // Decode one real visible keyframe without a display layer.
-                    // Empty flags request synchronous (non-temporally delayed) output.
+                    NSLog("TypeType CODEC PROBE HARDWARE codec=%@ mode=%@ config=%@ status=%d value=%@",
+                          codec, mode, label, propertyStatus, hardware.map { String(describing: $0) } ?? "unknown")
+                    let observation = FrameResult()
                     let decodeStatus = VTDecompressionSessionDecodeFrame(
                         session, sampleBuffer: sample, flags: [], infoFlagsOut: nil
                     ) { result, flags, image, _, _ in
-                        NSLog("TypeType CODEC FRAME codec=%@ mode=%@ status=%d flags=%u pixelBuffer=%d width=%ld height=%ld",
-                              codec, mode, result, flags.rawValue, image == nil ? 0 : 1,
+                        observation.record(result == noErr && image != nil)
+                        NSLog("TypeType CODEC FRAME codec=%@ mode=%@ config=%@ status=%d flags=%u pixelBuffer=%d width=%ld height=%ld",
+                              codec, mode, label, result, flags.rawValue, image == nil ? 0 : 1,
                               image.map { CVPixelBufferGetWidth($0) } ?? 0,
                               image.map { CVPixelBufferGetHeight($0) } ?? 0)
                     }
-                    NSLog("TypeType CODEC FRAME SUBMIT codec=%@ mode=%@ status=%d", codec, mode, decodeStatus)
+                    // Wait also flushes any delayed output.
+                    let waitStatus = VTDecompressionSessionWaitForAsynchronousFrames(session)
+                    usable = decodeStatus == noErr && waitStatus == noErr && observation.decoded
+                    NSLog("TypeType CODEC FRAME SUBMIT codec=%@ mode=%@ config=%@ status=%d wait=%d decoded=%d",
+                          codec, mode, label, decodeStatus, waitStatus, usable ? 1 : 0)
                 }
                 VTDecompressionSessionInvalidate(session)
             }
+            if mode == (allowSoftware ? "automatic" : "hardware-required") {
+                allowed = usable
+            }
         }
+        return allowed
     }
 }
 #endif
 
-/// Native fMP4 compressed samples: no AVAssetReader or temporary MP4 files.
+/// Native compressed samples (fMP4 or WebM VP9): no AVAssetReader, transcoding or temporary MP4 files.
 enum SabrNativePlaybackPolicy {
     static func supports(videoCodec: String, audioCodec: String?,
                          audioMIME: String?) -> Bool {
@@ -93,15 +149,25 @@ struct SabrCompressedSampleBatch {
     /// Last *reliably flagged* random access frame not after the seek target.
     /// nil means no trustworthy RAP found; retain the existing preroll.
     let selectedRAPMs: Int64?
+    /// WebM parser provides the original window timestamp before seek trimming.
+    let nativeStartMs: Int64?
+
+    init(buffers: [CMSampleBuffer], selectedRAPMs: Int64?, nativeStartMs: Int64? = nil) {
+        self.buffers = buffers
+        self.selectedRAPMs = selectedRAPMs
+        self.nativeStartMs = nativeStartMs
+    }
 }
 
 private final class SabrPreparedSampleTrack: NSObject {
     let track: MP4TrackInfo
     let format: CMFormatDescription
+    let decoderSoftwareAllowed: Bool?
 
-    init(track: MP4TrackInfo, format: CMFormatDescription) {
+    init(track: MP4TrackInfo, format: CMFormatDescription, decoderSoftwareAllowed: Bool? = nil) {
         self.track = track
         self.format = format
+        self.decoderSoftwareAllowed = decoderSoftwareAllowed
     }
 }
 
@@ -174,7 +240,7 @@ enum SabrDirectMP4Reader {
                           SabrCodecDiagnostics.originalError(error))
                     #endif
                     continuation.resume(throwing: SabrFailure.unsupported(
-                        "Native fMP4 sample format unavailable"
+                        "Native compressed sample format unavailable"
                     ))
                 }
             }
@@ -186,13 +252,16 @@ enum SabrDirectMP4Reader {
         let digest = SHA256.hash(data: initialization)
             .map { String(format: "%02x", $0) }.joined()
         let key = "\(kind == .audio ? "a" : "v"):\(digest)" as NSString
-        if let cached = trackCache.object(forKey: key) { return cached }
+        if let cached = trackCache.object(forKey: key) {
+            if cached.decoderSoftwareAllowed == nil || cached.decoderSoftwareAllowed ==
+                UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode") { return cached }
+        }
         let tracks = try MP4InitSegment.tracks(in: initialization)
         guard let track = tracks.first(where: { $0.kind == kind }) else {
             throw MP4Error.missingBox("trak")
         }
-        #if DEBUG
         let codec = track.codec.description
+        #if DEBUG
         if kind == .video, SabrCodecDiagnostics.targets(codec) {
             let configPrefix = track.configuration.prefix(16)
                 .map { String(format: "%02x", $0) }.joined()
@@ -201,12 +270,17 @@ enum SabrDirectMP4Reader {
         }
         #endif
         let format = try MP4FormatDescription.make(for: track)
-        #if DEBUG
-        if kind == .video {
-            SabrCodecDiagnostics.probe(format: format, codec: codec)
+        var decoderSoftwareAllowed: Bool?
+        if kind == .video, SabrVideoDecoderPreflight.targets(codec) {
+            let allowSoftware = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")
+            guard SabrVideoDecoderPreflight.validate(format: format, codec: codec,
+                                                     allowSoftware: allowSoftware, label: "fmp4") else {
+                throw SabrFailure.unsupported("No usable native VideoToolbox decoder for \(codec)")
+            }
+            decoderSoftwareAllowed = allowSoftware
         }
-        #endif
-        let cached = SabrPreparedSampleTrack(track: track, format: format)
+        let cached = SabrPreparedSampleTrack(track: track, format: format,
+                                             decoderSoftwareAllowed: decoderSoftwareAllowed)
         trackCache.setObject(cached, forKey: key)
         return cached
     }
@@ -236,14 +310,10 @@ enum SabrDirectMP4Reader {
         case .audio: kind = .audio
         default: throw MP4Error.unsupportedCodec(mediaType.rawValue)
         }
-        #if DEBUG
-        if kind == .video, SabrWebMHeaderProbe.isEBML(initialization) {
-            SabrWebMHeaderProbe.inspect(initialization: initialization, fragment: fragment)
-            // Do not feed WebM bytes into the fMP4 parser or claim playback
-            // support. Retain the existing unsupported-codec fallback.
-            throw SabrFailure.unsupported("WebM diagnostic only")
+        if kind == .video, SabrWebMDemuxer.isEBML(initialization) {
+            return try SabrWebMReader.decode(initialization: initialization, fragment: fragment,
+                                            presentationStartMs: presentationStartMs)
         }
-        #endif
         let prepared = try preparedTrack(initialization: initialization, kind: kind)
         let track = prepared.track
         let source = try mediaSamples(fragment: fragment, track: track)

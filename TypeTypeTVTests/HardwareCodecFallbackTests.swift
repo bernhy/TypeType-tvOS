@@ -110,13 +110,13 @@ final class HardwareCodecFallbackTests: XCTestCase {
             candidates, defaultQuality: nil, deviceMax: 2160,
             hardwareSupported: hardware
         )
-        XCTAssertEqual(auto.map(\.video.itag), [137, 248, 400, 401],
-                       "A 4K software AV1 stream must not outrank 1080p hardware AVC")
+        XCTAssertEqual(auto.map(\.video.itag), [137, 248],
+                       "Unverified software-only AV1 cannot be an automatic fallback")
         let capped = SabrPlaybackPreferences.orderedAutomaticVideos(
             candidates, defaultQuality: "1080p", deviceMax: 2160,
             hardwareSupported: hardware
         )
-        XCTAssertEqual(capped.map(\.video.itag), [137, 248, 401, 400])
+        XCTAssertEqual(capped.map(\.video.itag), [137, 248])
     }
 
     func testManual1440pFallbackKeepsOther1440pCodecsAheadOf1080p() {
@@ -171,7 +171,7 @@ final class HardwareCodecFallbackTests: XCTestCase {
                        "Never select a higher resolution than the user requested")
     }
 
-    func testAutomaticSelectionStillWorksWhenNoHardwareCodecIsOffered() {
+    func testSoftwareOnlyAV1RequiresExplicitSelection() {
         let audio = SabrBootstrap.Audio(
             itag: 140, codec: "mp4a.40.2", mimeType: "audio/mp4",
             audioTrackId: nil, audioTrackName: nil, audioLocale: nil,
@@ -184,8 +184,16 @@ final class HardwareCodecFallbackTests: XCTestCase {
             [av1], defaultQuality: nil, deviceMax: 2160,
             hardwareSupported: { _ in false }
         )
-        XCTAssertEqual(auto.map(\.video.itag), [401],
-                       "A manually permitted software-only set remains playable")
+        XCTAssertTrue(auto.isEmpty, "Unverified software AV1 is not an automatic candidate")
+        let manual = SabrPlaybackPreferences.orderedForManualVideo(av1, automaticOrder: auto)
+        XCTAssertEqual(manual.map(\.video.itag), [401],
+                       "An explicit AV1 attempt still reaches actual-format preflight")
+        let supported = SabrPlaybackPreferences.orderedAutomaticVideos(
+            [av1], defaultQuality: nil, deviceMax: 2160,
+            hardwareSupported: { _ in true }
+        )
+        XCTAssertEqual(supported.map(\.video.itag), [401],
+                       "Hardware AV1 remains eligible for automatic playback")
     }
 
     func testMissingFrameRateIsNotDisplayedAsZeroFps() {

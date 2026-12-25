@@ -1743,7 +1743,7 @@ final class SabrPlayerController: ObservableObject {
                     selected, automaticOrder: automaticOrder
                 )
             } else if let reusing,
-                      let selected = automaticOrder.first(where: {
+                      let selected = options.first(where: {
                           $0.video.itag == reusing.selection.video.itag
                       }) {
                 orderedOptions = [selected] +
@@ -1810,7 +1810,7 @@ final class SabrPlayerController: ObservableObject {
                     audioCodec: choice.audio.codec,
                     audioMIME: choice.audio.mimeType
                 ) else {
-                    throw SabrFailure.unsupported("Native fMP4 codec not supported")
+                    throw SabrFailure.unsupported("Native compressed codec not supported")
                 }
                 #if DEBUG
                 NSLog("TypeType SABR PIPELINE native=1 codec=%@",
@@ -3628,7 +3628,9 @@ final class SabrPlayerController: ObservableObject {
                           queuedAudioEndMs - now, queuedVideoEndMs - now)
                 }
                 #endif
-                let nativeStart = SabrMP4NativeTiming.decodeStartMs(
+                // WebM reports its original cluster/block presentation
+                // origin before seek trimming. fMP4 continues to use tfdt.
+                let nativeStart = videoBatch.nativeStartMs ?? SabrMP4NativeTiming.decodeStartMs(
                     initialization: videoInit, fragment: bytes
                 )
                 let previousSampleEnd = videoTimeline.lastActualEndMs

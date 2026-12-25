@@ -12,7 +12,9 @@ public enum MP4SampleBuffers {
     data: Data,
     timescale: UInt32,
     format: CMFormatDescription,
-    hiddenBefore: CMTime? = nil
+    hiddenBefore: CMTime? = nil,
+    decodeTimeKnown: Bool = true,
+    forceDoNotDisplay: Bool = false
   ) throws -> CMSampleBuffer {
     guard let first = samples.first, let last = samples.last else {
       throw MP4MediaError.emptySegment
@@ -23,7 +25,7 @@ public enum MP4SampleBuffers {
       CMSampleTimingInfo(
         duration: CMTime(value: CMTimeValue(sample.duration), timescale: scale),
         presentationTimeStamp: CMTime(value: sample.presentationTime, timescale: scale),
-        decodeTimeStamp: CMTime(value: sample.decodeTime, timescale: scale)
+        decodeTimeStamp: decodeTimeKnown ? CMTime(value: sample.decodeTime, timescale: scale) : .invalid
       )
     }
     var sizes = samples.map(\.size)
@@ -41,7 +43,7 @@ public enum MP4SampleBuffers {
     )
     guard status == noErr, let sampleBuffer else { throw MP4MediaError.sampleBuffer(status) }
     if CMFormatDescriptionGetMediaType(format) == kCMMediaType_Video {
-      markFrames(sampleBuffer, samples: samples, timescale: scale, hiddenBefore: hiddenBefore)
+      markFrames(sampleBuffer, samples: samples, timescale: scale, hiddenBefore: hiddenBefore, forceDoNotDisplay: forceDoNotDisplay)
     }
     return sampleBuffer
   }
@@ -100,7 +102,8 @@ public enum MP4SampleBuffers {
     _ sampleBuffer: CMSampleBuffer,
     samples: [MP4Sample],
     timescale: CMTimeScale,
-    hiddenBefore: CMTime?
+    hiddenBefore: CMTime?,
+    forceDoNotDisplay: Bool
   ) {
     guard let attachments = CMSampleBufferGetSampleAttachmentsArray(
       sampleBuffer,
@@ -113,7 +116,9 @@ public enum MP4SampleBuffers {
         attachment[kCMSampleAttachmentKey_NotSync] = true
       }
       attachment[kCMSampleAttachmentKey_DependsOnOthers] = !sample.isSync
-      if let hiddenBefore,
+      if forceDoNotDisplay {
+        attachment[kCMSampleAttachmentKey_DoNotDisplay] = true
+      } else if let hiddenBefore,
         CMTime(value: sample.presentationTime, timescale: timescale) < hiddenBefore {
         attachment[kCMSampleAttachmentKey_DoNotDisplay] = true
       }
