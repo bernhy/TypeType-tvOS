@@ -54,7 +54,7 @@ The first stream keyframe provides actual profile, depth, range, chroma and code
 
 Scope: VP9 video in ordinary unencrypted WebM (no custom per-track timestamp scale, CodecDelay, changing CodecState or non-VP9 WebM / Opus audio). Initial VP9 playback needs a keyframe to initialize the native format. On the Apple TV 4K (2017), physical device tests confirmed WebM extraction and CoreMedia format construction at 1080/1440/2160p. Every native decoder mode returned -12906 at level 0; explicit 4.1/5.0 also failed at 1080/1440p. Manual VP9/AV1 failure correctly recovered to H.264 playback instead of a black screen. The official YouTube app playing VP9 at 3840 × 1920/25fps on the same device does not establish that its decoder is exposed to our app. Successful demux/format creation does not prove a system decoder exists. This native decoder result is independent of the integrated decoder.
 
-The integrated libvpx path played SDR WebM VP9 on Apple TV 4K (2017), including 3840×2160 at 23.976, 25 and 29.97 fps, using separate synchronized AAC. Non-native VP9 is a regular Automatic choice. 4K50/60 and 10-bit/HDR are outside the integrated decoder policy. See [device results and remaining checks](vp9-software-playback.md).
+The integrated libvpx path played SDR WebM VP9 on Apple TV 4K (2017), including 3840×2160 at 23.976, 25 and 29.97 fps, using separate synchronized AAC. Non-native VP9 is a regular Automatic choice. The integrated decoder now accepts 4K50 and 10-bit profile 2. Device validation for these is pending. UHD 59.94/60 remains excluded on the software path. See [device results and remaining checks](vp9-software-playback.md).
 
 ## Scope and conventions
 

@@ -41,20 +41,27 @@ final class TVHardwareDiagnostics: ObservableObject {
 
     private init() { refresh() }
 
+    private static var connectedScreen: UIScreen? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.screen
+    }
+
+    // Display modes are in pixels. The UI coordinate space can be 1080p on a 4K TV.
+    static var maximumDisplayHeight: Int? {
+        guard let screen = connectedScreen else { return nil }
+        let native = screen.nativeBounds.size
+        let height = screen.availableModes.reduce(min(native.width, native.height)) { best, mode in
+            max(best, min(mode.size.width, mode.size.height))
+        }
+        return height > 0 ? Int(height) : nil
+    }
+
     func refresh() {
         deviceIdentifier = Self.machineIdentifier()
         deviceName = UIDevice.current.model
         systemVersion = UIDevice.current.systemName + " " + UIDevice.current.systemVersion
         totalMemoryMiB = ProcessInfo.processInfo.physicalMemory / (1024 * 1024)
-        // tvOS 26 no longer exposes a reliable global UIScreen.main.
-        // Read the currently attached window scene's actual display instead.
-        let windowScenes = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-        // A disconnected/background scene should not win if the user is
-        // currently interacting with a different, foreground-active scene.
-        // UIScreen.main was deprecated in tvOS 26.
-        let activeScene = windowScenes.first { $0.activationState == .foregroundActive }
-        if let screen = (activeScene ?? windowScenes.first)?.screen {
+        if let screen = Self.connectedScreen {
             let bounds = screen.nativeBounds
             outputSize = "\(Int(bounds.width)) × \(Int(bounds.height))"
         } else {

@@ -1624,16 +1624,18 @@ final class SabrPlayerController: ObservableObject {
             // The Go bootstrap prepares the default session. Overlap it with
             // independent account I/O, only after confirmed playback intent.
             // Match prewarming to the local choice without waiting for account I/O.
-            let configuredHeight = UserDefaults.standard.integer(forKey: "typetype.maxHeight")
-            let maximum = configuredHeight > 0 ? configuredHeight : 2160
-            let useAccount = live || UserDefaults.standard.bool(
-                forKey: SabrPlaybackPreferences.useAccountQualityKey)
+            let resolution = SabrPlaybackPreferences.currentResolution
+            let maximum = SabrPlaybackPreferences.resolutionLimit(
+                resolution, displayHeight: TVHardwareDiagnostics.maximumDisplayHeight)
+            let useAccount = resolution == SabrPlaybackPreferences.account
+            let cachedQuality = useAccount
+                ? TVContentPreferences.shared.cachedSettings(api: scoped) : nil
             let automaticMaximum = SabrPlaybackPreferences.automaticLimit(
                 deviceMax: maximum, model: TVHardwareDiagnostics.shared.deviceIdentifier,
                 loadLimit: automaticHeightLimit)
             let qualityHint: Int?
             if useAccount {
-                qualityHint = TVContentPreferences.shared.cachedSettings(api: scoped).map {
+                qualityHint = cachedQuality.map {
                     SabrPlaybackPreferences.defaultHeight($0.defaultQuality, deviceMax: automaticMaximum)
                 }
             } else {
@@ -1781,17 +1783,18 @@ final class SabrPlayerController: ObservableObject {
             }
             // Keep the full manual menu available after an adaptive downgrade.
             let startQuality = SabrPlaybackPreferences.startQuality(
-                account: settings?.defaultQuality, useAccount: useAccount)
+                account: (settings ?? cachedQuality)?.defaultQuality, useAccount: useAccount)
             let automaticOrder = SabrPlaybackPreferences.orderedAutomaticVideos(
                 options, defaultQuality: startQuality, deviceMax: automaticMaximum
             )
             #if DEBUG
             let preferred = SabrPlaybackPreferences.defaultHeight(startQuality, deviceMax: automaticMaximum)
-            let accountSetting = settings?.defaultQuality?.lowercased() ?? "unset"
+            let sourceName = useAccount ? "account" : (resolution == SabrPlaybackPreferences.display ? "display" : "device")
+            let accountSetting = (settings ?? cachedQuality)?.defaultQuality?.lowercased() ?? "unset"
             let knownQuality = ["unset", "auto", "4k", "uhd", "2160p", "1440p", "1080p", "720p",
                                 "480p", "360p", "240p", "144p"].contains(accountSetting)
             NSLog("TypeType SABR AUTO source=%@ account=%@ deviceMax=%d loadMax=%d preferred=%d firstItag=%d firstHeight=%d",
-                  useAccount ? "account" : "device", knownQuality ? accountSetting : "other",
+                  sourceName, knownQuality ? accountSetting : "other",
                   maximum, automaticHeightLimit ?? 0,
                   preferred, automaticOrder.first?.video.itag ?? -1, automaticOrder.first?.video.height ?? 0)
             #endif

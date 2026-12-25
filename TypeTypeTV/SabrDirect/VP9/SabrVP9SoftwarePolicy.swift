@@ -28,11 +28,18 @@ enum SabrVP9SoftwarePolicy {
         let mime = (video.mimeType ?? "").lowercased()
         guard mime.isEmpty || mime.contains("video/webm") else { return false }
         let parts = video.codec.lowercased().split(separator: ".")
-        // A bare VP9 identifier is permitted; the real keyframe must prove
-        // profile 0, 8-bit 4:2:0 before any software decode.
-        if parts.count > 1, Int(parts[1]) != 0 { return false }
-        if parts.count > 3, Int(parts[3]) != 8 { return false }
+        // Bare VP9 is provisional. The WebM keyframe validates actual samples.
+        guard parts.count > 1 else { return true }
+        guard let profile = UInt8(parts[1]), profile == 0 || profile == 2 else { return false }
+        if parts.count > 3 {
+            guard let depth = UInt8(parts[3]), supportsProfile(profile, depth: depth) else { return false }
+        }
+        if parts.count > 4, !["00", "01", "0", "1"].contains(String(parts[4])) { return false }
         return true
+    }
+
+    static func supportsProfile(_ profile: UInt8, depth: UInt8) -> Bool {
+        (profile == 0 && depth == 8) || (profile == 2 && depth == 10)
     }
 
     static func supportsDimensions(width: Int, height: Int) -> Bool {
@@ -41,7 +48,9 @@ enum SabrVP9SoftwarePolicy {
     }
 
     static func maximumFPS(width: Int, height: Int) -> Int {
-        width > 2560 || height > 1440 ? 30 : 60
+        // Block the UHD 60 fps tier (including 59.94) on the software path.
+        // Cropped 4K videos may advertise 3840x1920 instead of 3840x2160.
+        width >= 3840 || height >= 2160 ? 59 : 60
     }
 
     /// The WebM DefaultDuration is authoritative when available. Otherwise
@@ -63,7 +72,7 @@ enum SabrVP9SoftwarePolicy {
     }
 
     static func supportsFrameRate(_ fps: Double, width: Int, height: Int) -> Bool {
-        // Allow sub-frame quantization at 30/60 fps, not the next rate tier.
+        // Allow sub-frame quantization but leave 59.94 above the UHD cutoff.
         fps.isFinite && fps > 0 && fps <= Double(maximumFPS(width: width, height: height)) + 0.5
     }
 
@@ -80,8 +89,10 @@ enum SabrVP9SoftwarePolicy {
 
     /// The pool bounds all renderer-owned uncompressed surfaces as well as
     /// the in-flight output. At 4K, 12 NV12 surfaces are ~142 MiB (plus stride).
-    static func surfaceLimit(width: Int, height: Int) -> Int {
-        width > 2560 || height > 1440 ? 12 : 16
+    static func surfaceLimit(width: Int, height: Int, tenBit: Bool = false) -> Int {
+        let count = width > 2560 || height > 1440 ? 12 : 16
+        // Each P010 surface uses twice as many bytes as NV12.
+        return tenBit ? count / 2 : count
     }
 }
 

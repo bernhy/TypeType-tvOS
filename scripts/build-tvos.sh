@@ -117,7 +117,7 @@ if [[ "$INSTALL_ONLY" != true ]]; then
   fi
   if ! grep -Fq 'VP9Bridge.c' "$PROJECT_FILE/project.pbxproj" ||
      ! grep -Fq 'SabrVP9SoftwareDecoder.swift' "$PROJECT_FILE/project.pbxproj"; then
-    echo "FEHLER: Xcode-Projekt stammt noch nicht aus dem libvpx-Testbranch." >&2
+    echo "FEHLER: Das Xcode-Projekt enthält noch keine VP9-Decoderquellen." >&2
     echo "Bitte zuerst 'xcodegen generate' ausfuehren." >&2
     exit 1
   fi

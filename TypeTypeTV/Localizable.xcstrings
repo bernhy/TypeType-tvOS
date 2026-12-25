@@ -3450,25 +3450,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automatisch nutzt bei Bedarf den integrierten VP9-Decoder bis 4K mit 30 fps oder 1440p mit 60 fps. Nur Hardware spart Rechenleistung. Experimentell erlaubt zusätzlich manuelle Versuche mit tvOS-Softwaredecodern, etwa für AV1."
+            "value": "Automatisch nutzt bei Bedarf den integrierten VP9-Decoder, außer für 4K mit 60 fps. Nur Hardware spart Rechenleistung. Experimentell erlaubt zusätzlich manuelle Versuche mit tvOS-Softwaredecodern, etwa für AV1."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automatic uses the built-in VP9 decoder when needed, up to 4K at 30 fps or 1440p at 60 fps. Hardware only reduces CPU usage. Experimental also allows manual attempts with tvOS software decoders such as AV1."
+            "value": "Automatic uses the built-in VP9 decoder when needed, except for 4K at 60 fps. Hardware only reduces CPU usage. Experimental also allows manual attempts with tvOS software decoders such as AV1."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le mode automatique utilise si nécessaire le décodeur VP9 intégré, jusqu’à 4K à 30 i/s ou 1440p à 60 i/s. Le mode matériel réduit la charge du processeur. Le mode expérimental permet aussi de tester manuellement les décodeurs logiciels de tvOS, par exemple pour AV1."
+            "value": "Le mode automatique utilise si nécessaire le décodeur VP9 intégré, sauf en 4K à 60 i/s. Le mode matériel réduit la charge du processeur. Le mode expérimental permet aussi de tester manuellement les décodeurs logiciels de tvOS, par exemple pour AV1."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El modo automático usa el decodificador VP9 integrado si se necesita, hasta 4K a 30 fps o 1440p a 60 fps. Solo hardware reduce el uso de CPU. El modo experimental permite probar manualmente decodificadores por software de tvOS, por ejemplo para AV1."
+            "value": "El modo automático usa el decodificador VP9 integrado si se necesita, salvo para 4K a 60 fps. Solo hardware reduce el uso de CPU. El modo experimental permite probar manualmente decodificadores por software de tvOS, por ejemplo para AV1."
           }
         }
       }
@@ -16890,25 +16890,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Standardmäßig starten Videos in der höchsten geeigneten Auflösung bis zum eingestellten Maximum. Bei Aktivierung wird die bevorzugte Startqualität des Kontos berücksichtigt. Die manuelle Auswahl bleibt möglich."
+            "value": "Display begrenzt die Auswahl auf die höchste von tvOS gemeldete Auflösung. TT-Konto übernimmt die Startqualität des aktiven Kontos. Du kannst im Player auch eine höhere Qualität wählen. Feste Werte begrenzen die gesamte Auswahl."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Videos start at the highest supported quality up to the selected maximum. Enable this option to follow the account’s preferred start quality. You can still select a quality manually."
+            "value": "Display limits playback to the highest resolution reported by tvOS. TT account uses the active account’s start quality. You can still select a higher quality in the player. Fixed values limit all choices."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les vidéos démarrent à la meilleure résolution compatible dans la limite choisie. Activez cette option pour privilégier la qualité initiale du compte. Le choix manuel reste possible."
+            "value": "Écran limite la lecture à la résolution maximale indiquée par tvOS. Compte TT utilise la qualité initiale du compte actif. Vous pouvez choisir une qualité supérieure dans le lecteur. Les valeurs fixes limitent tous les choix."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los vídeos empiezan con la mejor resolución compatible hasta el máximo elegido. Activa esta opción para dar prioridad a la calidad inicial de la cuenta. Puedes seguir eligiendo la calidad manualmente."
+            "value": "Pantalla limita la reproducción a la resolución máxima indicada por tvOS. Cuenta TT usa la calidad inicial de la cuenta activa. Puedes elegir una calidad superior en el reproductor. Los valores fijos limitan todas las opciones."
           }
         }
       }
@@ -18598,25 +18598,53 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Startqualität vom Konto übernehmen"
+            "value": "TT-Konto (%@)"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Use account start quality"
+            "value": "TT account (%@)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Utiliser la qualité initiale du compte"
+            "value": "Compte TT (%@)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Usar la calidad inicial de la cuenta"
+            "value": "Cuenta TT (%@)"
+          }
+        }
+      }
+    },
+    "settings.displayResolution": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display (%@)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Display (%@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écran (%@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pantalla (%@)"
           }
         }
       }

@@ -12,27 +12,32 @@ The upstream BSD license and patent grant are bundled with the app.
   playback. A previous opt-in maps to Automatic. Experimental additionally
   permits manual attempts with tvOS software codecs. Software AV1 is never
   an automatic candidate.
-- Automatic starts VOD at the highest eligible local resolution. Enable
-  **Use account start quality** to prefer the account's default instead.
+- The resolution picker offers fixed caps (default 4K), **Display** for the
+  highest mode reported by tvOS (1080p fallback without a screen), and **TT
+  account** for the active account's initial preference. An account preference
+  keeps higher manual choices available. The picker preserves existing choices.
   Both the bootstrap quality hint and selection follow this policy, without
   any additional request. Hardware wins equal heights. The device maximum and
   temporary overload ceiling are hard limits. Apple TV HD auto caps at 1080p.
   Manual quality selection remains available independently of a temporary cap.
-- Profile 0 SDR 8-bit 4:2:0 WebM up to 3840x2160 at 30 fps, or up to
-  2560x1440 at 60 fps. Use at most three libvpx threads for 4K, two for
+- WebM 4:2:0 profiles 0 (8-bit) and 2 (10-bit) up to 3840×2160.
+  Software decoding excludes 59.94/60 fps at 3840 width or 2160 height.
+  Other standard rates include 4K48/50 and 1440p60. Use at most three libvpx threads for 4K, two for
   high-rate/unknown-rate 1440p, one otherwise, capped by active CPU count.
   Missing/zero bootstrap FPS (or width) admits a provisional candidate. Real
   WebM DefaultDuration or inferred visible-frame durations and keyframe
-  dimensions are validated before decoding; 4K50/60 is still rejected.
+  dimensions are validated before decoding.
   Native hardware decoding is not subject to these libvpx limits.
 - Compressed WebM packets retain block order and timestamps. A serial libvpx
   queue decodes them, including invisible reference/preroll packets. Visible
-  I420 frames are copied to IOSurface-backed NV12 with a NEON UV interleave,
-  then submitted to the existing Apple video renderer. AAC goes to the existing
+  8-bit frames are copied to IOSurface-backed NV12 with a NEON UV interleave.
+  For 10-bit, shift each sample into the high bits of P010 and interleave UV.
+  Propagate WebM color information including PQ and HLG to the Apple renderer.
+  No display mode change is requested. AAC goes to the existing
   audio renderer, both on the same AVSampleBufferRenderSynchronizer.
 - The disk-backed compressed SABR cache and producer stay independent of decoding.
-  A threshold-limited CVPixelBufferPool holds at most 12 4K or 16 smaller output
-  surfaces per selected video format, shared across decoder generations on
+  A threshold-limited CVPixelBufferPool holds at most 12 UHD or 16 smaller NV12
+  surfaces (6 or 8 for P010), shared across decoder generations on
   local seeks/recovery. Allocation occurs before input consumption; a full pool
   retries the same compressed packet rather than dropping a reference. The pool
   is released on stop/format change; decoder-internal memory and renderer memory
@@ -44,11 +49,11 @@ The upstream BSD license and patent grant are bundled with the app.
   or allocate output surfaces. The selected presentation timestamp is unchanged.
   The player does not reuse libvpx references across seamless session
   splices; normal recovery and metadata prewarm remain available.
-- Cache validated format and colour metadata, and compile the C NV12 bridge
+- Cache validated format and colour metadata, and compile the C pixel buffer bridge
   with optimization even in Debug. Native splicing and the Swift Debug mode
   remain unchanged.
 - Simulator builds use a stub and cannot select software VP9. The physical-device
-  tests validate NV12 output, timestamps, preroll and pool backpressure.
+  tests validate NV12 and P010 output, timestamps, preroll and pool backpressure.
 
 ## Device verification
 
@@ -62,15 +67,15 @@ xcodegen generate && bash scripts/build-tvos.sh Debug clean install console
 ```
 
 1. Select Hardware only and verify native H.264 playback.
-2. Select Automatic, set the device maximum to 4K and disable account start
-   quality. Play a 4K25 VP9 video with no manual selection. Compare the
+2. Select Automatic and choose the fixed 4K maximum. Play a 4K25 VP9 video with no manual selection. Compare the
    `SABR AUTO` and `SABR SELECT` logs, then enable the account preference
-   and check that a lower account default takes effect. Check automatic
+   and check that a lower account default takes effect. Verify that Display
+   shows the highest detected mode and limits the menu accordingly. Check automatic
    quality and the upper HUD diagnostics for source fps. Missing bootstrap
    rates use a resolution hint if present, then measured WebM or fMP4 timing.
    These values describe video cadence, not rendered frames per second.
-3. Exercise 4K30 and 1440p60 on a real device. There is no
-   benchmark or unlock procedure for end users. 4K50/60 stays excluded.
+3. Exercise 4K30, 4K50, 1440p60 and 10-bit PQ/HLG on a real device. There is no
+   benchmark or unlock procedure for end users. 4K at 59.94/60 stays excluded in libvpx.
 4. Observe smooth playback, lip sync, colours, and the large compressed buffer.
    Play at least several minutes including complex scenes; pause/resume, seek
    forward/back inside and outside the cache, switch quality and audio, then
@@ -96,7 +101,12 @@ and subsequent three-thread runs covered different scenes. Their weighted
 means over completed 120-frame reporting intervals were 17.86 and 13.91 ms.
 This is observational evidence, not an identical-input benchmark.
 
-Outstanding device checks include the revised automatic 4K start,
+On 1567e70, the two automatic starts selected 2160p at 29.97 and 25 fps
+despite a 1440p account preference. Neither triggered a load downgrade.
+The new P010 copy was checked on Debian against FFmpeg output for three
+66×64 profile 2 frames at 50 fps, including padded strides.
+
+Outstanding device checks include the new picker, 4K50, PQ/HLG color and output,
 1440p60, a genuine overload notice, sustained memory and thermal behavior
 and native VP9 on a hardware-capable device.
 

@@ -45,18 +45,42 @@ void TTVP9Destroy(TTVP9Context *ctx) {
 
 const char *TTVP9Error(TTVP9Context *ctx) { return ctx->error; }
 
+// libvpx stores low-aligned 10-bit samples. CoreVideo requires the high
+// ten bits of each word. Convert and interleave in one pass, including tails.
+static void copy_p010(const vpx_image_t *image, uint8_t *y, size_t ys,
+                      uint8_t *uv, size_t uvs) {
+    for (size_t row = 0; row < image->d_h; ++row) {
+        const uint16_t *src = (const uint16_t *)(image->planes[0] + row * image->stride[0]);
+        uint16_t *restrict out = (uint16_t *)(y + row * ys);
+        for (size_t col = 0; col < image->d_w; ++col)
+            out[col] = (uint16_t)(src[col] << 6);
+    }
+    for (size_t row = 0; row < image->d_h / 2; ++row) {
+        const uint16_t *u = (const uint16_t *)(image->planes[1] + row * image->stride[1]);
+        const uint16_t *v = (const uint16_t *)(image->planes[2] + row * image->stride[2]);
+        uint16_t *restrict out = (uint16_t *)(uv + row * uvs);
+        for (size_t col = 0; col < image->d_w / 2; ++col) {
+            out[2 * col] = (uint16_t)(u[col] << 6);
+            out[2 * col + 1] = (uint16_t)(v[col] << 6);
+        }
+    }
+}
+
 static int copy_image(TTVP9Context *ctx, const vpx_image_t *image, CVPixelBufferRef dest) {
     const unsigned w = image->d_w, h = image->d_h;
-    if (image->fmt != VPX_IMG_FMT_I420 || image->bit_depth != 8 ||
+    const int ten = image->fmt == VPX_IMG_FMT_I42016 && image->bit_depth == 10;
+    const unsigned rowBytes = w * (ten ? 2 : 1);
+    if ((!ten && (image->fmt != VPX_IMG_FMT_I420 || image->bit_depth != 8)) ||
         w == 0 || h == 0 || (w & 1) || (h & 1) ||
         CVPixelBufferGetWidth(dest) != w || CVPixelBufferGetHeight(dest) != h ||
         !image->planes[0] || !image->planes[1] || !image->planes[2] ||
-        image->stride[0] < (int)w || image->stride[1] < (int)(w/2) ||
-        image->stride[2] < (int)(w/2))
+        image->stride[0] < (int)rowBytes || image->stride[1] < (int)(rowBytes/2) ||
+        image->stride[2] < (int)(rowBytes/2))
         return fail(ctx, "unexpected VP9 output format/dimensions");
-    const OSType expected = image->range == VPX_CR_FULL_RANGE
-        ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-        : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    const int full = image->range == VPX_CR_FULL_RANGE;
+    const OSType expected = ten
+        ? (full ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+        : (full ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
     if (CVPixelBufferGetPixelFormatType(dest) != expected ||
         CVPixelBufferGetPlaneCount(dest) != 2)
         return fail(ctx, "VP9 output range does not match pixel buffer");
@@ -66,9 +90,14 @@ static int copy_image(TTVP9Context *ctx, const vpx_image_t *image, CVPixelBuffer
     uint8_t *uv = CVPixelBufferGetBaseAddressOfPlane(dest, 1);
     const size_t ys = CVPixelBufferGetBytesPerRowOfPlane(dest, 0);
     const size_t uvs = CVPixelBufferGetBytesPerRowOfPlane(dest, 1);
-    if (!y || !uv || ys < w || uvs < w) {
+    if (!y || !uv || ys < rowBytes || uvs < rowBytes) {
         CVPixelBufferUnlockBaseAddress(dest, 0);
-        return fail(ctx, "invalid NV12 plane");
+        return fail(ctx, "invalid VP9 destination plane");
+    }
+    if (ten) {
+        copy_p010(image, y, ys, uv, uvs);
+        CVPixelBufferUnlockBaseAddress(dest, 0);
+        return 1;
     }
     for (unsigned row = 0; row < h; ++row)
         memcpy(y + row * ys, image->planes[0] + row * image->stride[0], w);

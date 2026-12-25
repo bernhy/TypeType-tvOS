@@ -24,7 +24,11 @@ final class SabrVP9SoftwareTests: XCTestCase {
             video(271, width: 2560, height: 1440, fps: 0, codec: "vp9"),
             video(313, width: nil, height: 2160, fps: nil, codec: "vp9"),
             video(8, width: 3840, height: 2160, fps: 60, codec: "vp9"),
-            video(9, width: 1280, height: 720, fps: nil, codec: "vp09.02.51.10")
+            video(9, width: 1280, height: 720, fps: nil, codec: "vp09.02.51.10"),
+            video(10, width: 3840, height: 2160, fps: 50, codec: "vp09.02.51.10.01.09.16.09.00"),
+            video(11, width: 3840, height: 2160, fps: 60, codec: "vp09.02.51.10"),
+            video(12, width: 1920, height: 1080, fps: 30, codec: "vp09.02.51.12"),
+            video(13, width: 1920, height: 1080, fps: 30, codec: "vp09.00.51.10")
         ]
         let stream = SabrBootstrap(id: nil, hlsUrl: nil, isLive: nil,
             videoOnlyStreams: videos, audioStreams: [
@@ -36,7 +40,7 @@ final class SabrVP9SoftwareTests: XCTestCase {
             Set(HardwareCodec.candidates(from: stream, allowSoftware: software,
                 hardwareSupported: { _ in hardware }, softwareVP9Available: library).map(\.video.itag))
         }
-        XCTAssertEqual(itags(hardware: false, software: true), [1, 3, 6, 7, 247, 271, 313])
+        XCTAssertEqual(itags(hardware: false, software: true), [1, 3, 4, 6, 7, 9, 10, 247, 271, 313])
         XCTAssertEqual(itags(hardware: false, software: false), [])
         XCTAssertEqual(itags(hardware: false, software: true, library: false), [])
         XCTAssertEqual(itags(hardware: true, software: false), Set(videos.map(\.itag)))
@@ -105,6 +109,27 @@ final class SabrVP9SoftwareTests: XCTestCase {
             deviceMax: 2160, model: "AppleTV6,2", loadLimit: 1439), 1439)
     }
 
+    func testResolutionPickerUsesOneSourceAtATime() {
+        typealias Pref = SabrPlaybackPreferences
+        XCTAssertEqual(Pref.resolutionChoice(height: 0, useAccount: false), 2160)
+        XCTAssertEqual(Pref.resolutionChoice(height: 720, useAccount: true), Pref.account)
+        XCTAssertEqual(Pref.resolutionChoice(height: Pref.display, useAccount: false), Pref.display)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.display, displayHeight: 1080), 1080)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.display, displayHeight: 2160), 2160)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.display, displayHeight: nil), 1080)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.display, displayHeight: 4320), 2160)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.account, displayHeight: 1080), 2160)
+        XCTAssertEqual(Pref.resolutionLimit(1440, displayHeight: 1080), 1440)
+    }
+
+    func testVP9ColorVariantsRemainSelectable() {
+        let sdr = video(313, width: 3840, height: 2160, fps: 50)
+        let pq = video(337, width: 3840, height: 2160, fps: 50, codec: "vp09.02.51.10.01.09.16.09.00")
+        let hlg = video(338, width: 3840, height: 2160, fps: 50, codec: "vp09.02.51.10.01.09.18.09.00")
+        let choices = SabrVideoQualityGroups.variants(codec: .vp9, from: [sdr, pq, hlg], selectedItag: nil)
+        XCTAssertEqual(Set(choices.map(\.itag)), Set([313, 337, 338]))
+    }
+
     func testRateHintsAndUnknownValues() {
         var track = video(315, width: 3840, height: 2160, fps: 0)
         XCTAssertNil(track.advertisedFPS)
@@ -145,12 +170,13 @@ final class SabrVP9SoftwareTests: XCTestCase {
     }
 
     func testOrdinaryVP9IncludesUHDAndHighRate1440p() {
-        for rate in [23.976, 24, 25, 29.97, 30] {
+        for rate in [23.976, 24, 25, 29.97, 30, 48, 50] {
             XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(rate, width: 3840, height: 2160))
         }
-        for rate in [50.0, 59.94, 60] {
+        for rate in [59.94, 60] {
             XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(rate, width: 2560, height: 1440))
             XCTAssertFalse(SabrVP9SoftwarePolicy.supportsFrameRate(rate, width: 3840, height: 2160))
+            XCTAssertFalse(SabrVP9SoftwarePolicy.supportsFrameRate(rate, width: 3840, height: 1920))
         }
         XCTAssertFalse(SabrDecoderMode.hardware.allowIntegratedVP9)
         XCTAssertTrue(SabrDecoderMode.automatic.allowIntegratedVP9)
@@ -179,7 +205,7 @@ final class SabrVP9SoftwareTests: XCTestCase {
         XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(25, width: 3840, height: 1920))
         XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(30.03, width: 3840, height: 2160))
         XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(60, width: 2560, height: 1440))
-        XCTAssertFalse(SabrVP9SoftwarePolicy.supportsFrameRate(50, width: 3840, height: 2160))
+        XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(50, width: 3840, height: 2160))
         XCTAssertFalse(SabrVP9SoftwarePolicy.supportsFrameRate(60, width: 3840, height: 2160))
     }
 
@@ -231,6 +257,33 @@ final class SabrVP9SoftwareTests: XCTestCase {
         XCTAssertEqual(SabrVP9SoftwareDecoder.seekPrefixStart(in: queue[...], targetMs: 40), 0)
         XCTAssertEqual(SabrVP9SoftwareDecoder.seekPrefixStart(in: queue[...], targetMs: 80), 2)
         XCTAssertEqual(SabrVP9SoftwareDecoder.seekPrefixStart(in: packets[...], targetMs: 80), 0)
+    }
+
+    // 66x64 exercises a non-vector-aligned width. Three VP9 Profile 2 frames
+    // generated on Debian at 50 fps with BT.2020 primaries and PQ transfer.
+    func testProfile2ColorAndSurfaceBudget() async throws {
+        let initialization = try XCTUnwrap(Data(base64Encoded: "GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIvEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEvTbuMU6uEHFO7a1OsggIZ7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhATgAAAAAAABZUrmvUrgEAAAAAAABL14EBc8WIPiNFndrHaTicgQAitZyDdW5kiIEAhoVWX1ZQOYOBASPjg4QBMS0A4JywgUK6gUCagQJVsJBVuoEQVbGBCVW7gQlVuYEBElTDZ0B/c3OfY8CAZ8iZRaOHRU5DT0RFUkSHjExhdmY2MS43LjEwM3Nz2mPAi2PFiD4jRZ3ax2k4Z8ilRaOHRU5DT0RFUkSHmExhdmM2MS4xOS4xMDEgbGlidnB4LXZwOWfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDAuMDYwMDAwMDAwAA=="))
+        let fragment = try XCTUnwrap(Data(base64Encoded: "H0O2deDngQCjr4EAAICSSYNCUAIIAfsAHBIODCwAABhgAAATv//5gGAAEf///+cGH/////JTECWAo5SBABQAlgBAkpwAUAAAAyAAAFUKAKOUgQAoAJYAQJKcAE7gAAMgAABVCgA="))
+        let batch = try SabrWebMReader.decode(initialization: initialization,
+            fragment: fragment, presentationStartMs: nil, softwareVP9: true)
+        XCTAssertEqual(batch.buffers.count, 3)
+        XCTAssertEqual(try XCTUnwrap(batch.sourceFPS), 50, accuracy: 0.001)
+        XCTAssertEqual(SabrVP9SurfacePool.limit(width: 3840, height: 2160,
+            pixelType: kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange), 6)
+        let track = try SabrWebMDemuxer.track(in: initialization)
+        XCTAssertEqual(track.transfer, 16)
+        XCTAssertEqual(track.primaries, 9)
+        guard SabrVP9SoftwarePolicy.available else { return }
+        let decoder = SabrVP9SoftwareDecoder(threads: 1)
+        for packet in batch.buffers {
+            guard case .frame(let sample) = try await decoder.decode(packet, discardBeforeMs: 0) else {
+                return XCTFail("Missing 10-bit output")
+            }
+            let image = try XCTUnwrap(CMSampleBufferGetImageBuffer(sample))
+            XCTAssertEqual(CVPixelBufferGetPixelFormatType(image), kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+            let transfer = CVBufferCopyAttachment(image, kCVImageBufferTransferFunctionKey, nil)
+            XCTAssertEqual(transfer as? String, kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ as String)
+        }
     }
 
     func testDeviceBatchedPreroll() async throws {

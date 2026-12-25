@@ -19,6 +19,12 @@ final class SabrVP9SurfacePool: @unchecked Sendable {
         let auxiliary: CFDictionary
     }
 
+    static func limit(width: Int, height: Int, pixelType: OSType) -> Int {
+        let tenBit = pixelType == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
+            pixelType == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+        return SabrVP9SoftwarePolicy.surfaceLimit(width: width, height: height, tenBit: tenBit)
+    }
+
     private let lock = NSLock()
     private var entry: Entry?
 
@@ -40,9 +46,9 @@ final class SabrVP9SurfacePool: @unchecked Sendable {
             let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil,
                 attributes as CFDictionary, &created)
             guard status == kCVReturnSuccess, let created else {
-                throw SabrFailure.unsupported("libvpx: cannot create NV12 pool (\(status))")
+                throw SabrFailure.unsupported("libvpx: cannot create pixel buffer pool (\(status))")
             }
-            let limit = SabrVP9SoftwarePolicy.surfaceLimit(width: width, height: height)
+            let limit = Self.limit(width: width, height: height, pixelType: pixelType)
             let auxiliary = [kCVPixelBufferPoolAllocationThresholdKey as String: limit] as CFDictionary
             entry = Entry(key: key, pool: created, auxiliary: auxiliary)
             #if DEBUG
@@ -55,7 +61,7 @@ final class SabrVP9SurfacePool: @unchecked Sendable {
             kCFAllocatorDefault, entry.pool, entry.auxiliary, &pixelBuffer)
         if status == kCVReturnWouldExceedAllocationThreshold { return nil }
         guard status == kCVReturnSuccess, let pixelBuffer else {
-            throw SabrFailure.unsupported("libvpx: NV12 allocation failed (\(status))")
+            throw SabrFailure.unsupported("libvpx: pixel buffer allocation failed (\(status))")
         }
         return pixelBuffer
     }
@@ -238,9 +244,9 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         let w = Int(dimensions.width), h = Int(dimensions.height)
         let bytes = Array(config.prefix(12))
         guard SabrVP9SoftwarePolicy.supportsDimensions(width: w, height: h),
-              bytes[4] == 0, bytes[6] >> 4 == 8,
-              (bytes[6] >> 1) & 7 <= 1, bytes[8] != 16, bytes[8] != 18 else {
-            throw SabrFailure.unsupported("libvpx: only SDR VP9 profile 0 (8-bit 4:2:0)")
+              SabrVP9SoftwarePolicy.supportsProfile(bytes[4], depth: bytes[6] >> 4),
+              (bytes[6] >> 1) & 7 <= 1 else {
+            throw SabrFailure.unsupported("libvpx: expected 8-bit or 10-bit VP9 4:2:0")
         }
         if let configuration {
             guard configuration == config, width == w, height == h else {
@@ -250,9 +256,14 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         } else {
             width = w
             height = h
-            pixelType = bytes[6] & 1 == 1
-                ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-                : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            let full = bytes[6] & 1 == 1
+            if bytes[6] >> 4 == 10 {
+                pixelType = full ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+                                 : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            } else {
+                pixelType = full ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                                 : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            }
             configuration = config
             colorAttachments = Self.makeColorAttachments(config: bytes)
         }
@@ -297,7 +308,8 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
             context = created
             #if DEBUG
             NSLog("TypeType VP9 LIBVPX init width=%d height=%d threads=%d poolLimit=%d",
-                  width, height, threads, SabrVP9SoftwarePolicy.surfaceLimit(width: width, height: height))
+                  width, height, threads,
+                  SabrVP9SurfacePool.limit(width: width, height: height, pixelType: pixelType))
             #endif
         }
         guard let context else { throw SabrFailure.unsupported("libvpx: missing decoder") }
@@ -365,10 +377,17 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         case 9: primaries = kCVImageBufferColorPrimaries_ITU_R_2020
         default: primaries = kCVImageBufferColorPrimaries_ITU_R_709_2
         }
+        let transfer: CFString
+        switch config[8] {
+        case 14, 15: transfer = kCVImageBufferTransferFunction_ITU_R_2020
+        case 16: transfer = kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ
+        case 18: transfer = kCVImageBufferTransferFunction_ITU_R_2100_HLG
+        default: transfer = kCVImageBufferTransferFunction_ITU_R_709_2
+        }
         return [
             kCVImageBufferYCbCrMatrixKey as String: matrix,
             kCVImageBufferColorPrimariesKey as String: primaries,
-            kCVImageBufferTransferFunctionKey as String: kCVImageBufferTransferFunction_ITU_R_709_2
+            kCVImageBufferTransferFunctionKey as String: transfer
         ] as CFDictionary
     }
 }

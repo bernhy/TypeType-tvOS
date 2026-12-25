@@ -17,7 +17,7 @@ struct PreferencesView: View {
     @ObservedObject private var hardware = TVHardwareDiagnostics.shared
     @AppStorage("typetype.uiLanguage") private var uiLanguage = TVLanguages.followSystem
     @AppStorage(SabrDecoderMode.key) private var decoderMode = SabrDecoderMode.current.rawValue
-    @AppStorage("typetype.maxHeight") private var maxHeight = 2160
+    @AppStorage(SabrPlaybackPreferences.heightKey) private var maxHeight = 2160
     @AppStorage(SabrPlaybackPreferences.useAccountQualityKey) private var useAccountQuality = false
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
     @AppStorage(TVPlayerHUDPreferences.durationKey) private var hudSeconds = TVPlayerHUDPreferences.defaultSeconds
@@ -34,6 +34,7 @@ struct PreferencesView: View {
     @FocusState private var focusedGroup: TVSettingsGroup?
     @FocusState private var focusedControl: String?
     @State private var remote: TVServerSettings?
+    @ObservedObject private var contentPreferences = TVContentPreferences.shared
     @State private var remoteLoading = false
     @State private var remoteSaving = false
     @State private var pendingWatchedThreshold: Int?
@@ -156,6 +157,10 @@ struct PreferencesView: View {
             // Merely passing Settings in the global rail no longer fetches
             // account settings now that Content is the default category.
             guard focusRequest >= 0 else { return }
+            if group == .device && remote == nil && !api.isGuestSession {
+                // Share the account-scoped request with the content screens.
+                await contentPreferences.ensureLoaded(api: api)
+            }
             if group == .content && remote == nil { await refreshRemote() }
             if group == .instance && instanceInfo == nil { await refreshInstance() }
             if group == .account { await refreshAccountIdentity() }
@@ -358,6 +363,23 @@ struct PreferencesView: View {
         }
     }
 
+    private var resolutionSelection: Binding<Int> {
+        Binding(get: {
+            SabrPlaybackPreferences.resolutionChoice(height: maxHeight, useAccount: useAccountQuality)
+        }, set: { choice in
+            useAccountQuality = choice == SabrPlaybackPreferences.account
+            maxHeight = choice == SabrPlaybackPreferences.account ? 2160 : choice
+        })
+    }
+
+    private var accountStartLabel: String {
+        guard !api.isGuestSession,
+              let settings = contentPreferences.cachedSettings(api: api) ?? remote else { return "–" }
+        let quality = (settings.defaultQuality ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return quality.isEmpty || quality.lowercased() == "auto"
+            ? TVL10n.value("settings.decoderAuto") : quality
+    }
+
     private var videoQualityCard: some View {
         TVSettingsCard("settings.videoQuality") {
             TVSettingsMenuRow(
@@ -371,19 +393,20 @@ struct PreferencesView: View {
             Text("settings.softwareWarning")
                 .font(.caption).foregroundStyle(TTTheme.muted)
             TVSettingsMenuRow(
-                "settings.maxResolution", selection: $maxHeight,
+                "settings.maxResolution", selection: resolutionSelection,
                 focus: $focusedControl, focusTarget: "device.resolution"
             ) {
+                Text(verbatim: String(format: TVL10n.value("settings.displayResolution"),
+                    TVHardwareDiagnostics.maximumDisplayHeight.map { "\($0)p" } ?? "–"))
+                    .tag(SabrPlaybackPreferences.display)
+                Text(verbatim: String(format: TVL10n.value("settings.accountStartQuality"), accountStartLabel))
+                    .tag(SabrPlaybackPreferences.account)
                 Text("4K").tag(2160)
                 Text("1440p").tag(1440)
                 Text("1080p").tag(1080)
                 Text("720p").tag(720)
                 Text("480p").tag(480)
             }
-            TVSettingsSwitchRow(
-                "settings.accountStartQuality", isOn: $useAccountQuality,
-                focus: $focusedControl, focusID: "device.accountStartQuality"
-            )
             TVSettingsHelpText("settings.maxResolutionHelp")
         }
     }

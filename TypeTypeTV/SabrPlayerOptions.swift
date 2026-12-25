@@ -119,7 +119,7 @@ struct SabrPlayerOptions: View {
                 ), id: \.itag) { track in
                     optionRow(
                         "\(track.height ?? 0)p" + (engine.fpsLabel(for: track).map { " · " + $0 } ?? "") +
-                            SabrStreamSizeLabel.suffix(track.contentLength),
+                            SabrVideoQualityGroups.vp9Suffix(track) + SabrStreamSizeLabel.suffix(track.contentLength),
                         checked: SabrPlayerOptionSelection.qualityMatches(
                             current: engine.fixedVideoItag, requested: track.itag)
                     ) { onQuality(track.itag) }
@@ -291,6 +291,20 @@ enum SabrVideoQualityGroups {
         return SabrVideoCodecFamily.allCases.filter { available.contains($0) }
     }
 
+    // Keep distinct VP9 color variants visible at the same resolution and rate.
+    // A bare VP9 codec does not imply HDR or a particular bit depth.
+    static func vp9Suffix(_ track: SabrBootstrap.Video) -> String {
+        guard SabrVideoCodecFamily(codec: track.codec) == .vp9 else { return "" }
+        let fields = track.codec.split(separator: ".")
+        if fields.count > 6 {
+            if fields[6] == "16" { return " · HDR PQ" }
+            if fields[6] == "18" { return " · HDR HLG" }
+        }
+        if track.resolution?.uppercased().contains("HDR") == true { return " · HDR" }
+        if fields.count > 3 && fields[3] == "10" { return " · 10-bit" }
+        return ""
+    }
+
     static func variants(codec: SabrVideoCodecFamily,
                          from tracks: [SabrBootstrap.Video],
                          selectedItag: Int?) -> [SabrBootstrap.Video] {
@@ -303,7 +317,7 @@ enum SabrVideoQualityGroups {
         var byResolution: [String: SabrBootstrap.Video] = [:]
         var order: [String] = []
         for track in sorted {
-            let key = "\(track.height ?? 0):\(track.advertisedFPS ?? 0)"
+            let key = "\(track.height ?? 0):\(track.advertisedFPS ?? 0)" + vp9Suffix(track)
             if byResolution[key] == nil {
                 byResolution[key] = track
                 order.append(key)

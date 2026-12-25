@@ -3,7 +3,32 @@ import Foundation
 /// One device-local start policy for the server hint and the actual selection.
 /// Do not change the account default on other devices.
 enum SabrPlaybackPreferences {
+    static let heightKey = "typetype.maxHeight"
+    // A single picker backed by the existing defaults. Keep the old opt-in
+    // readable even on the first launch after upgrading the test build.
+    static let display = -1
+    static let account = -2
     static let useAccountQualityKey = "typetype.useAccountStartQuality"
+
+    static func resolutionChoice(height: Int, useAccount: Bool) -> Int {
+        if useAccount { return account }
+        return [display, 2160, 1440, 1080, 720, 480].contains(height) ? height : 2160
+    }
+
+    static var currentResolution: Int {
+        let defaults = UserDefaults.standard
+        return resolutionChoice(height: defaults.integer(forKey: heightKey),
+                                useAccount: defaults.bool(forKey: useAccountQualityKey))
+    }
+
+    static func resolutionLimit(_ choice: Int, displayHeight: @autoclosure () -> Int?) -> Int {
+        if choice == account { return 2160 }
+        if choice == display {
+            guard let height = displayHeight(), height > 0 else { return 1080 }
+            return min(height, 2160)
+        }
+        return choice
+    }
 
     static func startQuality(account: String?, useAccount: Bool) -> String? {
         useAccount ? account : nil

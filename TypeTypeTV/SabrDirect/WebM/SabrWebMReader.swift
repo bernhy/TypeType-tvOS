@@ -123,8 +123,8 @@ enum SabrWebMReader {
             throw SabrFailure.unsupported("WebM initial VP9 window has no keyframe")
         }
         if softwareVP9 {
-            guard frame.profile == 0, frame.depth == 8, frame.chroma <= 1,
-                  track.transfer != 16, track.transfer != 18,
+            guard SabrVP9SoftwarePolicy.supportsProfile(frame.profile, depth: frame.depth),
+                  frame.chroma <= 1,
                   SabrVP9SoftwarePolicy.supportsDimensions(width: frame.width, height: frame.height)
             else { throw SabrFailure.unsupported("libvpx: unsupported VP9 keyframe") }
         }
