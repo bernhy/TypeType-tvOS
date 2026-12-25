@@ -255,8 +255,10 @@ enum HardwareCodec {
     private static let registerSupplementalDecoders: Void = {
         if #available(tvOS 26.2, *) {
             VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
+            #if DEBUG
             NSLog("TypeType VideoToolbox VP9 supplemental registration requested; hardware supported: %@",
                   VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9) ? "yes" : "no")
+            #endif
         }
     }()
 
