@@ -9,7 +9,16 @@
 #if TARGET_OS_TV && !TARGET_OS_SIMULATOR
 #include <arm_neon.h>
 #include <vpx/vpx_decoder.h>
+// vp8dx.h documents its legacy globals as deprecated without attributes.
+// We use the supported vpx_codec_vp9_dx() accessor below.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdocumentation-deprecated-sync"
+#endif
 #include <vpx/vp8dx.h>
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 
 struct TTVP9Context {
     vpx_codec_ctx_t codec;

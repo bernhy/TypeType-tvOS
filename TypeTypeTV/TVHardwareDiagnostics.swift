@@ -46,13 +46,13 @@ final class TVHardwareDiagnostics: ObservableObject {
         return (scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)?.screen
     }
 
-    // Display modes are in pixels. The UI coordinate space can be 1080p on a 4K TV.
+    // tvOS exposes the current mode and native pixel bounds, but cannot
+    // enumerate HDMI modes. Ignore the UI's logical size in points.
     static var maximumDisplayHeight: Int? {
         guard let screen = connectedScreen else { return nil }
         let native = screen.nativeBounds.size
-        let height = screen.availableModes.reduce(min(native.width, native.height)) { best, mode in
-            max(best, min(mode.size.width, mode.size.height))
-        }
+        let current = screen.currentMode?.size ?? .zero
+        let height = max(min(native.width, native.height), min(current.width, current.height))
         return height > 0 ? Int(height) : nil
     }
 
