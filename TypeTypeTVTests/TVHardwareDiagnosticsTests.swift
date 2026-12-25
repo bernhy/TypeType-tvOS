@@ -1,5 +1,6 @@
 import XCTest
 import CoreMedia
+import VideoToolbox
 @testable import TypeTypeTV
 
 @MainActor
@@ -14,6 +15,16 @@ final class TVHardwareDiagnosticsTests: XCTestCase {
             XCTAssertEqual(probe.hardwareAvailable,
                            HardwareCodec.supported(probe.codec))
         }
+    }
+
+    func testVP9ProbePreservesHardwareAndSoftwareAllowancePolicy() {
+        // Do not assume the simulator or device has a VP9 hardware decoder.
+        // Query through the production path first to register the decoder.
+        let hardware = HardwareCodec.supported("vp09")
+        XCTAssertEqual(hardware, VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9))
+        XCTAssertEqual(HardwareCodec.supported("vp9"), hardware)
+        XCTAssertTrue(HardwareCodec.supported("vp09", allowSoftware: true))
+        XCTAssertFalse(HardwareCodec.supported("unknown", allowSoftware: true))
     }
 
     func testDirectRendererReportsFormatButNotUndocumentedHardwareUse() throws {

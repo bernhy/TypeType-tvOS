@@ -249,6 +249,17 @@ enum SabrFailure: LocalizedError {
 
 // Strict by default: no software-only codecs silently selected for Apple TV 4K.
 enum HardwareCodec {
+    // Swift initializes this static property only once, even when playback
+    // and device diagnostics query codec support concurrently. Register
+    // before any capability probe, including software-allowed playback.
+    private static let registerSupplementalDecoders: Void = {
+        if #available(tvOS 26.2, *) {
+            VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9)
+            NSLog("TypeType VideoToolbox VP9 supplemental registration requested; hardware supported: %@",
+                  VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9) ? "yes" : "no")
+        }
+    }()
+
     static func fourCC(_ codec: String) -> CMVideoCodecType? {
         let id = codec.lowercased()
         if id.hasPrefix("avc1") || id.hasPrefix("avc3") { return CMVideoCodecType(0x61766331) }
@@ -260,6 +271,7 @@ enum HardwareCodec {
 
     static func supported(_ codec: String, allowSoftware: Bool = false) -> Bool {
         guard let type = fourCC(codec) else { return false }
+        _ = registerSupplementalDecoders
         return allowSoftware || VTIsHardwareDecodeSupported(type)
     }
 
