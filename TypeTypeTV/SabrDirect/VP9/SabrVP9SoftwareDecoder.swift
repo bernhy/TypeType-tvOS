@@ -2,8 +2,68 @@ import CoreMedia
 import CoreVideo
 import Foundation
 
+/// A playback-owned pool, shared by successive decoder generations for the
+/// same selected video. CoreVideo only recycles a surface once its last
+/// owner (including the renderer) releases it. Rapid seeks therefore do not
+/// allocate a fresh set of 4K surfaces for every cancelled decoder.
+final class SabrVP9SurfacePool: @unchecked Sendable {
+    private struct Key: Equatable {
+        let width: Int
+        let height: Int
+        let pixelType: OSType
+    }
+
+    private struct Entry {
+        let key: Key
+        let pool: CVPixelBufferPool
+        let auxiliary: CFDictionary
+    }
+
+    private let lock = NSLock()
+    private var entry: Entry?
+
+    /// nil means the existing allocation threshold is reached. The caller
+    /// must retry BEFORE consuming the corresponding compressed packet.
+    func take(width: Int, height: Int, pixelType: OSType) throws -> CVPixelBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        let key = Key(width: width, height: height, pixelType: pixelType)
+        if entry?.key != key {
+            let attributes: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: pixelType,
+                kCVPixelBufferWidthKey as String: width,
+                kCVPixelBufferHeightKey as String: height,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
+                kCVPixelBufferBytesPerRowAlignmentKey as String: 64
+            ]
+            var created: CVPixelBufferPool?
+            let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil,
+                attributes as CFDictionary, &created)
+            guard status == kCVReturnSuccess, let created else {
+                throw SabrFailure.unsupported("libvpx: cannot create NV12 pool (\(status))")
+            }
+            let limit = SabrVP9SoftwarePolicy.surfaceLimit(width: width, height: height)
+            let auxiliary = [kCVPixelBufferPoolAllocationThresholdKey as String: limit] as CFDictionary
+            entry = Entry(key: key, pool: created, auxiliary: auxiliary)
+            #if DEBUG
+            NSLog("TypeType VP9 LIBVPX pool-created width=%d height=%d limit=%d", width, height, limit)
+            #endif
+        }
+        guard let entry else { throw SabrFailure.unsupported("libvpx: missing pool") }
+        var pixelBuffer: CVPixelBuffer?
+        let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
+            kCFAllocatorDefault, entry.pool, entry.auxiliary, &pixelBuffer)
+        if status == kCVReturnWouldExceedAllocationThreshold { return nil }
+        guard status == kCVReturnSuccess, let pixelBuffer else {
+            throw SabrFailure.unsupported("libvpx: NV12 allocation failed (\(status))")
+        }
+        return pixelBuffer
+    }
+}
+
 /// One stateful decoder per playback consumer (new on seek/reconnect).
-/// Only this serial queue touches libvpx, its references and the output pool.
+/// Only this serial queue touches libvpx, its references and output format.
+/// Decoded surfaces (not codec reference frames) can be reused after a seek.
 final class SabrVP9SoftwareDecoder: @unchecked Sendable {
     enum Output {
         case frame(CMSampleBuffer)
@@ -11,12 +71,19 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         case backpressure
     }
 
+    // Bound a preroll submission so a repeated seek need not wait for an
+    // obsolete long GOP to finish decoding before cancellation takes effect.
+    static let prerollBatchLimit = 4
+
     private let queue = DispatchQueue(label: "org.typetype.tv.vp9.decode", qos: .userInitiated)
     private let threads: Int
+    private let surfaces: SabrVP9SurfacePool
     private var context: OpaquePointer?
-    private var pool: CVPixelBufferPool?
+    private var inputFormat: CMFormatDescription?
     private var outputFormat: CMVideoFormatDescription?
     private var configuration: Data?
+    private var colorAttachments: CFDictionary?
+    private var pixelType: OSType = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     private var width = 0
     private var height = 0
     private var started = false
@@ -25,9 +92,14 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
     private var totalDecodeMs = 0.0
     private var maxDecodeMs = 0.0
     private var waits = 0
+    private var prerollPackets = 0
+    private var prerollMs = 0.0
     #endif
 
-    init(threads: Int) { self.threads = threads }
+    init(threads: Int, surfaces: SabrVP9SurfacePool = SabrVP9SurfacePool()) {
+        self.threads = threads
+        self.surfaces = surfaces
+    }
 
     deinit {
         // All submissions retain self until their continuation completes.
@@ -35,6 +107,92 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         if let context {
             queue.async { TTVP9Destroy(context) }
         }
+    }
+
+    private static func attachments(_ sample: CMSampleBuffer) -> NSDictionary? {
+        (CMSampleBufferGetSampleAttachmentsArray(sample,
+            createIfNecessary: false) as? [NSDictionary])?.first
+    }
+
+    private static func isHidden(_ sample: CMSampleBuffer, attachments: NSDictionary?,
+                                 discardBeforeMs: Int64) -> Bool {
+        (attachments?[kCMSampleAttachmentKey_DoNotDisplay] as? Bool ?? false) ||
+            CMTimeCompare(CMSampleBufferGetPresentationTimeStamp(sample),
+                          CMTime(value: discardBeforeMs, timescale: 1_000)) < 0
+    }
+
+    static func hiddenPrefixEnd(in samples: [CMSampleBuffer], from start: Int,
+                                discardBeforeMs: Int64) -> Int {
+        var index = start
+        while index < samples.count, index - start < prerollBatchLimit {
+            let sample = samples[index]
+            guard isHidden(sample, attachments: attachments(sample),
+                           discardBeforeMs: discardBeforeMs) else { break }
+            index += 1
+        }
+        return index
+    }
+
+    /// The WebM reader marks only verified VP9 keyframes as independent.
+    /// Drop older queued GOPs before the last such RAP at/before the seek
+    /// target. Never skip past a visible sample at/after the target, nor
+    /// trust missing sync attachments. Native/hardware seek is unchanged.
+    static func seekPrefixStart(in samples: ArraySlice<CMSampleBuffer>,
+                                targetMs: Int64) -> Int {
+        let target = CMTime(value: targetMs, timescale: 1_000)
+        var latest = samples.startIndex
+        for index in samples.indices {
+            let sample = samples[index]
+            let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+            let flags = attachments(sample)
+            guard pts.isNumeric else { break }
+            let comparison = CMTimeCompare(pts, target)
+            if comparison <= 0,
+               flags?[kCMSampleAttachmentKey_DependsOnOthers] as? Bool == false,
+               flags?[kCMSampleAttachmentKey_NotSync] as? Bool != true {
+                latest = index
+            }
+            if comparison >= 0 && !isHidden(sample, attachments: flags,
+                                             discardBeforeMs: targetMs) {
+                break
+            }
+        }
+        return latest
+    }
+
+    /// Preroll references must be fully decoded, but do not enter the
+    /// renderer or allocate output surfaces. Submit a bounded batch directly
+    /// to the serial queue instead of bouncing to the main actor per packet.
+    func decodePreroll(_ packets: ArraySlice<CMSampleBuffer>,
+                       discardBeforeMs: Int64) async throws {
+        guard packets.count <= Self.prerollBatchLimit else {
+            throw SabrFailure.unsupported("libvpx: oversized preroll batch")
+        }
+        try Task.checkCancellation()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            queue.async {
+                continuation.resume(with: Result {
+                    try autoreleasepool {
+                        #if DEBUG
+                        let before = ProcessInfo.processInfo.systemUptime
+                        #endif
+                        for packet in packets {
+                            guard Self.isHidden(packet, attachments: Self.attachments(packet),
+                                                discardBeforeMs: discardBeforeMs),
+                                  case .skipped = try self.decodeOnQueue(packet,
+                                                       discardBeforeMs: discardBeforeMs) else {
+                                throw SabrFailure.unsupported("libvpx: visible packet in preroll batch")
+                            }
+                        }
+                        #if DEBUG
+                        self.prerollPackets += packets.count
+                        self.prerollMs += (ProcessInfo.processInfo.systemUptime - before) * 1_000
+                        #endif
+                    }
+                })
+            }
+        }
+        try Task.checkCancellation()
     }
 
     func decode(_ sample: CMSampleBuffer, discardBeforeMs: Int64) async throws -> Output {
@@ -52,11 +210,12 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         return result
     }
 
-    private func decodeOnQueue(_ sample: CMSampleBuffer,
-                               discardBeforeMs: Int64) throws -> Output {
-        guard let format = CMSampleBufferGetFormatDescription(sample),
-              CMSampleBufferGetNumSamples(sample) == 1,
-              let atoms = CMFormatDescriptionGetExtension(format,
+    /// A WebM fragment shares one cached CoreMedia format description.
+    /// Parse/bridge/validate vpcC once per distinct description, not every
+    /// packet. Still validate content when a different description arrives.
+    private func prepareFormat(_ format: CMFormatDescription) throws {
+        if let inputFormat, inputFormat === format { return }
+        guard let atoms = CMFormatDescriptionGetExtension(format,
                 extensionKey: kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) as? [String: Any],
               let config = atoms["vpcC"] as? Data, config.count >= 12 else {
             throw SabrFailure.unsupported("libvpx: missing VP9 format")
@@ -69,61 +228,49 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
               (bytes[6] >> 1) & 7 <= 1, bytes[8] != 16, bytes[8] != 18 else {
             throw SabrFailure.unsupported("libvpx: only SDR VP9 profile 0 (8-bit 4:2:0)")
         }
-        let pixelType = bytes[6] & 1 == 1
-            ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-            : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        if let configuration {
+            guard configuration == config, width == w, height == h else {
+                // A fresh decoder generation is required for format changes.
+                throw SabrFailure.unsupported("libvpx: midstream format change")
+            }
+        } else {
+            width = w
+            height = h
+            pixelType = bytes[6] & 1 == 1
+                ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            configuration = config
+            colorAttachments = Self.makeColorAttachments(config: bytes)
+        }
+        inputFormat = format
+    }
 
-        let attachments = (CMSampleBufferGetSampleAttachmentsArray(sample,
-            createIfNecessary: false) as? [NSDictionary])?.first
+    private func decodeOnQueue(_ sample: CMSampleBuffer,
+                               discardBeforeMs: Int64) throws -> Output {
+        guard let format = CMSampleBufferGetFormatDescription(sample),
+              CMSampleBufferGetNumSamples(sample) == 1 else {
+            throw SabrFailure.unsupported("libvpx: missing VP9 format")
+        }
+        try prepareFormat(format)
+        let attachments = Self.attachments(sample)
         let isSync = !(attachments?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false)
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         // Skip any leading undecodable inter frames after a new seek. Once
         // a real RAP arrives all packets, including invisible ones, matter.
         if !started && !isSync { return .skipped }
-        let hidden = (attachments?[kCMSampleAttachmentKey_DoNotDisplay] as? Bool ?? false) ||
-            CMTimeCompare(pts, CMTime(value: discardBeforeMs, timescale: 1_000)) < 0
-
-        if configuration == nil {
-            width = w
-            height = h
-            let attributes: [String: Any] = [
-                kCVPixelBufferPixelFormatTypeKey as String: pixelType,
-                kCVPixelBufferWidthKey as String: w,
-                kCVPixelBufferHeightKey as String: h,
-                kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
-                kCVPixelBufferBytesPerRowAlignmentKey as String: 64
-            ]
-            var created: CVPixelBufferPool?
-            let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil,
-                attributes as CFDictionary, &created)
-            guard status == kCVReturnSuccess, let created else {
-                throw SabrFailure.unsupported("libvpx: cannot create NV12 pool (\(status))")
-            }
-            pool = created
-            configuration = config
-        } else if configuration != config || width != w || height != h {
-            // Do not create a second pool while the renderer owns the first.
-            // A new playback generation can safely configure another format.
-            throw SabrFailure.unsupported("libvpx: midstream format change")
-        }
+        let hidden = Self.isHidden(sample, attachments: attachments,
+                                   discardBeforeMs: discardBeforeMs)
 
         var pixelBuffer: CVPixelBuffer?
         if !hidden {
-            guard let pool else { throw SabrFailure.unsupported("libvpx: missing pool") }
-            let limit = SabrVP9SoftwarePolicy.surfaceLimit(width: w, height: h)
-            let auxiliary = [kCVPixelBufferPoolAllocationThresholdKey as String: limit]
-            let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
-                kCFAllocatorDefault, pool, auxiliary as CFDictionary, &pixelBuffer)
-            if status == kCVReturnWouldExceedAllocationThreshold {
-                // Crucially no libvpx input was consumed. The caller retries
-                // this same compressed packet when a surface becomes free.
+            pixelBuffer = try surfaces.take(width: width, height: height, pixelType: pixelType)
+            if pixelBuffer == nil {
+                // No input consumed; retry when a renderer-held surface
+                // becomes free, even across a rapid seek.
                 #if DEBUG
                 waits += 1
                 #endif
                 return .backpressure
-            }
-            guard status == kCVReturnSuccess, pixelBuffer != nil else {
-                throw SabrFailure.unsupported("libvpx: NV12 allocation failed (\(status))")
             }
         }
         if context == nil {
@@ -133,7 +280,7 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
             context = created
             #if DEBUG
             NSLog("TypeType VP9 LIBVPX init width=%d height=%d threads=%d poolLimit=%d",
-                  w, h, threads, SabrVP9SoftwarePolicy.surfaceLimit(width: w, height: h))
+                  width, height, threads, SabrVP9SoftwarePolicy.surfaceLimit(width: width, height: height))
             #endif
         }
         guard let context else { throw SabrFailure.unsupported("libvpx: missing decoder") }
@@ -146,7 +293,9 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         }
         started = true
         guard result == 1, let pixelBuffer else { return .skipped }
-        Self.attachColor(to: pixelBuffer, config: bytes)
+        if let colorAttachments {
+            CVBufferSetAttachments(pixelBuffer, colorAttachments, .shouldPropagate)
+        }
         if outputFormat == nil {
             var created: CMVideoFormatDescription?
             let status = CMVideoFormatDescriptionCreateForImageBuffer(
@@ -177,11 +326,14 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
             NSLog("TypeType VP9 LIBVPX frames=%d avgDecodeCopyMs=%.2f maxMs=%.2f poolWaits=%d",
                   frames, totalDecodeMs / Double(frames), maxDecodeMs, waits)
         }
+        if frames == 1 {
+            NSLog("TypeType VP9 LIBVPX preroll packets=%d decodeMs=%.2f", prerollPackets, prerollMs)
+        }
         #endif
         return .frame(output)
     }
 
-    private static func attachColor(to pixelBuffer: CVPixelBuffer, config: [UInt8]) {
+    private static func makeColorAttachments(config: [UInt8]) -> CFDictionary {
         // vpcC carries the same ISO color metadata as the WebM track.
         let matrix: CFString
         switch config[9] {
@@ -196,9 +348,10 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         case 9: primaries = kCVImageBufferColorPrimaries_ITU_R_2020
         default: primaries = kCVImageBufferColorPrimaries_ITU_R_709_2
         }
-        CVBufferSetAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey, matrix, .shouldPropagate)
-        CVBufferSetAttachment(pixelBuffer, kCVImageBufferColorPrimariesKey, primaries, .shouldPropagate)
-        CVBufferSetAttachment(pixelBuffer, kCVImageBufferTransferFunctionKey,
-                              kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        return [
+            kCVImageBufferYCbCrMatrixKey as String: matrix,
+            kCVImageBufferColorPrimariesKey as String: primaries,
+            kCVImageBufferTransferFunctionKey as String: kCVImageBufferTransferFunction_ITU_R_709_2
+        ] as CFDictionary
     }
 }

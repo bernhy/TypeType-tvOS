@@ -80,6 +80,50 @@ final class SabrVP9SoftwareTests: XCTestCase {
             createIfNecessary: false) as? [NSDictionary])?.first?[kCMSampleAttachmentKey_DoNotDisplay] as? Bool == true)
     }
 
+    func testPrerollBatchAndKeyframeChoice() throws {
+        let (initialization, fragment) = try fixture()
+        let batch = try SabrWebMReader.decode(initialization: initialization,
+            fragment: fragment, presentationStartMs: 40, softwareVP9: true)
+        let packets = batch.buffers
+        XCTAssertEqual(SabrVP9SoftwareDecoder.hiddenPrefixEnd(in: packets, from: 0, discardBeforeMs: 40), 1)
+        XCTAssertEqual(SabrVP9SoftwareDecoder.hiddenPrefixEnd(in: packets, from: 1, discardBeforeMs: 40), 1)
+        XCTAssertEqual(SabrVP9SoftwareDecoder.hiddenPrefixEnd(in: packets, from: 0, discardBeforeMs: 80), 2)
+        XCTAssertEqual(SabrVP9SoftwareDecoder.hiddenPrefixEnd(
+            in: Array(repeating: packets[0], count: 10), from: 0, discardBeforeMs: 40),
+            SabrVP9SoftwareDecoder.prerollBatchLimit)
+
+        // A second real independent packet later in the pending queue.
+        // Retiming retains the original packet's verified sync attachments.
+        var timing = CMSampleTimingInfo(duration: CMTime(value: 40, timescale: 1_000),
+            presentationTimeStamp: CMTime(value: 80, timescale: 1_000), decodeTimeStamp: .invalid)
+        var newer: CMSampleBuffer?
+        XCTAssertEqual(CMSampleBufferCreateCopyWithNewTiming(
+            allocator: kCFAllocatorDefault, sampleBuffer: packets[0],
+            sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &newer), noErr)
+        let queue = [packets[0], packets[1], try XCTUnwrap(newer)]
+        XCTAssertEqual(SabrVP9SoftwareDecoder.seekPrefixStart(in: queue[...], targetMs: 100), 2)
+        XCTAssertEqual(SabrVP9SoftwareDecoder.seekPrefixStart(in: queue[...], targetMs: 40), 0)
+        XCTAssertEqual(SabrVP9SoftwareDecoder.seekPrefixStart(in: queue[...], targetMs: 80), 2)
+        XCTAssertEqual(SabrVP9SoftwareDecoder.seekPrefixStart(in: packets[...], targetMs: 80), 0)
+    }
+
+    func testDeviceBatchedPreroll() async throws {
+        try XCTSkipUnless(SabrVP9SoftwarePolicy.available, "Requires a physical tvOS device")
+        let (initialization, fragment) = try fixture()
+        let batch = try SabrWebMReader.decode(initialization: initialization,
+            fragment: fragment, presentationStartMs: 80, softwareVP9: true)
+        XCTAssertEqual(batch.buffers.count, 3)
+        let decoder = SabrVP9SoftwareDecoder(threads: 1)
+        try await decoder.decodePreroll(batch.buffers.prefix(2), discardBeforeMs: 80)
+        let packet = batch.buffers[2]
+        guard case .frame(let output) = try await decoder.decode(packet, discardBeforeMs: 80) else {
+            return XCTFail("Batched preroll must decode all references")
+        }
+        XCTAssertEqual(CMSampleBufferGetPresentationTimeStamp(output),
+                       CMSampleBufferGetPresentationTimeStamp(packet))
+        XCTAssertEqual(CMSampleBufferGetDuration(output), CMSampleBufferGetDuration(packet))
+    }
+
     func testDeviceDecodePreservesTimingAndPreroll() async throws {
         try XCTSkipUnless(SabrVP9SoftwarePolicy.available, "Requires a physical tvOS device")
         let (initialization, fragment) = try fixture()
@@ -108,6 +152,33 @@ final class SabrVP9SoftwareTests: XCTestCase {
             XCTAssertLessThanOrEqual(abs(Int(uv[0]) - 102), 3)
             XCTAssertLessThanOrEqual(abs(Int(uv[1]) - 239), 3)
         }
+    }
+
+    func testDevicePoolIsSharedAcrossDecoderGenerations() async throws {
+        try XCTSkipUnless(SabrVP9SoftwarePolicy.available, "Requires a physical tvOS device")
+        let (initialization, fragment) = try fixture()
+        let batch = try SabrWebMReader.decode(initialization: initialization,
+            fragment: fragment, presentationStartMs: nil, softwareVP9: true)
+        let packet = try XCTUnwrap(batch.buffers.first)
+        let surfaces = SabrVP9SurfacePool()
+        let oldDecoder = SabrVP9SoftwareDecoder(threads: 1, surfaces: surfaces)
+        var held: [CMSampleBuffer] = []
+        for _ in 0..<SabrVP9SoftwarePolicy.surfaceLimit(width: 64, height: 64) {
+            guard case .frame(let output) = try await oldDecoder.decode(packet, discardBeforeMs: 0) else {
+                return XCTFail("Expected an available output surface")
+            }
+            held.append(output)
+        }
+        let newDecoder = SabrVP9SoftwareDecoder(threads: 1, surfaces: surfaces)
+        guard case .backpressure = try await newDecoder.decode(packet, discardBeforeMs: 0) else {
+            return XCTFail("New generations must share the same allocation threshold")
+        }
+        held.removeLast()
+        guard case .frame = try await newDecoder.decode(packet, discardBeforeMs: 0) else {
+            return XCTFail("New generation must retry the unconsumed keyframe")
+        }
+        // Keep all other renderer-owned surfaces alive until after the retry.
+        withExtendedLifetime(held) {}
     }
 
     func testDevicePoolBoundsAndRetriesSamePacket() async throws {

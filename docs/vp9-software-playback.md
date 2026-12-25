@@ -27,12 +27,21 @@ The upstream BSD license and patent grant are bundled with the app.
   audio renderer, both on the same AVSampleBufferRenderSynchronizer.
 - The disk-backed compressed SABR cache and producer stay independent of decoding.
   A threshold-limited CVPixelBufferPool holds at most 12 4K or 16 smaller output
-  surfaces per decoder generation. Allocation occurs before input consumption;
-  a full pool retries the same compressed packet rather than dropping a reference.
-  Decoder-internal memory and the renderer's own memory are additional.
-- A new decoder is created after seek/recovery. The first experiment does not
-  reuse libvpx reference frames across seamless session splices; normal recovery
-  and metadata prewarm remain available. Native splicing is unchanged.
+  surfaces per selected video format, shared across decoder generations on
+  local seeks/recovery. Allocation occurs before input consumption; a full pool
+  retries the same compressed packet rather than dropping a reference. The pool
+  is released on stop/format change; decoder-internal memory and renderer memory
+  are additional.
+- A new decoder is created after seek/recovery. Choose the most recent verified
+  VP9 keyframe at/before the exact target in the pending prefix, and submit
+  hidden preroll in batches of at most four packets directly to the decoder.
+  Every required reference is decoded; hidden packets never wait for the renderer
+  or allocate output surfaces. The selected presentation timestamp is unchanged.
+  The experiment does not reuse libvpx references across seamless session
+  splices; normal recovery and metadata prewarm remain available.
+- Cache validated format and colour metadata, and compile the C NV12 bridge
+  with optimization even in Debug. Native splicing and the Swift Debug mode
+  remain unchanged.
 - Simulator builds use a stub and cannot select software VP9. The physical-device
   tests validate NV12 output, timestamps, preroll and pool backpressure.
 
@@ -60,6 +69,11 @@ xcodegen generate && bash scripts/build-tvos.sh Debug clean install console
    `VP9 LIBVPX`, `SABR BUFFER` and renderer/headroom/error/recovery diagnostics.
    The software path reports `decoder=libvpx` and its thread/pool configuration.
    A 4K30 frame budget is about 33.3ms; decoded-copy timing excludes queue waits.
+   Compare `clock-start mode=fast-seek elapsedMs=...` on identical quality/target
+   seeks; `preroll packets=... decodeMs=...` measures the batched reference work,
+   `seek-skip packets=...` reports superseded GOPs, and `pool-created` should
+   appear only once per selection/surface format on local seeks. Long GOPs
+   still require their reference frames to be decoded; speedup is device-dependent.
 
 The standalone benchmark measured decoder throughput only. This experiment
 adds copying, rendering, audio, SABR, UI and real-variable-complexity media;

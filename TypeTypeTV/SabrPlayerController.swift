@@ -289,6 +289,7 @@ final class SabrPlayerController: ObservableObject {
     private var generation: Int64 = 0
     private var selection: SabrSelection?
     private var usesSoftwareVP9 = false
+    private var softwareVP9Surfaces: SabrVP9SurfacePool?
     private var playbackPositionMs: Int64 = 0
     private var isInitialized = false
     private var hasQueuedFirstAudio = false
@@ -542,6 +543,7 @@ final class SabrPlayerController: ObservableObject {
         currentVideo = nil
         currentBootstrap = nil
         usesSoftwareVP9 = false
+        softwareVP9Surfaces = nil
         qualityFallbackNotice = nil
         failedManualFormat = nil
         hasRecordedHistory = false
@@ -1806,6 +1808,9 @@ final class SabrPlayerController: ObservableObject {
                 }
                 usesSoftwareVP9 = !hardwareReported && allowSoftware &&
                     SabrVP9SoftwarePolicy.available && SabrVP9SoftwarePolicy.supports(choice.video)
+                if !usesSoftwareVP9 || selection?.video.itag != choice.video.itag {
+                    softwareVP9Surfaces = nil
+                }
                 selection = choice
                 if let width = choice.video.width, let height = choice.video.height,
                    width > 0, height > 0 {
@@ -3359,9 +3364,15 @@ final class SabrPlayerController: ObservableObject {
                                    presentationStartMs: Int64,
                                    cache: SabrFragmentCache) async throws {
         let softwareVP9 = usesSoftwareVP9
-        let softwareDecoder = softwareVP9
-            ? SabrVP9SoftwareDecoder(threads: SabrVP9SoftwarePolicy.threads(for: choice.video))
-            : nil
+        let softwareDecoder: SabrVP9SoftwareDecoder?
+        if softwareVP9 {
+            let surfaces = softwareVP9Surfaces ?? SabrVP9SurfacePool()
+            softwareVP9Surfaces = surfaces
+            softwareDecoder = SabrVP9SoftwareDecoder(
+                threads: SabrVP9SoftwarePolicy.threads(for: choice.video), surfaces: surfaces)
+        } else {
+            softwareDecoder = nil
+        }
         var audioInit = Data()
         var videoInit = Data()
         var audioInitLocation = ""
@@ -3811,12 +3822,24 @@ final class SabrPlayerController: ObservableObject {
             pendingVideo, endingBeforeMs: commonEndMs
         )
         guard audioCount > 0 || videoCount > 0 else { return }
-        let audioReady = Array(pendingAudio.prefix(audioCount))
-        let videoReady = Array(pendingVideo.prefix(videoCount))
         // Both tracks must be ready beyond the seek target before the new
         // clock starts, or we may freeze on pre-target reference frames.
         if !isInitialized && commonEndMs <= startMs + 250 { return }
-        guard isInitialized || (!audioReady.isEmpty && !videoReady.isEmpty) else { return }
+        guard isInitialized || (audioCount > 0 && videoCount > 0) else { return }
+        let audioReady = Array(pendingAudio.prefix(audioCount))
+        let videoPrefix = pendingVideo.prefix(videoCount)
+        let videoReady: [CMSampleBuffer]
+        if softwareDecoder != nil && !isInitialized && !hasQueuedFirstVideo {
+            let first = SabrVP9SoftwareDecoder.seekPrefixStart(in: videoPrefix, targetMs: startMs)
+            #if DEBUG
+            if first > videoPrefix.startIndex {
+                NSLog("TypeType VP9 LIBVPX seek-skip packets=%d", first - videoPrefix.startIndex)
+            }
+            #endif
+            videoReady = Array(videoPrefix[first...])
+        } else {
+            videoReady = Array(videoPrefix)
+        }
         try await enqueueInterleaved(
             audio: audioReady, video: videoReady, startMs: startMs,
             softwareDecoder: softwareDecoder
@@ -3889,8 +3912,23 @@ final class SabrPlayerController: ObservableObject {
                                  startMs: Int64,
                                  softwareDecoder: SabrVP9SoftwareDecoder? = nil) async throws {
         let renderer = videoLayer.sampleBufferRenderer
-        for sample in buffers {
+        var index = 0
+        while index < buffers.count {
             try Task.checkCancellation()
+            // Hidden seek references do not occupy renderer slots. Decode
+            // them in small batches on the codec queue; keep exact PTS.
+            if let softwareDecoder, !hasQueuedFirstVideo {
+                let end = SabrVP9SoftwareDecoder.hiddenPrefixEnd(
+                    in: buffers, from: index, discardBeforeMs: startMs)
+                if end > index {
+                    try await softwareDecoder.decodePreroll(
+                        buffers[index..<end], discardBeforeMs: startMs)
+                    index = end
+                    continue
+                }
+            }
+            let sample = buffers[index]
+            index += 1
             let spliceVideoEnqueueStart = ProcessInfo.processInfo.systemUptime
             #if DEBUG
             let waitingSince = spliceVideoEnqueueStart
@@ -3931,7 +3969,7 @@ final class SabrPlayerController: ObservableObject {
                         // allocation limit bounds decoded video independently
                         // from the large compressed disk cache.
                         let now = ProcessInfo.processInfo.systemUptime
-                        if !prefersPause && !bufferingClockPaused && isInitialized {
+                        if !isInitialized || (!prefersPause && !bufferingClockPaused) {
                             if blockedSince == nil { blockedSince = now }
                             if let blockedSince, now - blockedSince > 3 {
                                 throw SabrFailure.stalled("libvpx NV12 pool stalled")
@@ -3995,6 +4033,11 @@ final class SabrPlayerController: ObservableObject {
             self.failedManualFormat = nil
         }
         #if DEBUG
+        if usesSoftwareVP9 {
+            NSLog("TypeType VP9 LIBVPX clock-start mode=%@ elapsedMs=%d targetMs=%lld",
+                  startupMode, Int((ProcessInfo.processInfo.systemUptime - startupStartedUptime) * 1_000),
+                  startMs)
+        }
         startCodecDisplayProbe()
         // The 100 ms renderer poll and 50 ms display poll are opt-in only.
         // Ordinary Debug sessions retain failures without high-rate logging.

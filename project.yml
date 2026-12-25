@@ -56,6 +56,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.typetype.tv
         SWIFT_OBJC_BRIDGING_HEADER: TypeTypeTV/SabrDirect/VP9/VP9Bridge.h
+        # Optimize the C pixel-copy bridge even in a Swift Debug build.
+        GCC_OPTIMIZATION_LEVEL: "3"
         "HEADER_SEARCH_PATHS[sdk=appletvos*]": ["$(inherited)", "$(SRCROOT)/.build/vp9/appletvos/install/include"]
         "LIBRARY_SEARCH_PATHS[sdk=appletvos*]": ["$(inherited)", "$(SRCROOT)/.build/vp9/appletvos/install/lib"]
         "OTHER_LDFLAGS[sdk=appletvos*]": ["$(inherited)", "-lvpx"]
