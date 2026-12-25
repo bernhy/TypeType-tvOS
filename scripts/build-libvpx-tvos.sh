@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Device-only static libvpx with exactly the options measured by VP9Benchmark.
+# Xcode's command-line tools suffice: no Homebrew, FFmpeg or system install.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUILD="$ROOT/.build/vp9/appletvos"
+PREFIX="$BUILD/install"
+VPX_SHA=6df3ec34557879fff673706f4a1d9fbd0f3a6f0e
+SDK="$(xcrun --sdk appletvos --show-sdk-path)"
+STAMP="$( { shasum -a 256 "$ROOT/scripts/build-libvpx-tvos.sh"; xcodebuild -version; echo "$SDK"; } | shasum -a 256 | cut -d' ' -f1 )"
+if [[ -f "$BUILD/stamp" && "$(cat "$BUILD/stamp")" == "$STAMP" &&
+      -f "$PREFIX/lib/libvpx.a" && -f "$PREFIX/include/vpx/vp8dx.h" &&
+      -f "$BUILD/libvpx-notices.txt" ]] &&
+    xcrun lipo -verify_arch arm64 "$PREFIX/lib/libvpx.a"; then
+    echo "Reusing verified tvOS arm64 libvpx"
+    exit 0
+fi
+JOBS="$(sysctl -n hw.logicalcpu)"
+rm -rf "$BUILD"
+mkdir -p "$BUILD" "$PREFIX"
+echo "Building pinned libvpx 1.17.0, tvOS arm64 (NEON)"
+git init -q "$BUILD/vpx-src"
+git -C "$BUILD/vpx-src" fetch --quiet --depth 1 https://github.com/webmproject/libvpx.git "$VPX_SHA"
+git -C "$BUILD/vpx-src" checkout --quiet --detach FETCH_HEAD
+[[ "$(git -C "$BUILD/vpx-src" rev-parse HEAD)" == "$VPX_SHA" ]]
+# The exact build-only platform patch used by the on-device benchmark.
+python3 - "$BUILD/vpx-src/build/make/configure.sh" <<'PY'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+s = p.read_text()
+for old, new in [
+    ('IOS_VERSION_MIN="7.0"', 'IOS_VERSION_MIN="26.0"'),
+    ('-miphoneos-version-min', '-mtvos-version-min'),
+    ('-ios_version_min', '-tvos_version_min'),
+    ('iphoneos', 'appletvos'),
+]:
+    if old not in s:
+        raise SystemExit(f"Unexpected upstream configure: {old}")
+    s = s.replace(old, new)
+p.write_text(s)
+PY
+mkdir "$BUILD/vpx-obj"
+(
+    cd "$BUILD/vpx-obj"
+    "$BUILD/vpx-src/configure" --target=arm64-darwin-gcc --prefix="$PREFIX" \
+        --disable-vp8 --disable-vp9-encoder --enable-vp9-decoder \
+        --enable-vp9-highbitdepth --enable-multithread --enable-neon \
+        --disable-neon-dotprod --disable-neon-i8mm --disable-sve --disable-sve2 \
+        --disable-examples --disable-tools --disable-unit-tests --disable-docs \
+        --disable-webm-io --disable-libyuv --disable-shared --enable-static
+    grep -Eq '^#define HAVE_NEON 1' vpx_config.h
+    make -j"$JOBS"
+    make install
+)
+xcrun lipo -verify_arch arm64 "$PREFIX/lib/libvpx.a"
+# The app bundles the exact license and patent grant from the pinned source.
+{ printf 'libvpx 1.17.0 (%s)\n\n' "$VPX_SHA"; cat "$BUILD/vpx-src/LICENSE"; printf '\n'; cat "$BUILD/vpx-src/PATENTS"; } > "$BUILD/libvpx-notices.txt"
+printf '%s\n' "$STAMP" > "$BUILD/stamp"
+echo "Prepared $PREFIX/lib/libvpx.a"

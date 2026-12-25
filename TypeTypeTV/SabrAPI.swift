@@ -308,12 +308,18 @@ enum HardwareCodec {
 
     static func candidates(from stream: SabrBootstrap,
                            maxHeight: Int = 2160,
-                           allowSoftware: Bool = false) -> [SabrSelection] {
-        let available = (stream.videoOnlyStreams ?? []).filter {
-            $0.deliveryMethod == "sabr" && ($0.height ?? 0) > 0
-                && ($0.height ?? 0) <= maxHeight
-                && ($0.fps ?? 0) <= 60
-                && supported($0.codec, allowSoftware: allowSoftware)
+                           allowSoftware: Bool = false,
+                           hardwareSupported: (String) -> Bool = { HardwareCodec.supported($0) },
+                           softwareVP9Available: Bool = SabrVP9SoftwarePolicy.available) -> [SabrSelection] {
+        let available = (stream.videoOnlyStreams ?? []).filter { video in
+            guard video.deliveryMethod == "sabr", (video.height ?? 0) > 0,
+                  (video.height ?? 0) <= maxHeight, (video.fps ?? 0) <= 60,
+                  fourCC(video.codec) != nil else { return false }
+            if SabrVideoCodecFamily(codec: video.codec) == .vp9 {
+                return hardwareSupported(video.codec) ||
+                    (allowSoftware && softwareVP9Available && SabrVP9SoftwarePolicy.supports(video))
+            }
+            return allowSoftware || hardwareSupported(video.codec)
         }
         let rank: (String) -> Int = { codec in
             let id = codec.lowercased()

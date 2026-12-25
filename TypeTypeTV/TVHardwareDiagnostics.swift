@@ -70,12 +70,12 @@ final class TVHardwareDiagnostics: ObservableObject {
     /// Only records compressed media submitted to Apple's video renderer.
     /// Public AVSampleBufferVideoRenderer does not disclose whether a specific
     /// frame was decoded in hardware; do not guess from VTIsHardwareDecodeSupported.
-    func recordNativeRendererSample(_ sample: CMSampleBuffer) {
+    func recordNativeRendererSample(_ sample: CMSampleBuffer, softwareDecoder: String? = nil) {
         guard let format = CMSampleBufferGetFormatDescription(sample),
               CMFormatDescriptionGetMediaType(format) == kCMMediaType_Video
         else { return }
         let dimensions = CMVideoFormatDescriptionGetDimensions(format)
-        let codec = Self.fourCCName(CMFormatDescriptionGetMediaSubType(format))
+        let codec = Self.fourCCName(CMFormatDescriptionGetMediaSubType(format)) + (softwareDecoder.map { " (\($0))" } ?? "")
         let resolution = "\(dimensions.width) × \(dimensions.height)"
         guard lastAttempt?.codec != codec ||
               lastAttempt?.resolution != resolution else { return }

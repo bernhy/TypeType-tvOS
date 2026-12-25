@@ -3,7 +3,8 @@ import XCTest
 
 final class HardwareCodecFallbackTests: XCTestCase {
     private func video(_ id: Int, codec: String, height: Int, fps: Int) -> SabrBootstrap.Video {
-        SabrBootstrap.Video(itag: id, codec: codec, mimeType: "video/mp4",
+        SabrBootstrap.Video(itag: id, codec: codec,
+                            mimeType: codec.hasPrefix("vp") ? "video/webm" : "video/mp4",
                             width: height * 16 / 9, height: height, fps: fps,
                             bitrate: 3_000_000, deliveryMethod: "sabr")
     }
@@ -57,7 +58,8 @@ final class HardwareCodecFallbackTests: XCTestCase {
         )
         // Software allowance here makes the test independent of the Xcode
         // simulator's dynamically reported hardware decoder capabilities.
-        let options = HardwareCodec.candidates(from: bootstrap, allowSoftware: true)
+        let options = HardwareCodec.candidates(from: bootstrap, allowSoftware: true,
+            hardwareSupported: { _ in false }, softwareVP9Available: true)
         XCTAssertEqual(options.count, 15)
         XCTAssertTrue(options.contains { $0.video.itag == 137 })
         XCTAssertTrue(options.contains { $0.video.itag == 248 })

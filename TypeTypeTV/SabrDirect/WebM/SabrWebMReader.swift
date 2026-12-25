@@ -39,7 +39,7 @@ enum SabrWebMReader {
     }()
 
     static func decode(initialization: Data, fragment bytes: Data,
-                       presentationStartMs: Int64?) throws -> SabrCompressedSampleBatch {
+                       presentationStartMs: Int64?, softwareVP9: Bool = false) throws -> SabrCompressedSampleBatch {
         let key = SHA256.hash(data: initialization).map { String(format: "%02x", $0) }.joined()
         let track: SabrWebMDemuxer.Track
         if let cached = trackCache.object(forKey: key as NSString) {
@@ -64,9 +64,9 @@ enum SabrWebMReader {
         }
 
         let allowSoftware = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")
-        let formatKey = "\(allowSoftware ? "s" : "h"):\(key)" as NSString
+        let formatKey = "\(softwareVP9 ? "vpx" : (allowSoftware ? "s" : "h")):\(key)" as NSString
         let format = try preparedFormat(track: track, media: media, bytes: bytes,
-                                        key: formatKey, allowSoftware: allowSoftware)
+                                        key: formatKey, allowSoftware: allowSoftware, softwareVP9: softwareVP9)
         let first = presentationStartMs.flatMap { media.lastSyncBefore(targetMs: $0) }
         let source = media.samples[(first ?? 0)...]
         var buffers: [CMSampleBuffer] = []
@@ -97,11 +97,17 @@ enum SabrWebMReader {
     }
 
     private static func preparedFormat(track: SabrWebMDemuxer.Track, media: SabrWebMDemuxer.Fragment,
-                                       bytes: Data, key: NSString, allowSoftware: Bool) throws -> CMFormatDescription {
+                                       bytes: Data, key: NSString, allowSoftware: Bool, softwareVP9: Bool) throws -> CMFormatDescription {
         let cached = formatCache.object(forKey: key)
         guard let frame = media.firstKeyframe else {
             if let cached { return cached.format }
             throw SabrFailure.unsupported("WebM initial VP9 window has no keyframe")
+        }
+        if softwareVP9 {
+            guard frame.profile == 0, frame.depth == 8, frame.chroma <= 1,
+                  track.transfer != 16, track.transfer != 18,
+                  SabrVP9SoftwarePolicy.supportsDimensions(width: frame.width, height: frame.height)
+            else { throw SabrFailure.unsupported("libvpx: unsupported VP9 keyframe") }
         }
         let canonical = SabrWebMDemuxer.configuration(track: track, frame: frame)
         if let cached, cached.canonicalConfig == canonical,
@@ -132,6 +138,12 @@ enum SabrWebMReader {
                   config.map { String(format: "%02x", $0) }.joined())
             #endif
             guard status == noErr, let format else { continue }
+            if softwareVP9 {
+                // CoreMedia carries the compressed access unit and metadata
+                // only. No VideoToolbox decoder/session is created here.
+                chosen = format
+                break
+            }
             var diagnosticSample: CMSampleBuffer?
             #if DEBUG
             if frame.visible, frame.bytes.count <= 16 * 1024 * 1024,

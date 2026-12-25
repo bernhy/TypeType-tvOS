@@ -288,6 +288,7 @@ final class SabrPlayerController: ObservableObject {
     private var sessionId = ""
     private var generation: Int64 = 0
     private var selection: SabrSelection?
+    private var usesSoftwareVP9 = false
     private var playbackPositionMs: Int64 = 0
     private var isInitialized = false
     private var hasQueuedFirstAudio = false
@@ -540,6 +541,7 @@ final class SabrPlayerController: ObservableObject {
         currentAPI = nil
         currentVideo = nil
         currentBootstrap = nil
+        usesSoftwareVP9 = false
         qualityFallbackNotice = nil
         failedManualFormat = nil
         hasRecordedHistory = false
@@ -1114,7 +1116,7 @@ final class SabrPlayerController: ObservableObject {
             generation = audioHandover.generation
             currentAudioItag = reusing.selection.audio.itag
             currentAudioTrackId = reusing.selection.audio.audioTrackId
-            selectionDescription = reusing.selection.description
+            selectionDescription = reusing.selection.description + (usesSoftwareVP9 ? " · libvpx" : "")
         }
         #if DEBUG
         rendererProbeTask?.cancel()
@@ -1397,12 +1399,18 @@ final class SabrPlayerController: ObservableObject {
     private func pauseForEmptyBufferIfNeeded() {
         guard isInitialized, !prefersPause, !bufferingClockPaused else { return }
         let now = max(0, Int64(playbackSeconds() * 1_000))
-        guard SabrRendererCoverage.shouldPause(
-            clockMs: now, audioEndMs: queuedAudioEndMs,
-            videoEndMs: queuedVideoEndMs
-        ) else { return }
-        bufferingNeedsAudio = queuedAudioEndMs <= now + 450
-        bufferingNeedsVideo = queuedVideoEndMs <= now + 450
+        if usesSoftwareVP9 {
+            guard queuedAudioEndMs <= now + 120 || queuedVideoEndMs <= now + 120 else { return }
+            bufferingNeedsAudio = queuedAudioEndMs <= now + 120
+            bufferingNeedsVideo = queuedVideoEndMs <= now + 120
+        } else {
+            guard SabrRendererCoverage.shouldPause(
+                clockMs: now, audioEndMs: queuedAudioEndMs,
+                videoEndMs: queuedVideoEndMs
+            ) else { return }
+            bufferingNeedsAudio = queuedAudioEndMs <= now + 450
+            bufferingNeedsVideo = queuedVideoEndMs <= now + 450
+        }
         bufferingClockPaused = true
         #if DEBUG
         NSLog("TypeType SABR BUFFER paused at %lldms audioQueued=%lldms videoQueued=%lldms",
@@ -1796,6 +1804,8 @@ final class SabrPlayerController: ObservableObject {
                         "Selected SABR stream has no hardware decoder while software decoding is disabled"
                     )
                 }
+                usesSoftwareVP9 = !hardwareReported && allowSoftware &&
+                    SabrVP9SoftwarePolicy.available && SabrVP9SoftwarePolicy.supports(choice.video)
                 selection = choice
                 if let width = choice.video.width, let height = choice.video.height,
                    width > 0, height > 0 {
@@ -1804,7 +1814,7 @@ final class SabrPlayerController: ObservableObject {
                 currentVideoItag = choice.video.itag
                 currentAudioItag = choice.audio.itag
                 currentAudioTrackId = choice.audio.audioTrackId
-                selectionDescription = choice.description
+                selectionDescription = choice.description + (usesSoftwareVP9 ? " · libvpx" : "")
                 guard SabrNativePlaybackPolicy.supports(
                     videoCodec: choice.video.codec,
                     audioCodec: choice.audio.codec,
@@ -1813,8 +1823,8 @@ final class SabrPlayerController: ObservableObject {
                     throw SabrFailure.unsupported("Native compressed codec not supported")
                 }
                 #if DEBUG
-                NSLog("TypeType SABR PIPELINE native=1 codec=%@",
-                      choice.video.codec)
+                NSLog("TypeType SABR PIPELINE native=%d codec=%@ decoder=%@",
+                      usesSoftwareVP9 ? 0 : 1, choice.video.codec, usesSoftwareVP9 ? "libvpx" : "native")
                 #endif
                 state = TVL10n.value("player.session")
                 // Request earlier compressed media for decoder/keyframe
@@ -2091,6 +2101,9 @@ final class SabrPlayerController: ObservableObject {
     private func awaitEarlySessionForSplice(cache: SabrFragmentCache,
                                              choice: SabrSelection) async throws
         -> SabrPrewarmedRecoverySession? {
+        // Software references belong to this playback generation only.
+        // Metadata prewarm remains useful for a normal decoder restart.
+        guard !usesSoftwareVP9 else { return nil }
         let began = ProcessInfo.processInfo.systemUptime
         var lastReportedBucket: Int64 = -1
         while true {
@@ -2414,6 +2427,7 @@ final class SabrPlayerController: ObservableObject {
                                     startMs: Int64,
                                     forwardBoundaryMs: Int64? = nil) {
         guard earlyRecoveryTask == nil else { return }
+        let forwardBoundaryMs = usesSoftwareVP9 ? nil : forwardBoundaryMs
         let epoch = playbackEpoch
         earlyRecoveryService = service
         earlyRecoveryTask = Task { [weak self] in
@@ -3344,6 +3358,10 @@ final class SabrPlayerController: ObservableObject {
                                    choice: SabrSelection, start: Int64,
                                    presentationStartMs: Int64,
                                    cache: SabrFragmentCache) async throws {
+        let softwareVP9 = usesSoftwareVP9
+        let softwareDecoder = softwareVP9
+            ? SabrVP9SoftwareDecoder(threads: SabrVP9SoftwarePolicy.threads(for: choice.video))
+            : nil
         var audioInit = Data()
         var videoInit = Data()
         var audioInitLocation = ""
@@ -3596,7 +3614,8 @@ final class SabrPlayerController: ObservableObject {
                     try await SabrDirectMP4Reader.compressedSeekVideo(
                         initialization: videoInit, fragment: bytes,
                         presentationStartMs: spliceVideoBeforeMs ??
-                            (presentationStartMs > start ? presentationStartMs : nil)
+                            (presentationStartMs > start ? presentationStartMs : nil),
+                        softwareVP9: softwareVP9
                     )
                 }
                 let rawSamples = videoBatch.buffers
@@ -3715,7 +3734,8 @@ final class SabrPlayerController: ObservableObject {
                 // window while both hardware renderer queues drain.
                 try await enqueueReadyPrefix(
                     audio: &pendingAudio, video: &pendingVideo,
-                    commonEndMs: coverage.safeEndMs, startMs: presentationStartMs
+                    commonEndMs: coverage.safeEndMs, startMs: presentationStartMs,
+                    softwareDecoder: softwareDecoder
                 )
             }
 
@@ -3723,7 +3743,8 @@ final class SabrPlayerController: ObservableObject {
             // already pending from an earlier window.
             try await enqueueReadyPrefix(
                 audio: &pendingAudio, video: &pendingVideo,
-                commonEndMs: coverage.safeEndMs, startMs: presentationStartMs
+                commonEndMs: coverage.safeEndMs, startMs: presentationStartMs,
+                softwareDecoder: softwareDecoder
             )
 
             try Task.checkCancellation()
@@ -3781,7 +3802,8 @@ final class SabrPlayerController: ObservableObject {
     /// only the renderer owns the advancing presentation clock.
     private func enqueueReadyPrefix(audio pendingAudio: inout [CMSampleBuffer],
                                     video pendingVideo: inout [CMSampleBuffer],
-                                    commonEndMs: Int64, startMs: Int64) async throws {
+                                    commonEndMs: Int64, startMs: Int64,
+                                    softwareDecoder: SabrVP9SoftwareDecoder?) async throws {
         let audioCount = SabrSampleWindow.prefixCount(
             pendingAudio, endingBeforeMs: commonEndMs
         )
@@ -3796,7 +3818,8 @@ final class SabrPlayerController: ObservableObject {
         if !isInitialized && commonEndMs <= startMs + 250 { return }
         guard isInitialized || (!audioReady.isEmpty && !videoReady.isEmpty) else { return }
         try await enqueueInterleaved(
-            audio: audioReady, video: videoReady, startMs: startMs
+            audio: audioReady, video: videoReady, startMs: startMs,
+            softwareDecoder: softwareDecoder
         )
         pendingAudio.removeFirst(audioCount)
         pendingVideo.removeFirst(videoCount)
@@ -3805,7 +3828,26 @@ final class SabrPlayerController: ObservableObject {
     /// Feed audio/video independently: video renderer backpressure must not
     /// starve audio when compressed media is already available.
     private func enqueueInterleaved(audio: [CMSampleBuffer], video: [CMSampleBuffer],
-                                    startMs: Int64) async throws {
+                                    startMs: Int64,
+                                    softwareDecoder: SabrVP9SoftwareDecoder?) async throws {
+        if let softwareDecoder {
+            // Propagate a decoder failure immediately, even when the audio
+            // queue is full. Cancel both feeders before flushing/retrying.
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { try await self.feedNativeAudio(audio, startMs: startMs) }
+                group.addTask {
+                    try await self.feedNativeVideo(video, startMs: startMs,
+                                                   softwareDecoder: softwareDecoder)
+                }
+                do {
+                    while try await group.next() != nil {}
+                } catch {
+                    group.cancelAll()
+                    throw error
+                }
+            }
+            return
+        }
         // Both jobs are @MainActor-isolated for renderer state safety, but
         // proceed independently whenever either awaits its ready callback.
         // This is cooperative concurrency rather than two busy loops.
@@ -3844,7 +3886,8 @@ final class SabrPlayerController: ObservableObject {
     }
 
     private func feedNativeVideo(_ buffers: [CMSampleBuffer],
-                                 startMs: Int64) async throws {
+                                 startMs: Int64,
+                                 softwareDecoder: SabrVP9SoftwareDecoder? = nil) async throws {
         let renderer = videoLayer.sampleBufferRenderer
         for sample in buffers {
             try Task.checkCancellation()
@@ -3871,7 +3914,42 @@ final class SabrPlayerController: ObservableObject {
                 videoReadyWaits += 1
             }
             #endif
-            renderer.enqueue(sample)
+            let rendered: CMSampleBuffer
+            if let softwareDecoder {
+                var decoded: CMSampleBuffer?
+                var blockedSince: Double?
+                decodePacket: while true {
+                    try Task.checkCancellation()
+                    switch try await softwareDecoder.decode(sample, discardBeforeMs: startMs) {
+                    case .frame(let frame):
+                        decoded = frame
+                        break decodePacket
+                    case .skipped:
+                        break decodePacket
+                    case .backpressure:
+                        // The pool did not consume this access unit. A fixed
+                        // allocation limit bounds decoded video independently
+                        // from the large compressed disk cache.
+                        let now = ProcessInfo.processInfo.systemUptime
+                        if !prefersPause && !bufferingClockPaused && isInitialized {
+                            if blockedSince == nil { blockedSince = now }
+                            if let blockedSince, now - blockedSince > 3 {
+                                throw SabrFailure.stalled("libvpx NV12 pool stalled")
+                            }
+                        } else { blockedSince = nil }
+                        guard renderer.status != .failed else {
+                            throw SabrFailure.stalled("libvpx video renderer failed")
+                        }
+                        try await Task.sleep(nanoseconds: 8_000_000)
+                    }
+                }
+                try Task.checkCancellation()
+                guard let decoded else { continue } // invisible/preroll only
+                rendered = decoded
+            } else {
+                rendered = sample
+            }
+            renderer.enqueue(rendered)
             if let cutoff = spliceAwaitingVideoAfterMs,
                let end = SabrSampleTimingProbe.actualEndMs([sample]),
                end > cutoff {
@@ -3885,7 +3963,7 @@ final class SabrPlayerController: ObservableObject {
             #if DEBUG
             if !hasQueuedFirstVideo { noteStartup(.videoQueued) }
             #endif
-            TVHardwareDiagnostics.shared.recordNativeRendererSample(sample)
+            TVHardwareDiagnostics.shared.recordNativeRendererSample(sample, softwareDecoder: softwareDecoder != nil ? "libvpx" : nil)
             if let endMs = SabrSampleTimingProbe.actualEndMs([sample]) {
                 noteQueuedTime(.video, seconds: Double(endMs) / 1_000)
                 hasQueuedFirstVideo = true

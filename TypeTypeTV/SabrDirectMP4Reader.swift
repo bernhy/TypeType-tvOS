@@ -195,26 +195,26 @@ enum SabrDirectMP4Reader {
 
     static func compressedSamples(initialization: Data, fragment: Data,
                                   mediaType: AVMediaType,
-                                  presentationStartMs: Int64? = nil) async throws -> [CMSampleBuffer] {
+                                  presentationStartMs: Int64? = nil, softwareVP9: Bool = false) async throws -> [CMSampleBuffer] {
         try await decodeOffMain(
             initialization: initialization, fragment: fragment,
-            mediaType: mediaType, presentationStartMs: presentationStartMs
+            mediaType: mediaType, presentationStartMs: presentationStartMs, softwareVP9: softwareVP9
         ).buffers
     }
 
     /// Seek-specific decode also reports the last usable keyframe. The
     /// controller can then discard earlier pending (not yet enqueued) GOPs.
     static func compressedSeekVideo(initialization: Data, fragment: Data,
-                                    presentationStartMs: Int64?) async throws -> SabrCompressedSampleBatch {
+                                    presentationStartMs: Int64?, softwareVP9: Bool = false) async throws -> SabrCompressedSampleBatch {
         try await decodeOffMain(
             initialization: initialization, fragment: fragment,
-            mediaType: .video, presentationStartMs: presentationStartMs
+            mediaType: .video, presentationStartMs: presentationStartMs, softwareVP9: softwareVP9
         )
     }
 
     private static func decodeOffMain(
         initialization: Data, fragment: Data, mediaType: AVMediaType,
-        presentationStartMs: Int64?
+        presentationStartMs: Int64?, softwareVP9: Bool
     ) async throws -> SabrCompressedSampleBatch {
         // Parsing and compressed-data copies must not block tvOS' UI actor.
         try await withCheckedThrowingContinuation {
@@ -224,7 +224,7 @@ enum SabrDirectMP4Reader {
                     continuation.resume(returning: try decode(
                         initialization: initialization, fragment: fragment,
                         mediaType: mediaType,
-                        presentationStartMs: presentationStartMs
+                        presentationStartMs: presentationStartMs, softwareVP9: softwareVP9
                     ))
                 } catch is CancellationError {
                     continuation.resume(throwing: CancellationError())
@@ -239,9 +239,15 @@ enum SabrDirectMP4Reader {
                           mediaType.rawValue, initialization.count, fragment.count, signature,
                           SabrCodecDiagnostics.originalError(error))
                     #endif
-                    continuation.resume(throwing: SabrFailure.unsupported(
-                        "Native compressed sample format unavailable"
-                    ))
+                    if softwareVP9 {
+                        continuation.resume(throwing: SabrFailure.unsupported(
+                            "libvpx WebM preparation: \(error)"
+                        ))
+                    } else {
+                        continuation.resume(throwing: SabrFailure.unsupported(
+                            "Native compressed sample format unavailable"
+                        ))
+                    }
                 }
             }
         }
@@ -303,7 +309,7 @@ enum SabrDirectMP4Reader {
 
     private static func decode(initialization: Data, fragment: Data,
                                mediaType: AVMediaType,
-                               presentationStartMs: Int64?) throws -> SabrCompressedSampleBatch {
+                               presentationStartMs: Int64?, softwareVP9: Bool) throws -> SabrCompressedSampleBatch {
         let kind: MP4TrackKind
         switch mediaType {
         case .video: kind = .video
@@ -312,8 +318,9 @@ enum SabrDirectMP4Reader {
         }
         if kind == .video, SabrWebMDemuxer.isEBML(initialization) {
             return try SabrWebMReader.decode(initialization: initialization, fragment: fragment,
-                                            presentationStartMs: presentationStartMs)
+                                            presentationStartMs: presentationStartMs, softwareVP9: softwareVP9)
         }
+        if softwareVP9 { throw SabrFailure.unsupported("libvpx requires WebM video") }
         let prepared = try preparedTrack(initialization: initialization, kind: kind)
         let track = prepared.track
         let source = try mediaSamples(fragment: fragment, track: track)

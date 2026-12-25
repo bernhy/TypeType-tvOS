@@ -4,7 +4,7 @@ options:
   deploymentTarget:
     tvOS: "26.0"
   createIntermediateGroups: true
-  preGenCommand: bash scripts/generate-build-info.sh && xcrun swift scripts/generate-app-icons.swift
+  preGenCommand: bash scripts/build-libvpx-tvos.sh && bash scripts/generate-build-info.sh && xcrun swift scripts/generate-app-icons.swift
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -23,6 +23,8 @@ targets:
     sources:
       - TypeTypeTV
       - TypeTypeTVShared/TVTopShelfSnapshot.swift
+      - path: .build/vp9/appletvos/libvpx-notices.txt
+        buildPhase: resources
     entitlements:
       path: TypeTypeTV/TypeTypeTV.entitlements
       properties:
@@ -53,6 +55,10 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.example.typetype.tv
+        SWIFT_OBJC_BRIDGING_HEADER: TypeTypeTV/SabrDirect/VP9/VP9Bridge.h
+        "HEADER_SEARCH_PATHS[sdk=appletvos*]": ["$(inherited)", "$(SRCROOT)/.build/vp9/appletvos/install/include"]
+        "LIBRARY_SEARCH_PATHS[sdk=appletvos*]": ["$(inherited)", "$(SRCROOT)/.build/vp9/appletvos/install/lib"]
+        "OTHER_LDFLAGS[sdk=appletvos*]": ["$(inherited)", "-lvpx"]
         INFOPLIST_KEY_CFBundleDisplayName: "TypeType"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.video
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
