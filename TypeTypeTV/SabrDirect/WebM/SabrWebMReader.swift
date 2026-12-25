@@ -63,6 +63,22 @@ enum SabrWebMReader {
             throw SabrMalformedCompressedMedia.mediaFragment
         }
 
+        if softwareVP9 {
+            let frame = media.firstKeyframe
+            let width = max(track.width, frame?.width ?? 0)
+            let height = max(track.height, frame?.height ?? 0)
+            guard SabrVP9SoftwarePolicy.supportsDimensions(width: width, height: height)
+            else { throw SabrFailure.unsupported("libvpx: unsupported WebM dimensions") }
+            if let fps = SabrVP9SoftwarePolicy.measuredFPS(track: track, media: media),
+               !SabrVP9SoftwarePolicy.supportsFrameRate(fps, width: width, height: height) {
+                #if DEBUG
+                NSLog("TypeType VP9 LIBVPX rejected rate=%.3f size=%dx%d maxFPS=%d",
+                      fps, width, height, SabrVP9SoftwarePolicy.maximumFPS(width: width, height: height))
+                #endif
+                throw SabrFailure.unsupported("libvpx: WebM frame rate exceeds experimental limit")
+            }
+        }
+
         let allowSoftware = UserDefaults.standard.bool(forKey: "typetype.allowSoftwareDecode")
         let formatKey = "\(softwareVP9 ? "vpx" : (allowSoftware ? "s" : "h")):\(key)" as NSString
         let format = try preparedFormat(track: track, media: media, bytes: bytes,
@@ -142,6 +158,11 @@ enum SabrWebMReader {
                 // CoreMedia carries the compressed access unit and metadata
                 // only. No VideoToolbox decoder/session is created here.
                 chosen = format
+                #if DEBUG
+                NSLog("TypeType VP9 LIBVPX FORMAT width=%d height=%d rate=%.3f",
+                      frame.width, frame.height,
+                      SabrVP9SoftwarePolicy.measuredFPS(track: track, media: media) ?? 0)
+                #endif
                 break
             }
             var diagnosticSample: CMSampleBuffer?

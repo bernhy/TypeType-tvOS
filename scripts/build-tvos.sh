@@ -115,6 +115,12 @@ if [[ "$INSTALL_ONLY" != true ]]; then
     echo "Falls das Xcode-Projekt fehlt: im Projektordner 'xcodegen generate' ausführen." >&2
     exit 1
   fi
+  if ! grep -Fq 'VP9Bridge.c' "$PROJECT_FILE/project.pbxproj" ||
+     ! grep -Fq 'SabrVP9SoftwareDecoder.swift' "$PROJECT_FILE/project.pbxproj"; then
+    echo "FEHLER: Xcode-Projekt stammt noch nicht aus dem libvpx-Testbranch." >&2
+    echo "Bitte zuerst 'xcodegen generate' ausfuehren." >&2
+    exit 1
+  fi
 fi
 if [[ "$INSTALL" == true ]]; then
   COMMANDS+=(xcrun security codesign)
@@ -331,6 +337,9 @@ if [[ "$INSTALL_ONLY" != true ]]; then
 
   echo "==> TypeTypeTV $CONFIG (Team $TEAM)"
   echo "==> Projekt: $PROJECT_DIR"
+  if command -v git >/dev/null 2>&1; then
+    echo "==> Git-Revision: $(git -C "$PROJECT_DIR" rev-parse --short HEAD)"
+  fi
   echo "==> Aktionen: ${ACTIONS[*]}"
   echo "==> Ziel: $DESTINATION"
 

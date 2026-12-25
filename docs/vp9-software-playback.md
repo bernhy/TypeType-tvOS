@@ -16,6 +16,9 @@ The upstream BSD license and patent grant are bundled with the app.
   still tries hardware first.
 - Initially: profile 0, SDR 8-bit 4:2:0 WebM, at most 3840x2160 at 30 fps,
   or up to 2560x1440 at 60 fps; fixed 1/2 libvpx threads according to size/rate.
+  Missing/zero bootstrap FPS (or width) admits a provisional candidate. Real
+  WebM DefaultDuration or inferred visible-frame durations and keyframe
+  dimensions are validated before decoding; 4K50/60 is still rejected.
   Native hardware decoding is not subject to these experimental restrictions.
 - Compressed WebM packets retain block order and timestamps. A serial libvpx
   queue decodes them, including invisible reference/preroll packets. Visible
@@ -39,8 +42,10 @@ Regenerate once after switching branches (retain your local signing/project
 configuration as usual):
 
 ```sh
-xcodegen generate
-bash scripts/build-tvos.sh Debug install console
+git switch test/vp9-libvpx-playback
+git pull --ff-only
+git rev-parse --short HEAD
+xcodegen generate && bash scripts/build-tvos.sh Debug clean install console
 ```
 
 1. Verify native H.264 playback with software decode disabled.

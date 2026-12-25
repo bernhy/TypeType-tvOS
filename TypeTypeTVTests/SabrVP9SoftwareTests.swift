@@ -5,7 +5,7 @@ import XCTest
 @testable import TypeTypeTV
 
 final class SabrVP9SoftwareTests: XCTestCase {
-    private func video(_ itag: Int, width: Int, height: Int, fps: Int,
+    private func video(_ itag: Int, width: Int?, height: Int, fps: Int?,
                        codec: String = "vp09.00.51.08", mime: String = "video/webm") -> SabrBootstrap.Video {
         SabrBootstrap.Video(itag: itag, codec: codec, mimeType: mime, width: width,
             height: height, fps: fps, bitrate: 4_000_000, deliveryMethod: "sabr")
@@ -19,7 +19,12 @@ final class SabrVP9SoftwareTests: XCTestCase {
             video(4, width: 1920, height: 1080, fps: 30, codec: "vp09.02.51.10"),
             video(5, width: 1920, height: 1080, fps: 30, mime: "video/mp4"),
             video(6, width: 3840, height: 1920, fps: 25),
-            video(7, width: 1920, height: 1080, fps: 60)
+            video(7, width: 1920, height: 1080, fps: 60),
+            video(247, width: 1280, height: 720, fps: nil, codec: "vp9"),
+            video(271, width: 2560, height: 1440, fps: 0, codec: "vp9"),
+            video(313, width: nil, height: 2160, fps: nil, codec: "vp9"),
+            video(8, width: 3840, height: 2160, fps: 60, codec: "vp9"),
+            video(9, width: 1280, height: 720, fps: nil, codec: "vp09.02.51.10")
         ]
         let stream = SabrBootstrap(id: nil, hlsUrl: nil, isLive: nil,
             videoOnlyStreams: videos, audioStreams: [
@@ -31,14 +36,27 @@ final class SabrVP9SoftwareTests: XCTestCase {
             Set(HardwareCodec.candidates(from: stream, allowSoftware: software,
                 hardwareSupported: { _ in hardware }, softwareVP9Available: library).map(\.video.itag))
         }
-        XCTAssertEqual(itags(hardware: false, software: true), [1, 3, 6, 7])
+        XCTAssertEqual(itags(hardware: false, software: true), [1, 3, 6, 7, 247, 271, 313])
         XCTAssertEqual(itags(hardware: false, software: false), [])
         XCTAssertEqual(itags(hardware: false, software: true, library: false), [])
-        XCTAssertEqual(itags(hardware: true, software: false), Set(1...7))
+        XCTAssertEqual(itags(hardware: true, software: false), Set(videos.map(\.itag)))
         XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[0]), 2)
         XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[2]), 2)
         XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[6]), 1)
         XCTAssertEqual(SabrVP9SoftwarePolicy.surfaceLimit(width: 3840, height: 2160), 12)
+        XCTAssertEqual(SabrVP9SoftwarePolicy.threads(for: videos[8]), 2)
+    }
+
+    func testRealWebMTimingLimits() throws {
+        let (initialization, fragment) = try fixture()
+        let track = try SabrWebMDemuxer.track(in: initialization)
+        let media = try SabrWebMDemuxer.fragment(fragment, track: track)
+        XCTAssertEqual(try XCTUnwrap(SabrVP9SoftwarePolicy.measuredFPS(track: track, media: media)), 25, accuracy: 0.001)
+        XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(25, width: 3840, height: 1920))
+        XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(30.03, width: 3840, height: 2160))
+        XCTAssertTrue(SabrVP9SoftwarePolicy.supportsFrameRate(60, width: 2560, height: 1440))
+        XCTAssertFalse(SabrVP9SoftwarePolicy.supportsFrameRate(50, width: 3840, height: 2160))
+        XCTAssertFalse(SabrVP9SoftwarePolicy.supportsFrameRate(60, width: 3840, height: 2160))
     }
 
     // Three 64x64 synthetic red frames generated with FFmpeg/libvpx on
