@@ -1462,8 +1462,8 @@ final class SabrPlayerController: ObservableObject {
     private func logPrefixPhase(_ phase: String) {
         guard SabrConsoleDiagnostics.verbose else { return }
         let clockMs = playbackSeconds() * 1_000
-        NSLog("TypeType SABR PREFIX-BOUNDARY phase=%@ prefix=%d clockMs=%.1f audioAheadMs=%.1f videoAheadMs=%.1f epoch=%llu",
-              phase, audioDiagnostics.prefix, clockMs,
+        NSLog("TypeType SABR PREFIX-BOUNDARY phase=%@ prefix=%d videoPrefix=%d clockMs=%.1f audioAheadMs=%.1f videoAheadMs=%.1f epoch=%llu",
+              phase, audioDiagnostics.prefix, audioDiagnostics.videoPrefix, clockMs,
               Double(queuedAudioEndMs) - clockMs, Double(queuedVideoEndMs) - clockMs, playbackEpoch)
     }
 
@@ -1504,10 +1504,11 @@ final class SabrPlayerController: ObservableObject {
                 maxPollDelayMs = max(maxPollDelayMs, pollDelay)
                 if audioAhead <= SabrRendererHeadroom.criticalMilliseconds,
                    uptime - lastAudioCritical >= 0.5 {
-                    NSLog("TypeType SABR AUDIO-LOW-HEADROOM clockMs=%lld audioAheadMs=%lld videoAheadMs=%lld cacheAheadMs=%lld audioReady=%d prefix=%d audioDone=%d videoDone=%d pollDelayMs=%.1f",
+                    NSLog("TypeType SABR AUDIO-LOW-HEADROOM clockMs=%lld audioAheadMs=%lld videoAheadMs=%lld cacheAheadMs=%lld audioReady=%d prefix=%d videoPrefix=%d audioDone=%d videoDone=%d pollDelayMs=%.1f",
                           clockMs, audioAhead, videoAhead, self.cachedThroughMs - clockMs,
                           self.audioRenderer.isReadyForMoreMediaData ? 1 : 0,
-                          self.audioDiagnostics.prefix, self.audioDiagnostics.audioFinished ? 1 : 0,
+                          self.audioDiagnostics.prefix, self.audioDiagnostics.videoPrefix,
+                          self.audioDiagnostics.audioFinished ? 1 : 0,
                           self.audioDiagnostics.videoFinished ? 1 : 0, pollDelay)
                     lastAudioCritical = uptime
                 }
@@ -1533,8 +1534,8 @@ final class SabrPlayerController: ObservableObject {
                       self.bufferingClockPaused ? 1 : 0,
                       Double(self.synchronizer.rate))
                 let audio = self.audioDiagnostics.takeInterval()
-                NSLog("TypeType SABR AUDIO-SUMMARY clockMs=%lld prefix=%d audioDone=%d videoDone=%d cacheAheadMs=%lld minAudioAheadMs=%lld minVideoAheadMs=%lld minSubmitLeadMs=%.1f clockValidBatches=%d batches=%d packets=%d waitMaxMs=%.1f lowLead=%d late=%d gaps=%d maxGapMs=%.3f overlaps=%d maxOverlapMs=%.3f readyFalse=%d pollDelayMaxMs=%.1f audioStatus=%d muted=%d",
-                      clockMs, self.audioDiagnostics.prefix,
+                NSLog("TypeType SABR AUDIO-SUMMARY clockMs=%lld prefix=%d videoPrefix=%d audioDone=%d videoDone=%d cacheAheadMs=%lld minAudioAheadMs=%lld minVideoAheadMs=%lld minSubmitLeadMs=%.1f clockValidBatches=%d batches=%d packets=%d waitMaxMs=%.1f lowLead=%d late=%d gaps=%d maxGapMs=%.3f overlaps=%d maxOverlapMs=%.3f readyFalse=%d pollDelayMaxMs=%.1f audioStatus=%d muted=%d",
+                      clockMs, self.audioDiagnostics.prefix, self.audioDiagnostics.videoPrefix,
                       self.audioDiagnostics.audioFinished ? 1 : 0, self.audioDiagnostics.videoFinished ? 1 : 0,
                       self.cachedThroughMs - clockMs, minAudioAhead, minVideoAhead,
                       audio.minLeadMs ?? -1, audio.clockValidBatches, audio.batches, audio.packets, audio.maxWaitMs,
@@ -3629,6 +3630,80 @@ final class SabrPlayerController: ObservableObject {
         } else {
             softwareDecoder = nil
         }
+        let endMs: Int64?
+        if let softwareDecoder, !isLivePlayback {
+            let prepared = SabrPreparedPrefixQueue<CMSampleBuffer>()
+            typealias ParserResult = Result<Int64?, Error>
+            endMs = try await withThrowingTaskGroup(of: ParserResult?.self) { group in
+                group.addTask {
+                    do {
+                        let end = try await self.prepareCachedWindows(
+                            mailbox: mailbox, service: service, choice: choice,
+                            start: start, presentationStartMs: presentationStartMs,
+                            cache: cache, softwareDecoder: softwareDecoder, prepared: prepared)
+                        await prepared.close()
+                        return .some(.success(end))
+                    } catch {
+                        // A parser/network error may occur in lookahead,
+                        // seconds before output reaches it. Drain already
+                        // validated prefixes before the original recovery.
+                        let cancelled = Task.isCancelled || error is CancellationError
+                        await prepared.close(discard: cancelled)
+                        if cancelled { throw error }
+                        return .some(.failure(error))
+                    }
+                }
+                group.addTask {
+                    try await self.feedPreparedPrefixes(
+                        prepared, track: .audio, startMs: presentationStartMs,
+                        softwareDecoder: softwareDecoder)
+                    return nil
+                }
+                group.addTask {
+                    try await self.feedPreparedPrefixes(
+                        prepared, track: .video, startMs: presentationStartMs,
+                        softwareDecoder: softwareDecoder)
+                    return nil
+                }
+                var parserResult: ParserResult?
+                do {
+                    while let result = try await group.next() {
+                        if let result { parserResult = result }
+                    }
+                } catch {
+                    // A renderer/decoder failure, seek or stop cancels every
+                    // participant and wakes suspended queue operations.
+                    group.cancelAll()
+                    throw error
+                }
+                try Task.checkCancellation()
+                guard let parserResult else {
+                    throw SabrFailure.stalled("prepared prefix parser ended without result")
+                }
+                return try parserResult.get()
+            }
+        } else {
+            endMs = try await prepareCachedWindows(
+                mailbox: mailbox, service: service, choice: choice,
+                start: start, presentationStartMs: presentationStartMs,
+                cache: cache, softwareDecoder: softwareDecoder, prepared: nil)
+        }
+        try Task.checkCancellation()
+        if let endMs {
+            try await finishDirectPlayback(endMs: endMs, start: start)
+        }
+    }
+
+    /// Demux and validate the same common A/V frontier as before. The first
+    /// playable prefix still starts both renderers synchronously; subsequent
+    /// VOD software prefixes go to the bounded, independent feeders.
+    private func prepareCachedWindows(
+        mailbox: SabrWindowMailbox, service: SabrService,
+        choice: SabrSelection, start: Int64, presentationStartMs: Int64,
+        cache: SabrFragmentCache, softwareDecoder: SabrVP9SoftwareDecoder?,
+        prepared: SabrPreparedPrefixQueue<CMSampleBuffer>?
+    ) async throws -> Int64? {
+        let softwareVP9 = softwareDecoder != nil
         var audioInit = Data()
         var videoInit = Data()
         var audioInitLocation = ""
@@ -3655,7 +3730,7 @@ final class SabrPlayerController: ObservableObject {
                                             videoItag: choice.video.itag,
                                             positionMs: start, stage: "decoder")
         while let response = try await mailbox.next(onWait: { [weak self] in
-            await self?.pauseForEmptyBufferIfNeeded()
+            await self?.pauseForMissingPreparedMedia(prepared)
         }) {
             try Task.checkCancellation()
             if isLivePlayback, let window = response.live, window.valid {
@@ -4033,7 +4108,7 @@ final class SabrPlayerController: ObservableObject {
                 try await enqueueReadyPrefix(
                     audio: &pendingAudio, video: &pendingVideo,
                     commonEndMs: coverage.safeEndMs, startMs: presentationStartMs,
-                    softwareDecoder: softwareDecoder
+                    softwareDecoder: softwareDecoder, prepared: prepared
                 )
             }
 
@@ -4042,56 +4117,116 @@ final class SabrPlayerController: ObservableObject {
             try await enqueueReadyPrefix(
                 audio: &pendingAudio, video: &pendingVideo,
                 commonEndMs: coverage.safeEndMs, startMs: presentationStartMs,
-                softwareDecoder: softwareDecoder
+                softwareDecoder: softwareDecoder, prepared: prepared
             )
 
             try Task.checkCancellation()
-            positionMs = coverage.safeEndMs
+            // The prepared queue advances positionMs on *joint feeder
+            // completion*, never on demux/parse completion.
+            if prepared == nil { positionMs = coverage.safeEndMs }
             if response.endOfStream == true {
-                guard isInitialized else {
-                    throw SabrFailure.invalidResponse(
-                        "SABR stream ended without playable audio/video startup"
-                    )
-                }
-                // A complete *network* window is not the same as fully
-                // presented media. Keep renderers running to the common A/V
-                // end before displaying the finished state.
-                let endMs = durationMs > 0 ? min(durationMs, coverage.safeEndMs) : coverage.safeEndMs
-                if isInitialized && endMs > start {
-                    // Data downloaded to disk does not prove that the audio
-                    // and video render clock is advancing. A renderer that
-                    // stops draining at EOS must recover, not wait forever.
-                    var drain = SabrEndDrainMonitor()
-                    while true {
-                        try Task.checkCancellation()
-                        let time = playbackSeconds()
-                        guard time.isFinite, time >= 0 else {
-                            throw SabrFailure.stalled("invalid media clock at end of stream")
-                        }
-                        if time * 1_000 >= Double(endMs) { break }
-                        if drain.isStalled(
-                            positionMs: Int64(min(time * 1_000, Double(Int64.max / 2))),
-                            paused: prefersPause
-                        ) {
-                            throw SabrFailure.stalled("media clock stalled before end of stream")
-                        }
-                        try await Task.sleep(nanoseconds: 100_000_000)
-                    }
-                    synchronizer.setRate(0, time: synchronizer.currentTime())
-                    isPlaying = false
-                    recordProgress(force: true)
-                }
-                TVPlaybackPresenceReporter.shared.stop(owner: presenceOwner)
-                presenceReported = false
-                state = TVL10n.value("player.end")
-                playbackFinished = true
-                refreshRemotePlayback()
-                return
+                // Both feeders drain all accepted prefixes before EOS is
+                // presented; this is a validated media end, not the disk edge.
+                return durationMs > 0 ? min(durationMs, coverage.safeEndMs) : coverage.safeEndMs
             }
-            state = TVL10n.value(
-                !isInitialized ? "player.buffering" :
-                    (prefersPause ? "player.paused" : "player.playing")
+            if prepared == nil {
+                state = TVL10n.value(
+                    !isInitialized ? "player.buffering" :
+                        (prefersPause ? "player.paused" : "player.playing")
+                )
+            } else if !isInitialized {
+                let nextState = TVL10n.value("player.buffering")
+                if state != nextState { state = nextState }
+            }
+        }
+        return nil
+    }
+
+    private func finishDirectPlayback(endMs: Int64, start: Int64) async throws {
+        guard isInitialized else {
+            throw SabrFailure.invalidResponse(
+                "SABR stream ended without playable audio/video startup"
             )
+        }
+        // A complete *network* window is not the same as fully
+        // presented media. Keep renderers running to the common A/V
+        // end before displaying the finished state.
+        if isInitialized && endMs > start {
+            // Data downloaded to disk does not prove that the audio
+            // and video render clock is advancing. A renderer that
+            // stops draining at EOS must recover, not wait forever.
+            var drain = SabrEndDrainMonitor()
+            while true {
+                try Task.checkCancellation()
+                let time = playbackSeconds()
+                guard time.isFinite, time >= 0 else {
+                    throw SabrFailure.stalled("invalid media clock at end of stream")
+                }
+                if time * 1_000 >= Double(endMs) { break }
+                if drain.isStalled(
+                    positionMs: Int64(min(time * 1_000, Double(Int64.max / 2))),
+                    paused: prefersPause
+                ) {
+                    throw SabrFailure.stalled("media clock stalled before end of stream")
+                }
+                try await Task.sleep(nanoseconds: 100_000_000)
+            }
+            synchronizer.setRate(0, time: synchronizer.currentTime())
+            isPlaying = false
+            recordProgress(force: true)
+        }
+        TVPlaybackPresenceReporter.shared.stop(owner: presenceOwner)
+        presenceReported = false
+        state = TVL10n.value("player.end")
+        playbackFinished = true
+        refreshRemotePlayback()
+    }
+
+    /// If the raw mailbox is temporarily empty but prepared prefixes remain,
+    /// the existing per-track feeders own progress. Only check for a missing
+    /// buffer when there is no prepared work left (same as the old serial path).
+    private func pauseForMissingPreparedMedia(_ prepared: SabrPreparedPrefixQueue<CMSampleBuffer>?) {
+        guard prepared?.isEmpty != false else { return }
+        pauseForEmptyBufferIfNeeded()
+    }
+
+    private func feedPreparedPrefixes(
+        _ prepared: SabrPreparedPrefixQueue<CMSampleBuffer>,
+        track: MP4TrackKind, startMs: Int64,
+        softwareDecoder: SabrVP9SoftwareDecoder
+    ) async throws {
+        while let batch = try await prepared.next(track) {
+            try Task.checkCancellation()
+            #if DEBUG
+            if SabrConsoleDiagnostics.verbose {
+                if track == .audio { audioDiagnostics.beginAudioPrefix() }
+                else { audioDiagnostics.beginVideoPrefix() }
+                let clockMs = playbackSeconds() * 1_000
+                NSLog("TypeType SABR PREFIX-FEED phase=begin id=%d track=%@ endMs=%lld batches=%d clockMs=%.1f audioAheadMs=%.1f videoAheadMs=%.1f",
+                      batch.id, track == .audio ? "audio" : "video", batch.endMs,
+                      batch.samples.count, clockMs, Double(queuedAudioEndMs) - clockMs,
+                      Double(queuedVideoEndMs) - clockMs)
+            }
+            #endif
+            if track == .audio {
+                try await feedNativeAudio(batch.samples, startMs: startMs)
+            } else {
+                try await feedNativeVideo(batch.samples, startMs: startMs,
+                                          softwareDecoder: softwareDecoder)
+            }
+            try Task.checkCancellation()
+            #if DEBUG
+            if SabrConsoleDiagnostics.verbose {
+                let clockMs = playbackSeconds() * 1_000
+                NSLog("TypeType SABR PREFIX-FEED phase=end id=%d track=%@ endMs=%lld clockMs=%.1f audioAheadMs=%.1f videoAheadMs=%.1f",
+                      batch.id, track == .audio ? "audio" : "video", batch.endMs,
+                      clockMs, Double(queuedAudioEndMs) - clockMs,
+                      Double(queuedVideoEndMs) - clockMs)
+            }
+            #endif
+            if let confirmedEnd = prepared.complete(track, id: batch.id) {
+                if confirmedEnd != positionMs { positionMs = confirmedEnd }
+            }
         }
     }
 
@@ -4103,7 +4238,8 @@ final class SabrPlayerController: ObservableObject {
     private func enqueueReadyPrefix(audio pendingAudio: inout [CMSampleBuffer],
                                     video pendingVideo: inout [CMSampleBuffer],
                                     commonEndMs: Int64, startMs: Int64,
-                                    softwareDecoder: SabrVP9SoftwareDecoder?) async throws {
+                                    softwareDecoder: SabrVP9SoftwareDecoder?,
+                                    prepared: SabrPreparedPrefixQueue<CMSampleBuffer>?) async throws {
         let audioCount = SabrSampleWindow.prefixCount(
             pendingAudio, endingBeforeMs: commonEndMs,
             allowCrossingAudioBatch: softwareDecoder != nil
@@ -4129,6 +4265,25 @@ final class SabrPlayerController: ObservableObject {
             videoReady = Array(videoPrefix[first...])
         } else {
             videoReady = Array(videoPrefix)
+        }
+        if let prepared, isInitialized {
+            let id = try await prepared.offer(audio: audioReady, video: videoReady,
+                                              endMs: commonEndMs)
+            try Task.checkCancellation()
+            #if DEBUG
+            if SabrConsoleDiagnostics.verbose {
+                let clockMs = playbackSeconds() * 1_000
+                NSLog("TypeType SABR PREFIX-PREPARED id=%d commonEndMs=%lld clockMs=%.1f audioAheadMs=%.1f videoAheadMs=%.1f audioBatches=%d videoPackets=%d outstanding=%d",
+                      id, commonEndMs, clockMs, Double(queuedAudioEndMs) - clockMs,
+                      Double(queuedVideoEndMs) - clockMs, audioReady.count,
+                      videoReady.count, prepared.outstandingCount)
+            }
+            #else
+            _ = id
+            #endif
+            pendingAudio.removeFirst(audioCount)
+            pendingVideo.removeFirst(videoCount)
+            return
         }
         #if DEBUG
         let prefixEpoch = playbackEpoch
@@ -4156,6 +4311,10 @@ final class SabrPlayerController: ObservableObject {
             logPrefixPhase("end")
         }
         #endif
+        try Task.checkCancellation()
+        // Synchronous startup: both feeders completed this common prefix
+        // before ownership passes to the independent queue workers.
+        if prepared != nil, positionMs != commonEndMs { positionMs = commonEndMs }
         pendingAudio.removeFirst(audioCount)
         pendingVideo.removeFirst(videoCount)
     }

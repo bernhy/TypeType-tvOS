@@ -360,3 +360,145 @@ actor SabrWindowMailbox {
         closed = true
     }
 }
+
+/// Bounded, event-driven handoff of *validated compressed* A/V prefixes.
+/// The software decoder's small pixel-buffer pool no longer determines when
+/// the next fragment can be demuxed, or when already prepared audio can feed.
+/// Only two prefixes may be outstanding (active + one lookahead); the parser
+/// can prepare one more while waiting for space. No decoded frames are stored.
+/// All three participants are scoped to one structured playback task group.
+@MainActor
+final class SabrPreparedPrefixQueue<Sample> {
+    struct Batch {
+        let id: Int
+        let endMs: Int64
+        let samples: [Sample]
+    }
+
+    private struct Entry {
+        let id: Int
+        let endMs: Int64
+        var audio: [Sample]?
+        var video: [Sample]?
+        var audioDone = false
+        var videoDone = false
+    }
+
+    private enum Waiter: Hashable {
+        case producer, audio, video
+    }
+
+    private let capacity: Int
+    private var entries: [Entry] = []
+    private var nextID = 0
+    private var closed = false
+    private var waiters: [Waiter: CheckedContinuation<Void, Never>] = [:]
+
+    init(capacity: Int = 2) {
+        self.capacity = max(1, capacity)
+    }
+
+    var isEmpty: Bool { entries.isEmpty }
+    var outstandingCount: Int { entries.count }
+
+    /// Backpressure counts prefixes until *both* feeders finish them, not
+    /// merely until their arrays have been claimed. Never drop media on full.
+    @discardableResult
+    func offer(audio: [Sample], video: [Sample], endMs: Int64) async throws -> Int {
+        while entries.count >= capacity && !closed {
+            try await wait(.producer)
+        }
+        try Task.checkCancellation()
+        guard !closed else { throw CancellationError() }
+        nextID += 1
+        let id = nextID
+        entries.append(Entry(id: id, endMs: endMs, audio: audio, video: video))
+        signal(.audio)
+        signal(.video)
+        return id
+    }
+
+    /// A single consumer for each track takes entries in FIFO order.
+    /// Empty track arrays still carry the shared completion boundary.
+    func next(_ track: MP4TrackKind) async throws -> Batch? {
+        let waiter: Waiter = track == .audio ? .audio : .video
+        while true {
+            try Task.checkCancellation()
+            if let index = entries.firstIndex(where: {
+                track == .audio ? $0.audio != nil : $0.video != nil
+            }) {
+                let samples = track == .audio ? entries[index].audio : entries[index].video
+                let batch = Batch(id: entries[index].id, endMs: entries[index].endMs,
+                                  samples: samples ?? [])
+                if track == .audio { entries[index].audio = nil }
+                else { entries[index].video = nil }
+                return batch
+            }
+            if closed { return nil }
+            try await wait(waiter)
+        }
+    }
+
+    /// The recovery cursor advances only after actual submission of the
+    /// contiguous common prefix, even if the parser or audio ran ahead.
+    func complete(_ track: MP4TrackKind, id: Int) -> Int64? {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return nil }
+        if track == .audio {
+            guard entries[index].audio == nil else { return nil }
+            entries[index].audioDone = true
+        } else {
+            guard entries[index].video == nil else { return nil }
+            entries[index].videoDone = true
+        }
+        var end: Int64?
+        while let first = entries.first, first.audioDone, first.videoDone {
+            end = first.endMs
+            entries.removeFirst()
+        }
+        if end != nil { signal(.producer) }
+        return end
+    }
+
+    /// Normal EOF drains outstanding work. An error discards unclaimed work;
+    /// structured task cancellation stops the active feeders before recovery.
+    func close(discard: Bool = false) {
+        closed = true
+        if discard { entries.removeAll() }
+        signal(.producer)
+        signal(.audio)
+        signal(.video)
+    }
+
+    private func signal(_ waiter: Waiter) {
+        waiters.removeValue(forKey: waiter)?.resume()
+    }
+
+    private func canProceed(_ waiter: Waiter) -> Bool {
+        if closed { return true }
+        switch waiter {
+        case .producer: return entries.count < capacity
+        case .audio: return entries.contains { $0.audio != nil }
+        case .video: return entries.contains { $0.video != nil }
+        }
+    }
+
+    private func wait(_ waiter: Waiter) async throws {
+        try Task.checkCancellation()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                // Recheck the condition at registration to avoid a lost
+                // wakeup if another participant progressed at an await.
+                // Cancellation can also arrive before registration.
+                if Task.isCancelled || canProceed(waiter) {
+                    continuation.resume()
+                } else {
+                    precondition(waiters[waiter] == nil)
+                    waiters[waiter] = continuation
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in self.signal(waiter) }
+        }
+        try Task.checkCancellation()
+    }
+}

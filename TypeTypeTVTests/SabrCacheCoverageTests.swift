@@ -525,3 +525,108 @@ final class SabrCacheCoverageTests: XCTestCase {
     }
 
 }
+
+/// Regression for the 360p/libvpx trace: new AAC starts at 9.984 s while
+/// the video feeder still owns the previous prefix. It must not wait for
+/// that feeder, and a prepared prefix is not yet a recovery checkpoint.
+final class SabrPreparedPrefixQueueTests: XCTestCase {
+    @MainActor
+    func testAudioCanAdvanceWhilePreviousVideoIsStillInFlight() async throws {
+        let queue = SabrPreparedPrefixQueue<Int>()
+        let first = try await queue.offer(audio: [1, 2], video: [10, 11], endMs: 9_985)
+        let video1 = try await queue.next(.video)
+        let audio1 = try await queue.next(.audio)
+        XCTAssertEqual(audio1?.samples, [1, 2])
+        XCTAssertEqual(video1?.samples, [10, 11])
+        XCTAssertNil(queue.complete(.audio, id: first))
+
+        let second = try await queue.offer(audio: [3, 4], video: [12], endMs: 16_016)
+        let audio2 = try await queue.next(.audio)
+        XCTAssertEqual(audio2?.id, second)
+        XCTAssertEqual(audio2?.samples, [3, 4])
+        XCTAssertNil(queue.complete(.audio, id: second))
+        XCTAssertEqual(queue.outstandingCount, 2)
+        // Audio has submitted both prefixes, but video is still on the first.
+        XCTAssertEqual(queue.complete(.video, id: first), 9_985)
+        XCTAssertEqual(queue.outstandingCount, 1)
+        let video2 = try await queue.next(.video)
+        XCTAssertEqual(video2?.id, second)
+        XCTAssertEqual(video2?.samples, [12])
+        XCTAssertEqual(queue.complete(.video, id: second), 16_016)
+        XCTAssertTrue(queue.isEmpty)
+    }
+
+    @MainActor
+    func testCapacityIncludesClaimedButUnfinishedWork() async throws {
+        let queue = SabrPreparedPrefixQueue<Int>(capacity: 1)
+        let first = try await queue.offer(audio: [1], video: [10], endMs: 5_000)
+        _ = try await queue.next(.audio)
+        _ = try await queue.next(.video)
+        // Owning the buffers is not a completion signal for the producer.
+        let waiting = Task { @MainActor in
+            try await queue.offer(audio: [2], video: [20], endMs: 10_000)
+        }
+        await Task.yield()
+        XCTAssertEqual(queue.outstandingCount, 1)
+        XCTAssertNil(queue.complete(.audio, id: first))
+        XCTAssertEqual(queue.outstandingCount, 1)
+        XCTAssertEqual(queue.complete(.video, id: first), 5_000)
+        let second = try await waiting.value
+        XCTAssertEqual(second, first + 1)
+        XCTAssertEqual(queue.outstandingCount, 1)
+        queue.close(discard: true)
+    }
+
+    @MainActor
+    func testEOFDrainsEveryTrackIncludingEmptyPrefixes() async throws {
+        let queue = SabrPreparedPrefixQueue<Int>()
+        let first = try await queue.offer(audio: [], video: [1], endMs: 5_000)
+        let second = try await queue.offer(audio: [2], video: [], endMs: 5_372)
+        queue.close()
+        let audio1 = try await queue.next(.audio)
+        XCTAssertEqual(audio1?.samples, [])
+        XCTAssertNil(queue.complete(.audio, id: first))
+        let audio2 = try await queue.next(.audio)
+        XCTAssertEqual(audio2?.samples, [2])
+        XCTAssertNil(queue.complete(.audio, id: second))
+        let noAudio = try await queue.next(.audio)
+        XCTAssertNil(noAudio)
+        let video1 = try await queue.next(.video)
+        XCTAssertEqual(video1?.samples, [1])
+        XCTAssertEqual(queue.complete(.video, id: first), 5_000)
+        let video2 = try await queue.next(.video)
+        XCTAssertEqual(video2?.samples, [])
+        XCTAssertEqual(queue.complete(.video, id: second), 5_372)
+        let noVideo = try await queue.next(.video)
+        XCTAssertNil(noVideo)
+        XCTAssertTrue(queue.isEmpty)
+    }
+
+    @MainActor
+    func testCancellationUnblocksEmptyConsumerAndFullProducer() async throws {
+        let empty = SabrPreparedPrefixQueue<Int>()
+        let consumer = Task { @MainActor in try await empty.next(.audio) }
+        await Task.yield()
+        consumer.cancel()
+        do {
+            _ = try await consumer.value
+            XCTFail("Cancelled empty consumer must throw")
+        } catch is CancellationError {}
+
+        let full = SabrPreparedPrefixQueue<Int>(capacity: 1)
+        _ = try await full.offer(audio: [1], video: [2], endMs: 2_000)
+        let producer = Task { @MainActor in
+            try await full.offer(audio: [3], video: [4], endMs: 4_000)
+        }
+        await Task.yield()
+        producer.cancel()
+        do {
+            _ = try await producer.value
+            XCTFail("Cancelled full producer must throw")
+        } catch is CancellationError {}
+        XCTAssertEqual(full.outstandingCount, 1)
+        full.close(discard: true)
+        let result = try await full.next(.video)
+        XCTAssertNil(result)
+    }
+}

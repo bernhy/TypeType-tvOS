@@ -43,6 +43,7 @@ struct SabrAudioFeedDiagnostics {
     }
 
     private(set) var prefix = 0
+    private(set) var videoPrefix = 0
     private(set) var audioFinished = true
     private(set) var videoFinished = true
     private var previousEndMs: Double?
@@ -51,8 +52,17 @@ struct SabrAudioFeedDiagnostics {
     private var lastDeadlineLog = -Double.infinity
 
     mutating func beginPrefix() {
+        beginAudioPrefix()
+        beginVideoPrefix()
+    }
+
+    mutating func beginAudioPrefix() {
         prefix += 1
         audioFinished = false
+    }
+
+    mutating func beginVideoPrefix() {
+        videoPrefix += 1
         videoFinished = false
     }
 

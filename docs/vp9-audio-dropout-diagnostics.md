@@ -101,3 +101,34 @@ pause/resume and network recovery as before.
 The follow-up on-device test reported no audible dropouts. The log showed
 no late submitted AAC batches, gaps or overlaps. The fix is retained
 unchanged while the diagnostics are made optional.
+
+
+## Follow-up: bounded preparation ahead of the renderer
+
+A different 360p VP9 video still produced audible glitches despite zero
+late batches, gaps or overlaps. The five noted events coincided with AAC
+fragment transitions; nearby submission lead was 132.6, 127.1, 142.9,
+286.3 and 101.3 ms. Several hundred seconds were already cached; decoder
+load was very low. A positive PTS lead does not establish sufficient
+internal audio-renderer headroom.
+
+The old independent feeders were concurrent *within* a common prefix,
+but the parser awaited both of them before reading the next fragment.
+For libvpx VOD only, retain synchronous startup/seek preroll and the
+existing validated common A/V frontier, then hand prepared compressed
+prefixes to independent FIFO audio and video feeders. Two prefixes may
+be outstanding (active plus one lookahead); the parser may prepare one
+additional prefix while waiting for capacity. No additional downloads,
+decoded-frame allocation, polling timer, changes to timestamps, or
+changes to the network-cache target are introduced. A recovery cursor
+moves only when both feeders complete a prefix. Parser failures drain
+already validated work; a decoder failure/seek/stop cancels the scoped
+task group, including suspended queue operations. EOS waits for both
+feeders before draining the presentation clock. Native hardware and live
+playback retain serial preparation.
+
+Verbose Debug adds PREFIX-PREPARED and PREFIX-FEED messages and distinguishes
+the audio and video prefix counters. Check that the next audio feed can
+begin before the previous video feed ends, and that minSubmitLeadMs and
+minAudioAheadMs no longer repeatedly approach 100–150 ms at AAC boundaries.
+Late A is still a missed-enqueue-deadline counter, not a glitch counter.

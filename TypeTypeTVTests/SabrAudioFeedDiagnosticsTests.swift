@@ -79,6 +79,23 @@ final class SabrAudioFeedDiagnosticsTests: XCTestCase {
         XCTAssertTrue(trace.videoFinished)
     }
 
+    func testPreparedAudioAndVideoHaveIndependentPrefixCounters() {
+        var trace = SabrAudioFeedDiagnostics()
+        trace.beginPrefix()
+        trace.finishAudio()
+        trace.beginAudioPrefix()
+        XCTAssertEqual(trace.prefix, 2)
+        XCTAssertEqual(trace.videoPrefix, 1)
+        XCTAssertFalse(trace.audioFinished)
+        XCTAssertFalse(trace.videoFinished)
+        trace.finishVideo()
+        XCTAssertTrue(trace.videoFinished)
+        XCTAssertFalse(trace.audioFinished)
+        trace.beginVideoPrefix()
+        XCTAssertEqual(trace.videoPrefix, 2)
+        XCTAssertFalse(trace.videoFinished)
+    }
+
     func testUnknownTimingAndPausedClockDoNotFabricateGapsOrLateAudio() {
         var trace = SabrAudioFeedDiagnostics()
         _ = trace.record(startMs: 0, endMs: 20, clockMs: nil,
