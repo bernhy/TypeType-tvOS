@@ -61,3 +61,30 @@ No stream, renderer, sample, clock, buffer, recovery or decoder policies are
 changed. The new measurements are compiled out of Release; Debug adds
 modest clock/PTS observations per audio batch, the existing polling task
 and bounded logs. Do not retain diagnostic defaults in main without review.
+
+## Confirmed on-device evidence and candidate fix
+
+The second run reported audible glitches at 16:43:06, 16:43:37, 16:43:47,
+16:44:08 and 16:44:13. At their associated prefix transitions, the next
+already-demuxed AAC batch had 33.1 ms, 44.7 ms, and 75.3 ms of lateness
+(first, second, fourth events), just 56.5 ms of lead (third), and 22.5 ms
+of lateness (fifth). Readiness waits were only 0.2–0.3 ms. No timestamp
+gaps/overlaps or unexpected flushes were logged.
+
+The strict tail-based prefix held an entire 16-packet AAC batch even
+though its first packet belonged to the common A/V interval. At 44.1 kHz
+the batch spans 371.52 ms, while software VP9 normally only has about
+250–320 ms of submitted video headroom. Waiting for the last video packet
+of a prefix before submitting the held audio therefore missed its PTS.
+
+Candidate fix: on the integrated VP9 software path only, allow the
+first complete audio batch whose first timestamp lies strictly before
+the common A/V end to cross that end. Admit at most one crossing batch,
+with a maximum measured span of 1 second to avoid unbounded lookahead on
+malformed timestamps. Do not copy, split or retime AAC. Leave strict
+video and hardware audio boundaries, common coverage, cache, seek,
+synchronizer and recovery policies unchanged. Regression tests exercise
+the packet indices from all five timings and exact-boundary exclusion.
+On-device verification is still required: all audible dropouts should
+disappear and AUDIO-SUMMARY late=0, with no gaps or overlaps. Test seeking,
+pause/resume and network recovery as before.

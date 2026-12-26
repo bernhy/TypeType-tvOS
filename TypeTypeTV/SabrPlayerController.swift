@@ -21,12 +21,19 @@ enum SabrProgressDisplay {
     }
 }
 
-/// Count compressed samples belonging to the media interval covered by
-/// BOTH tracks. Samples remain in original per-track decode order (including
-/// B-frames); the boundary is a prefix so we never reorder decode dependencies.
+/// Count compressed buffers belonging to the media interval covered by
+/// BOTH tracks. Preserve per-track decode order (including B-frames).
+/// The software VP9 path can additionally release one AAC buffer that
+/// straddles the boundary; its original timestamps still govern presentation.
 enum SabrSampleWindow {
+    // At most one existing AAC batch may cross the common end. Reject
+    // unexpectedly long/discontinuous batches rather than advancing the
+    // audio renderer arbitrarily far beyond validated video coverage.
+    private static let maximumCrossingAudioBatchSpanMs = 1_000.0
+
     static func prefixCount(_ samples: [CMSampleBuffer],
-                            endingBeforeMs edge: Int64) -> Int {
+                            endingBeforeMs edge: Int64,
+                            allowCrossingAudioBatch: Bool = false) -> Int {
         guard edge > 0 else { return 0 }
         var count = 0
         for sample in samples {
@@ -42,10 +49,35 @@ enum SabrSampleWindow {
             let dts = CMTimeGetSeconds(tail.decodeTimeStamp)
             let pts = CMTimeGetSeconds(tail.presentationTimeStamp)
             let time = dts.isFinite ? dts : pts
-            // Boundary is exclusive: an exact sample at 5.000s belongs to
-            // the NEXT A/V window, not the one ending at 5.000s.
-            guard time.isFinite, time * 1_000 < Double(edge) else { break }
-            count += 1
+            guard time.isFinite else { break }
+            if time * 1_000 < Double(edge) {
+                count += 1
+                continue
+            }
+            // Native video and hardware audio keep the strict tail-based
+            // boundary. A complete AAC batch (~372ms for 16 x 1024 samples
+            // at 44.1kHz) can otherwise end up withheld before a VP9 video
+            // segment boundary, even when the audio renderer is empty.
+            // Admit only the first crossing batch, never a batch beginning
+            // at/after the edge. Do not copy, split or retime the packet data.
+            if allowCrossingAudioBatch, sampleCount > 1 {
+                var head = CMSampleTimingInfo()
+                if CMSampleBufferGetSampleTimingInfo(
+                    sample, at: 0, timingInfoOut: &head
+                ) == noErr {
+                    let headDTS = CMTimeGetSeconds(head.decodeTimeStamp)
+                    let headPTS = CMTimeGetSeconds(head.presentationTimeStamp)
+                    let firstMs = (headDTS.isFinite ? headDTS : headPTS) * 1_000
+                    let durationMs = CMTimeGetSeconds(tail.duration) * 1_000
+                    let spanMs = time * 1_000 + durationMs - firstMs
+                    if firstMs.isFinite, firstMs < Double(edge),
+                       durationMs.isFinite, durationMs > 0,
+                       spanMs > 0, spanMs <= maximumCrossingAudioBatchSpanMs {
+                        count += 1
+                    }
+                }
+            }
+            break
         }
         return count
     }
@@ -3940,14 +3972,17 @@ final class SabrPlayerController: ObservableObject {
     }
 
     /// Submit the maximum verified common A/V prefix as soon as it exists.
-    /// Preserve excess samples until their matching other track arrives;
-    /// only the renderer owns the advancing presentation clock.
+    /// With software VP9, also release an already-demuxed AAC batch that
+    /// starts before the common end, to avoid starving the audio renderer
+    /// while video drains. Only the renderer owns the presentation clock;
+    /// shared coverage, seek and recovery boundaries are unchanged.
     private func enqueueReadyPrefix(audio pendingAudio: inout [CMSampleBuffer],
                                     video pendingVideo: inout [CMSampleBuffer],
                                     commonEndMs: Int64, startMs: Int64,
                                     softwareDecoder: SabrVP9SoftwareDecoder?) async throws {
         let audioCount = SabrSampleWindow.prefixCount(
-            pendingAudio, endingBeforeMs: commonEndMs
+            pendingAudio, endingBeforeMs: commonEndMs,
+            allowCrossingAudioBatch: softwareDecoder != nil
         )
         let videoCount = SabrSampleWindow.prefixCount(
             pendingVideo, endingBeforeMs: commonEndMs
