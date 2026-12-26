@@ -864,37 +864,50 @@ struct SabrPlayerView: View {
             Spacer()
             TimelineView(.periodic(from: .now, by: 1)) { _ in
                 VStack(spacing: 20) {
-                    HStack(spacing: 18) {
-                        Text(engine.state).font(.callout).lineLimit(1)
-                            .layoutPriority(1)
-                        let chapters = playableChapters
-                        if let index = TVChapterTimeline.index(in: chapters, at: playbackChapterPosition) {
-                            Text(TVL10n.formatted("player.chapterStatus", index + 1,
-                                chapters.count, chapters[index].title))
-                                .font(.system(size: 20, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.82))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                                .layoutPriority(-1)
+                    VStack(alignment: .trailing, spacing: 6) {
+                        let clockSeconds = hudShowDiagnostics ? engine.playbackSeconds() : 0
+                        if hudShowDiagnostics {
+                            let snapshot = engine.rendererHUDSnapshot(playbackSeconds: clockSeconds)
+                            HStack(spacing: 18) {
+                                Spacer(minLength: 0)
+                                Text(TVL10n.formatted("player.rendererAhead",
+                                    snapshot.audioAheadMs.map { String($0) } ?? "–",
+                                    snapshot.videoAheadMs.map { String($0) } ?? "–"))
+                                Text(TVL10n.formatted("player.audioLate", snapshot.lateAudioBatches))
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.8))
+                            .monospacedDigit()
+                            .lineLimit(1)
                         }
-                        Spacer(minLength: 0)
-                        if hudShowDiagnostics && engine.diskCacheBytes > 0 {
-                            Text(TVL10n.formatted("player.cache", engine.diskCacheBytes / 1_048_576))
-                                .font(.caption).foregroundStyle(.white.opacity(0.8))
-                            let aheadSeconds = max(0, Double(engine.cachedThroughMs) / 1_000
-                                                   - engine.playbackSeconds())
-                            Text(TVL10n.formatted("player.ahead", Int(aheadSeconds)))
-                                .font(.caption).foregroundStyle(.white.opacity(0.8))
-                            let audioAhead = max(0, Double(engine.cachedAudioThroughMs) / 1_000
-                                                 - engine.playbackSeconds())
-                            let videoRetained = max(0, Double(engine.retainedVideoThroughMs) / 1_000
-                                                    - engine.playbackSeconds())
-                            Text(verbatim: "A/V: \(Int(audioAhead))/\(Int(videoRetained)) s")
-                                .font(.caption).foregroundStyle(.white.opacity(0.8))
-                            let readyAhead = max(0, Double(engine.rendererReadyThroughMs) / 1_000
-                                                 - engine.playbackSeconds())
-                            Text(TVL10n.formatted("player.rendererAhead", Int(readyAhead)))
-                                .font(.caption).foregroundStyle(.white.opacity(0.8))
+                        HStack(spacing: 18) {
+                            Text(engine.state).font(.callout).lineLimit(1)
+                                .layoutPriority(1)
+                            let chapters = playableChapters
+                            if let index = TVChapterTimeline.index(in: chapters, at: playbackChapterPosition) {
+                                Text(TVL10n.formatted("player.chapterStatus", index + 1,
+                                    chapters.count, chapters[index].title))
+                                    .font(.system(size: 20, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.82))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .layoutPriority(-1)
+                            }
+                            Spacer(minLength: 0)
+                            if hudShowDiagnostics && engine.diskCacheBytes > 0 {
+                                Text(TVL10n.formatted("player.cache", engine.diskCacheBytes / 1_048_576))
+                                    .font(.caption).foregroundStyle(.white.opacity(0.8))
+                                let aheadSeconds = max(0, Double(engine.cachedThroughMs) / 1_000
+                                                       - clockSeconds)
+                                Text(TVL10n.formatted("player.ahead", Int(aheadSeconds)))
+                                    .font(.caption).foregroundStyle(.white.opacity(0.8))
+                                let audioAhead = max(0, Double(engine.cachedAudioThroughMs) / 1_000
+                                                     - clockSeconds)
+                                let videoRetained = max(0, Double(engine.retainedVideoThroughMs) / 1_000
+                                                        - clockSeconds)
+                                Text(TVL10n.formatted("player.cacheAV", Int(audioAhead), Int(videoRetained)))
+                                    .font(.caption).foregroundStyle(.white.opacity(0.8))
+                            }
                         }
                     }
                     HStack(spacing: 20) {
@@ -1226,7 +1239,11 @@ struct SabrPlayerView: View {
 
     private var playerRunningContent: some View {
         playerOverlaysContent
+        .onChange(of: hudShowDiagnostics, initial: true) { _, enabled in
+            engine.collectRendererHUDDiagnostics = enabled
+        }
         .task {
+            engine.collectRendererHUDDiagnostics = hudShowDiagnostics
             engine.start(api: api, video: video, initialBootstrap: initialBootstrap)
             TVSabrNowPlayingCenter.shared.activate(for: engine, video: video)
             reveal()

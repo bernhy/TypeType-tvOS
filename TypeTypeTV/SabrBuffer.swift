@@ -555,8 +555,10 @@ actor SabrFragmentCache {
             }
             if bytes != nil {
                 // This log deliberately excludes the session-scoped media URL.
+                #if DEBUG
                 NSLog("TypeType SABR CACHE integrity-failure expectedBytes=%d actualBytes=%d",
                       entry.count, bytes?.count ?? -1)
+                #endif
             }
             try? FileManager.default.removeItem(at: entry.file)
             entries[key] = nil

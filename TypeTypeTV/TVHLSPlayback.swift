@@ -250,8 +250,10 @@ final class TVHLSPlaybackController: ObservableObject {
         hasStarted = false
         let item = AVPlayerItem(url: url)
         player.replaceCurrentItem(with: item)
+        #if DEBUG
         NSLog("TypeType HLS start live=%d retry=%d",
               video.map { TVLiveStreamDisplayPolicy.isOngoing($0) } == true ? 1 : 0, retryCount)
+        #endif
         lastPositionMs = max(0, Int64(positionSeconds * 1_000))
         initialSeekFinished = positionSeconds == 0
 
@@ -295,10 +297,12 @@ final class TVHLSPlaybackController: ObservableObject {
             if item.status == .failed {
                 // Diagnose failed native live playback without logging signed
                 // manifest tokens, media URLs or upstream error bodies.
+                #if DEBUG
                 let ns = item.error as NSError?
                 let event = item.errorLog()?.events.last
                 NSLog("TypeType HLS failed domain=%@ code=%d status=%d",
                       ns?.domain ?? "unknown", ns?.code ?? 0, event?.errorStatusCode ?? 0)
+                #endif
                 let message = item.error?.localizedDescription ??
                     TVL10n.value("player.unavailable")
                 Task { @MainActor [weak self] in
@@ -430,14 +434,18 @@ final class TVHLSPlaybackController: ObservableObject {
                     playing: playing, deadlineReached: clock.now >= deadline) {
                 case .ready:
                     self.hasStarted = true
+                    #if DEBUG
                     NSLog("TypeType HLS started")
+                    #endif
                     return
                 case .timedOut:
+                    #if DEBUG
                     let ns = item.error as NSError?
                     let event = item.errorLog()?.events.last
                     NSLog("TypeType HLS startup timeout item=%d player=%d domain=%@ code=%d status=%d",
                           item.status.rawValue, self.player.timeControlStatus.rawValue,
                           ns?.domain ?? "none", ns?.code ?? 0, event?.errorStatusCode ?? 0)
+                    #endif
                     self.handleItemFailure(TVL10n.value("player.hlsStartupTimeout"), item: item)
                     return
                 case .waiting:

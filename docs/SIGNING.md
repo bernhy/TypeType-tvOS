@@ -42,6 +42,9 @@ Once the Apple account is configured in Xcode and the Apple TV is paired, copy `
 
 # Same for Debug, with live console output
 ./scripts/build-tvos.sh Debug install-only console
+
+# Opt-in detailed playback diagnosis (Debug only)
+./scripts/build-tvos.sh Debug install-only console verbose
 ```
 
 The build-and-install path resolves the `devicectl` identifier to the actual hardware UDID and allows Xcode to update signing profiles and register the selected device. After the seven-day Personal Team provisioning period, run the incremental build-and-install command again. A clean build is usually unnecessary. Xcode must still have a valid Apple account session, and a GUI sign-in may be necessary if it has expired.

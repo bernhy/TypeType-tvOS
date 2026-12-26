@@ -38,9 +38,6 @@ enum SabrVideoDecoderPreflight {
             outputCallback: nil, decompressionSessionOut: &session)
         let available = status == noErr && session != nil
         if let session { VTDecompressionSessionInvalidate(session) }
-        if !available {
-            NSLog("TypeType CODEC unavailable codec=%@ status=%d", codec, status)
-        }
         return available
         #endif
     }

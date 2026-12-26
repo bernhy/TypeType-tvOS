@@ -115,7 +115,7 @@ PY
 
 usage() {
   cat <<'USAGE'
-Verwendung: build-tvos.sh {Debug|Release} [clean] [install|install-only] [console]
+Verwendung: build-tvos.sh {Debug|Release} [clean] [install|install-only] [console] [verbose]
            build-tvos.sh prepare-libvpx (intern für XcodeGen)
 
   Debug / Release   Pflicht: Build-Konfiguration
@@ -123,6 +123,7 @@ Verwendung: build-tvos.sh {Debug|Release} [clean] [install|install-only] [consol
   install           Bauen, für Apple TV provisionieren, installieren und starten
   install-only      Vorhandene signierte App installieren und starten, ohne Build
   console           App mit Live-Konsole starten (install oder install-only)
+  verbose           Ausführliche SABR-Diagnose aktivieren (nur Debug mit console)
 
 Ohne Zusatzoptionen: nur bauen (und signieren), nicht installieren.
 Konfiguration: scripts/build-tvos.conf (Vorlage: scripts/build-tvos.conf.example)
@@ -156,12 +157,14 @@ CLEAN=false
 INSTALL=false
 INSTALL_ONLY=false
 CONSOLE=false
+VERBOSE=false
 for ARG in "$@"; do
   case "$ARG" in
     clean)   CLEAN=true ;;
     install) INSTALL=true ;;
     install-only) INSTALL=true; INSTALL_ONLY=true ;;
     console) CONSOLE=true ;;
+    verbose) VERBOSE=true ;;
     *) echo "FEHLER: Unbekannte Option: $ARG" >&2
        usage >&2
        exit 2 ;;
@@ -174,6 +177,11 @@ if [[ "$INSTALL_ONLY" == true && "$CLEAN" == true ]]; then
 fi
 if [[ "$CONSOLE" == true && "$INSTALL" != true ]]; then
   echo "FEHLER: console benötigt install oder install-only (z.B. Debug install-only console)." >&2
+  exit 2
+fi
+
+if [[ "$VERBOSE" == true && ( "$CONFIG" != Debug || "$CONSOLE" != true ) ]]; then
+  echo "FEHLER: verbose ist nur für Debug install console oder Debug install-only console verfügbar." >&2
   exit 2
 fi
 
@@ -493,11 +501,18 @@ fi
 
 if [[ "$CONSOLE" == true ]]; then
   echo "==> Starte $ACTUAL_APP_ID mit Live-Konsole (Strg+C zum Beenden der Anzeige) ..."
+  if [[ "$CONFIG" == Debug ]]; then
+    VERBOSE_VALUE=0
+    if [[ "$VERBOSE" == true ]]; then VERBOSE_VALUE=1; fi
+    CONSOLE_ENV="{\"OS_ACTIVITY_DT_MODE\":\"enable\",\"TYPETYPE_SABR_VERBOSE_DIAGNOSTICS\":\"$VERBOSE_VALUE\"}"
+  else
+    CONSOLE_ENV='{}'
+  fi
   xcrun devicectl device process launch \
     --device "$TV_ID" \
     --terminate-existing \
     --console \
-    --environment-variables '{"OS_ACTIVITY_DT_MODE":"enable"}' \
+    --environment-variables "$CONSOLE_ENV" \
     "$ACTUAL_APP_ID"
 else
   echo "==> Starte $ACTUAL_APP_ID ..."

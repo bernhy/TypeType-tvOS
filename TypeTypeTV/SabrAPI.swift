@@ -493,6 +493,7 @@ enum SabrAudioBitrateDiagnostics {
     }
 
     static func log(_ result: SabrBootstrap) {
+        #if DEBUG
         guard let audios = result.audioStreams, !audios.isEmpty else {
             NSLog("TypeType SABR AUDIO bootstrap tracks=0")
             return
@@ -503,6 +504,7 @@ enum SabrAudioBitrateDiagnostics {
             NSLog("TypeType SABR AUDIO itag=%d codec=%@ bitrateKbps=%@",
                   audio.itag, codec, bitrateLabel(audio.bitrate))
         }
+        #endif
     }
 }
 
@@ -741,7 +743,9 @@ final class SabrService: @unchecked Sendable {
             if !answer.ready, renewalFirstSeenAt == nil,
                SabrTokenRenewalWindowPolicy.shouldExtend(answer.blockedBy) {
                 renewalFirstSeenAt = Date()
+                #if DEBUG
                 NSLog("TypeType SABR WINDOW token-session-renewal waiting (bounded)")
+                #endif
             }
             if answer.ready {
                 guard answer.generation == generation,
@@ -754,16 +758,20 @@ final class SabrService: @unchecked Sendable {
                 // instruction to create a fresh playback session; it does
                 // not prove that the session token itself timed out.
                 // Only log known categories, never the raw terminalError.
+                #if DEBUG
                 NSLog("TypeType SABR SERVER recovery action=%@ state=%@ cause=%@",
                       SabrServerRecoveryDiagnostics.action(answer.recoveryAction),
                       SabrServerRecoveryDiagnostics.state(answer.status),
                       SabrServerRecoveryDiagnostics.category(answer.terminalError))
+                #endif
                 throw SabrFailure.expired
             }
             if let terminal = answer.terminalError {
+                #if DEBUG
                 NSLog("TypeType SABR SERVER terminal state=%@ cause=%@",
                       SabrServerRecoveryDiagnostics.state(answer.status),
                       SabrServerRecoveryDiagnostics.category(terminal))
+                #endif
                 throw SabrFailure.invalidResponse(terminal)
             }
             try await Task.sleep(nanoseconds: UInt64(min(2000, max(150, answer.retryAfterMs ?? 300))) * 1_000_000)
@@ -896,6 +904,7 @@ final class SabrService: @unchecked Sendable {
         let isMediaSegment = pathForError == "segment"
         let mediaStarted = Date()
         let mediaDeadline = mediaStarted.addingTimeInterval(25)
+        #if DEBUG
         // Never log URL, query parameters, session token or response body.
         // Media init is /<itag>/init; fragments are /<itag>/segment/<seq>.
         let mediaResource = isMediaSegment ? address.lastPathComponent : nil
@@ -909,6 +918,7 @@ final class SabrService: @unchecked Sendable {
             : -1
         let segmentSequence = isMediaSegment && !mediaIsInit
             ? Int(address.lastPathComponent) ?? -1 : -1
+        #endif
         var segmentPolls = 0
         var transportRetries = 0
         var didRefreshAuth = false
@@ -935,17 +945,21 @@ final class SabrService: @unchecked Sendable {
                     retries: transportRetries, error: transportError
                 ) {
                     transportRetries += 1
+                    #if DEBUG
                     NSLog("TypeType SABR TRANSPORT retry route=%@ attempt=%d reason=connection",
                           SabrEarlyTransportRetryPolicy.route(
                             method: method, path: pathForError) ?? "other",
                           transportRetries)
+                    #endif
                     try await Task.sleep(nanoseconds: delay)
                     continue
                 }
                 if !(error is CancellationError) {
+                    #if DEBUG
                     NSLog("TypeType SABR HTTP failure stage=%@ method=%@ status=0 kind=transport itag=%d seq=%d retries=%d polls=%d",
                           endpointStage, method, segmentItag, segmentSequence,
                           transportRetries, segmentPolls)
+                    #endif
                 }
                 throw transportError
             }
@@ -973,11 +987,11 @@ final class SabrService: @unchecked Sendable {
                 let fromHeader = SabrRetryAfter.seconds(http.value(forHTTPHeaderField: "Retry-After"))
                     .map { $0 * 1000 }
                 let delay = min(2_000, max(150, preparing?.retryAfterMs ?? fromHeader ?? 300))
+                #if DEBUG
                 let elapsedMs = Int(Date().timeIntervalSince(mediaStarted) * 1_000)
                 // One initial diagnostic, then periodic updates, then a
                 // definitive timeout. This distinguishes a slow network
                 // from the server never making a particular media seq ready.
-                #if DEBUG
                 if segmentPolls == 1 || segmentPolls.isMultiple(of: 10) {
                     NSLog("TypeType SABR SEGMENT pending itag=%d seq=%d polls=%d elapsedMs=%d retryMs=%d status=%@",
                           segmentItag, segmentSequence, segmentPolls, elapsedMs,
@@ -985,9 +999,11 @@ final class SabrService: @unchecked Sendable {
                 }
                 #endif
                 guard segmentPolls < 60 && Date() < mediaDeadline else {
+                    #if DEBUG
                     NSLog("TypeType SABR SEGMENT timeout itag=%d seq=%d polls=%d elapsedMs=%d status=%@",
                           segmentItag, segmentSequence, segmentPolls, elapsedMs,
                           String((preparing?.status ?? "unknown").prefix(32)))
+                    #endif
                     throw SabrFailure.stalled("SABR segment still preparing after retries")
                 }
                 try await Task.sleep(nanoseconds: UInt64(delay) * 1_000_000)
@@ -1005,10 +1021,12 @@ final class SabrService: @unchecked Sendable {
                    retries: transportRetries, status: http.statusCode
                ) {
                 transportRetries += 1
+                #if DEBUG
                 NSLog("TypeType SABR TRANSPORT retry route=%@ attempt=%d http=%d",
                       SabrEarlyTransportRetryPolicy.route(
                         method: method, path: pathForError) ?? "other",
                       transportRetries, http.statusCode)
+                #endif
                 try await Task.sleep(nanoseconds: delay)
                 continue
             }
@@ -1017,9 +1035,11 @@ final class SabrService: @unchecked Sendable {
                 // retries or auth refresh. A 404 here distinguishes a dead
                 // session from a missing init/fragment without exposing the
                 // signed URL or any upstream server payload.
+                #if DEBUG
                 NSLog("TypeType SABR HTTP failure stage=%@ method=%@ status=%d itag=%d seq=%d retries=%d polls=%d",
                       endpointStage, method, http.statusCode, segmentItag,
                       segmentSequence, transportRetries, segmentPolls)
+                #endif
                 throw TVServerErrorMapping.sabrError(
                     data: data, response: http, route: pathForError
                 )

@@ -1029,9 +1029,11 @@ struct PreferencesView: View {
             instanceInfo = info
             remote = settings
             if let remote {
+                #if DEBUG
                 NSLog("TypeType SETTINGS watchedThreshold loaded=%@ effective=%d",
                       remote.watchedThresholdPercent.map(String.init) ?? "missing",
                       remote.effectiveWatchedThresholdPercent)
+                #endif
                 TVContentPreferences.shared.apply(remote, api: api)
             }
         } catch {
@@ -1116,7 +1118,9 @@ struct PreferencesView: View {
         remoteSaving = true
         Task {
             do {
+                #if DEBUG
                 NSLog("TypeType SETTINGS watchedThreshold requested=%d", desired)
+                #endif
                 let response = try await api.setAccountSetting(
                     "watchedThresholdPercent", value: .integer(desired)
                 )

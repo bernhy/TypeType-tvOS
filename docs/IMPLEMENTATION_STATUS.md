@@ -44,7 +44,7 @@ The HLS startup poster is non-interactive, displays loading, and checks actual p
 
 ## Playback diagnostics
 
-Debug startup logs (`TypeType SABR STARTUP`) report bootstrap, session, audio/video queued, clock-start and display-readiness milestones; `-1` denotes a milestone not reached. Queued audio and display readiness are not guaranteed audible/visible output. Routine probes remain Debug-only, and high-frequency diagnostics are opt-in (`typetype.sabrVerboseDiagnostics`, default off). Actionable repair/failure/recovery records remain in Release. The 600/120 second VOD targets are bounded by server windows, combined track bitrate and the configured disk-cache cap; report contiguous overlapping audio/video availability, not merely requested buffer length.
+Debug startup logs (`TypeType SABR STARTUP`) report bootstrap, session, audio/video queued, clock-start and display-readiness milestones; `-1` denotes a milestone not reached. Queued audio and display readiness are not guaranteed audible/visible output. Routine probes remain Debug-only, and high-frequency diagnostics are opt-in (`typetype.sabrVerboseDiagnostics`, default off). Playback diagnostic logs, including repair/recovery traces and polling tasks, are compiled out of Release. Optional HUD diagnostics remain available in both builds and are independent of console logging. The 600/120 second VOD targets are bounded by server windows, combined track bitrate and the configured disk-cache cap; report contiguous overlapping audio/video availability, not merely requested buffer length.
 
 ### WebM/VP9 playback
 

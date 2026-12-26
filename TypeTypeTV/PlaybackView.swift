@@ -110,14 +110,20 @@ struct PlaybackView: View {
                 let options = HardwareCodec.candidates(from: bootstrap,
                     maxHeight: maximum, allowSoftware: mode.allowSystemSoftware,
                     allowIntegratedVP9: mode.allowIntegratedVP9)
+                #if DEBUG
                 NSLog("TypeType LIVE probe isLive=%d advertised=%d playable=%d",
                       bootstrap.isLive == true ? 1 : 0, bootstrap.videoOnlyStreams?.count ?? 0, options.count)
+                #endif
                 if bootstrap.isLive == true, !options.isEmpty {
                     liveBootstrap = bootstrap
                     return
                 }
             } catch is CancellationError { return }
-            catch { NSLog("TypeType LIVE SABR probe failed kind=%@", String(describing: type(of: error))) }
+            catch {
+                #if DEBUG
+                NSLog("TypeType LIVE SABR probe failed kind=%@", String(describing: type(of: error)))
+                #endif
+            }
         }
         let policy = TVStreamRecoveryPolicy()
         let started = Date()
@@ -129,9 +135,11 @@ struct PlaybackView: View {
                     throw TypeTypeError.unavailableFormat
                 }
                 guard !Task.isCancelled else { return }
+                #if DEBUG
                 NSLog("TypeType HLS manifest selected live=%d apiPath=%d",
                       TVLiveStreamDisplayPolicy.isOngoing(video) ? 1 : 0,
                       url.path == "/api/streams/hls-manifest" ? 1 : 0)
+                #endif
                 hlsMetadata = stream
                 hlsURL = url
                 return

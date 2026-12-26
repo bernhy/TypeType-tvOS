@@ -146,9 +146,11 @@ final class TVSabrNowPlayingCenter {
               ) else { return }
         let shouldPause = command.wantsPause(currentlyPaused: engine.userRequestedPause)
         if engine.setPaused(shouldPause) {
+            #if DEBUG
             NSLog("TypeType MEDIA remote=%@ intent=%@ paused=%d",
                   source == .system ? "system" : "siri",
                   shouldPause ? "pause" : "play", shouldPause ? 1 : 0)
+            #endif
             refresh(for: engine)
         }
     }

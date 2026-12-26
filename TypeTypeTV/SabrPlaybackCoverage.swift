@@ -175,10 +175,12 @@ struct SabrPlaybackCoverage {
         let tolerance = SabrMediaGapPolicy.toleranceMs(consecutive: consecutive)
         let toleratedEnd = end > Int64.max - tolerance ? Int64.max : end + tolerance
         if segment.startMs > end + min(Int64(250), Int64.max - end) {
+            #if DEBUG
             NSLog("TypeType SABR GAP stage=%@ track=%@ itag=%d lastEndMs=%lld nextStartMs=%lld nextDurationMs=%lld gapMs=%lld priorSeq=%d nextSeq=%d consecutive=%d",
                   stage, track, itag, end, segment.startMs,
                   segment.durationMs, segment.startMs - end,
                   lastSequence ?? -1, nextSequence ?? -1, consecutive ? 1 : 0)
+            #endif
         }
         guard segment.startMs <= toleratedEnd else {
             throw SabrFailure.invalidResponse("SABR segment gap before next media sample")

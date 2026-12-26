@@ -818,11 +818,13 @@ struct TVHomeSubscriptionsBaselineView: View {
                 finishResumeRoute(previous)
             }
             .onChange(of: focusedVideo) { _, current in
+                #if DEBUG
                 guard let transfer = focusTransfer else { return }
                 let targetIndex = visibleCardIDs.firstIndex(of: transfer.target) ?? -1
                 let actualIndex = current.flatMap { visibleCardIDs.firstIndex(of: $0) } ?? -1
                 NSLog("TypeType HOME FOCUS transfer target=%d actual=%d matched=%d",
                       targetIndex, actualIndex, current == transfer.target ? 1 : 0)
+                #endif
             }
             .onChange(of: recommendationPagingDemand(items: recommendationItems), initial: true) { _, cursor in
                 guard let cursor else { return }
@@ -908,7 +910,9 @@ struct TVHomeSubscriptionsBaselineView: View {
             // Only a replaced video uses the stable-button handover.
             // Do not reset focus or schedule a competing directional update.
             focusTransfer = nil
+            #if DEBUG
             NSLog("TypeType HOME FOCUS detail return preserved native button")
+            #endif
         } else {
             // Ordinary detail returns and an empty shelf retain their
             // existing explicit focus path.
@@ -949,7 +953,9 @@ struct TVHomeSubscriptionsBaselineView: View {
                 focusTransfer = nil
                 detailReturnCardID = target
                 railReturnCardID = target
+                #if DEBUG
                 NSLog("TypeType HOME FOCUS context watched preserved native button")
+                #endif
             }
         }
     }
@@ -966,7 +972,9 @@ struct TVHomeSubscriptionsBaselineView: View {
             if let preserved = preserveResumeOrigin(route.video,
                 originalOrder: route.originalOrder, remaining: remaining) {
                 target = preserved
+                #if DEBUG
                 NSLog("TypeType HOME FOCUS reused removed origin button for surviving neighbor")
+                #endif
             }
             resumeDetailShelfSnapshot = nil
         }
@@ -1165,10 +1173,12 @@ struct TVHomeSubscriptionsBaselineView: View {
             TVHomeReturnFocusPolicy.afterRemoving(id, previous: resumeOrderBeforeRemoval,
                                                   remaining: remaining)
             ?? remaining.first ?? firstCardID
+        #if DEBUG
         NSLog("TypeType HOME FOCUS removal oldIndex=%d targetIndex=%d remaining=%d",
               resumeOrderBeforeRemoval.firstIndex(of: id) ?? -1,
               target.flatMap { remaining.firstIndex(of: $0) } ?? -1,
               remaining.count)
+        #endif
         pendingResumeFocus = nil
         requestHomeFocus(target)
     }

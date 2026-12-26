@@ -1,4 +1,4 @@
-# Temporary VP9/audio dropout diagnostic branch
+# VP9/audio dropout diagnosis and regression testing
 
 On the oldest supported Apple TV 4K, AAC dropouts were reported during
 1440p25 VP9/libvpx playback on 2026-12-26. Video decode averaged roughly
@@ -18,12 +18,20 @@ is decoded off-main into NV12/P010 buffers before native presentation.
 
 Build **Debug**, not Release, and use the normal device console:
 
-    ./scripts/build-tvos.sh Debug install console
+    ./scripts/build-tvos.sh Debug install console verbose
 
-No extra launch arguments or app settings are required. The diagnostic
-branch automatically enables the existing 100 ms renderer probe
-(two-second summaries) for both native and integrated libvpx video.
-The high-frequency startup display probe remains opt-in.
+The detailed console trace (including the 100 ms renderer probe) is opt-in
+in Debug. Omit `verbose` for the regular Debug console. Xcode users can set
+`TYPETYPE_SABR_VERBOSE_DIAGNOSTICS=1` in the Debug launch environment.
+Release contains no app playback diagnostic logs or corresponding probe tasks.
+
+The existing optional OSD diagnostics now show `Cache A/V` in seconds,
+`Renderer A/V` in signed milliseconds (submitted media minus the playback
+clock), and `Late A`: batches submitted after their first PTS while the
+clock is running. This counter resets on playback/seek/recovery and when
+OSD diagnostics are toggled. It is not a count of heard glitches. With
+OSD diagnostics disabled no additional sample clock reads are needed
+(except when verbose Debug tracing is explicitly enabled).
 
 Play the same video from the beginning with VP9/libvpx and then with
 H.264 if offered. Keep the same audio track/itag; keep the volume and audio
@@ -57,10 +65,11 @@ from media-boundary effects. Capture the full console from start to stop.
 Submitted end timestamps are not the actual number of queued or audible
 samples. A renderer-internal dropout can happen despite healthy observed
 headroom, and the 100 ms monitor cannot catch every shorter event.
-No stream, renderer, sample, clock, buffer, recovery or decoder policies are
-changed. The new measurements are compiled out of Release; Debug adds
-modest clock/PTS observations per audio batch, the existing polling task
-and bounded logs. Do not retain diagnostic defaults in main without review.
+The verbose measurements are compiled out of Release and disabled by
+default in Debug; enabling them adds clock/PTS observations, polling and
+bounded logs. The HUD uses existing queue positions and its existing
+one-second update; its optional audio deadline counter requires only a
+clock and first-PTS read per audio batch, no per-video-frame measurement.
 
 ## Confirmed on-device evidence and candidate fix
 
@@ -88,3 +97,7 @@ the packet indices from all five timings and exact-boundary exclusion.
 On-device verification is still required: all audible dropouts should
 disappear and AUDIO-SUMMARY late=0, with no gaps or overlaps. Test seeking,
 pause/resume and network recovery as before.
+
+The follow-up on-device test reported no audible dropouts. The log showed
+no late submitted AAC batches, gaps or overlaps. The fix is retained
+unchanged while the diagnostics are made optional.

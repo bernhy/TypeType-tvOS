@@ -187,7 +187,7 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
                     continuation.resume(with: Result {
                         try autoreleasepool {
                             #if DEBUG
-                            let before = ProcessInfo.processInfo.systemUptime
+                            let before = SabrConsoleDiagnostics.verbose ? ProcessInfo.processInfo.systemUptime : 0
                             #endif
                             for packet in packets {
                                 if cancellation.isCancelled { throw CancellationError() }
@@ -197,8 +197,10 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
                                 }
                             }
                             #if DEBUG
-                            self.prerollPackets += packets.count
-                            self.prerollMs += (ProcessInfo.processInfo.systemUptime - before) * 1_000
+                            if SabrConsoleDiagnostics.verbose {
+                                self.prerollPackets += packets.count
+                                self.prerollMs += (ProcessInfo.processInfo.systemUptime - before) * 1_000
+                            }
                             #endif
                         }
                     })
@@ -298,7 +300,7 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
                 // No input consumed; retry when a renderer-held surface
                 // becomes free, even across a rapid seek.
                 #if DEBUG
-                waits += 1
+                if SabrConsoleDiagnostics.verbose { waits += 1 }
                 #endif
                 return .backpressure
             }
@@ -316,7 +318,7 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         }
         guard let context else { throw SabrFailure.unsupported("libvpx: missing decoder") }
         #if DEBUG
-        let before = ProcessInfo.processInfo.systemUptime
+        let before = SabrConsoleDiagnostics.verbose ? ProcessInfo.processInfo.systemUptime : 0
         #endif
         let result = TTVP9Decode(context, sample, pixelBuffer)
         guard result >= 0 else {
@@ -349,16 +351,18 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
             throw SabrFailure.unsupported("libvpx: image sample failed (\(status))")
         }
         #if DEBUG
-        let elapsed = (ProcessInfo.processInfo.systemUptime - before) * 1_000
-        frames += 1
-        totalDecodeMs += elapsed
-        maxDecodeMs = max(maxDecodeMs, elapsed)
-        if frames == 1 || frames % 120 == 0 {
-            NSLog("TypeType VP9 LIBVPX frames=%d avgDecodeCopyMs=%.2f maxMs=%.2f poolWaits=%d",
-                  frames, totalDecodeMs / Double(frames), maxDecodeMs, waits)
-        }
-        if frames == 1 {
-            NSLog("TypeType VP9 LIBVPX preroll packets=%d decodeMs=%.2f", prerollPackets, prerollMs)
+        if SabrConsoleDiagnostics.verbose {
+            let elapsed = (ProcessInfo.processInfo.systemUptime - before) * 1_000
+            frames += 1
+            totalDecodeMs += elapsed
+            maxDecodeMs = max(maxDecodeMs, elapsed)
+            if frames == 1 || frames % 120 == 0 {
+                NSLog("TypeType VP9 LIBVPX frames=%d avgDecodeCopyMs=%.2f maxMs=%.2f poolWaits=%d",
+                      frames, totalDecodeMs / Double(frames), maxDecodeMs, waits)
+            }
+            if frames == 1 {
+                NSLog("TypeType VP9 LIBVPX preroll packets=%d decodeMs=%.2f", prerollPackets, prerollMs)
+            }
         }
         #endif
         return .frame(output)

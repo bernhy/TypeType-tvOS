@@ -2,7 +2,19 @@
 import AVFoundation
 import Foundation
 
-/// Debug branch only. These observations measure submitted media, not
+/// Launch-time opt-in. The entire verbose diagnostic implementation is
+/// excluded from Release, even if a launch argument or default is set.
+enum SabrConsoleDiagnostics {
+    static let verbose: Bool = {
+        switch ProcessInfo.processInfo.environment["TYPETYPE_SABR_VERBOSE_DIAGNOSTICS"] {
+        case "1": return true
+        case "0": return false
+        default: return UserDefaults.standard.bool(forKey: "typetype.sabrVerboseDiagnostics")
+        }
+    }()
+}
+
+/// Debug builds only. These observations measure submitted media, not
 /// decoded/audible output. Nothing here changes the renderer's feed policy.
 struct SabrAudioFeedDiagnostics {
     static let discontinuityMs = 4.0
