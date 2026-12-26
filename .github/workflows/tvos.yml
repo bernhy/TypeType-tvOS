@@ -90,10 +90,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Run native contract/unit and tvOS UI tests
+        id: contract_ui
         run: |
           set -euo pipefail
-          # Three native-focus tests require separate XCTest sessions on tvOS 26.2.
-          # Keep them mandatory below; do not retry failures or loosen assertions.
+          # Native-focus tests with simulator-session sensitivity run once on
+          # fresh devices below. All remain mandatory; no retries or skipped checks.
           xcodebuild \
             -project TypeTypeTV.xcodeproj \
             -scheme TypeTypeTV \
@@ -104,10 +105,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             -resultBundlePath "$RUNNER_TEMP/typetype-tests.xcresult" \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelVideoFocusReturnsToSavedTileFromBothRails \
+            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelTileRestoresFocusAfterContextActionAndDirectPlayback \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testContentSettingsLeftFromSubnavigationRevealsMainSettings \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash \
             test
       - name: Verify focus regressions in independent tvOS XCTest sessions
+        # Still collect the independent focus results if the shared suite failed.
+        # Earlier build failures or cancellation must not start new simulators.
+        if: ${{ !cancelled() && (steps.contract_ui.outcome == 'success' || steps.contract_ui.outcome == 'failure') }}
         run: |
           set -euo pipefail
           # Separate XCTest processes on the same simulator still exhibited
@@ -128,6 +133,7 @@ jobs:
           failed=0
           for test_name in \
             testChannelVideoFocusReturnsToSavedTileFromBothRails \
+            testChannelTileRestoresFocusAfterContextActionAndDirectPlayback \
             testContentSettingsLeftFromSubnavigationRevealsMainSettings \
             testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash
           do

@@ -20,6 +20,51 @@ final class TypeTypeTVUITests: XCTestCase {
         return target.exists && target.hasFocus
     }
 
+    /// The focus engine can report a newly focused tile before its enclosing
+    /// scroll view stops moving. A long Select during that transition can be
+    /// discarded by the simulator's native context-menu interaction. Wait
+    /// for the *same* focused element and its geometry to settle; this is
+    /// test synchronization only, not a second remote press or app timer.
+    private func waitForSettledFocus(_ target: XCUIElement,
+                                     timeout: TimeInterval = 5) -> Bool {
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        var stableFrame: CGRect?
+        var stableSince: TimeInterval?
+        repeat {
+            let now = ProcessInfo.processInfo.systemUptime
+            if target.exists && target.hasFocus {
+                let frame = target.frame
+                if !frame.isEmpty && !frame.isNull && !frame.isInfinite {
+                    if stableFrame == frame, let stableSince {
+                        if now - stableSince >= 0.5 { return true }
+                    } else {
+                        stableFrame = frame
+                        stableSince = now
+                    }
+                } else {
+                    stableFrame = nil
+                    stableSince = nil
+                }
+            } else {
+                stableFrame = nil
+                stableSince = nil
+            }
+            Thread.sleep(forTimeInterval: 0.15)
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return false
+    }
+
+    private func attachAccessibilityHierarchy(_ app: XCUIApplication, name: String) {
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = name
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = name + "-Screenshot"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
     private func waitForAnyFocus(_ candidates: () -> [XCUIElement],
                                  timeout: TimeInterval = 5) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
@@ -761,14 +806,18 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertFalse(app.buttons["settings-group-playback"].exists)
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForLabel(focus, expected: "device.skip"))
-        // Traverse the actual native focus path through all device sections,
-        // including the readable hardware diagnostics, to the moved card.
+        // Traverse the actual native focus path through all device sections.
+        // On tvOS 26.2 menu Pickers expose their SwiftUI FocusState even
+        // when XCTest's button.hasFocus is false. Use the same probe as
+        // the adjacent resolution picker; otherwise the loop walks past
+        // the correctly focused decoder all the way to Reset.
         for _ in 0..<44 {
-            if software.exists && software.hasFocus { break }
+            if waitForLabel(focus, expected: "device.software", timeout: 0.25) { break }
             XCUIRemote.shared.press(.down)
         }
-        XCTAssertTrue(waitForFocus(software),
+        XCTAssertTrue(waitForLabel(focus, expected: "device.software"),
                       "Video quality must be reachable beneath hardware diagnostics")
+        XCTAssertTrue(software.exists)
         XCTAssertTrue(app.staticTexts["Videoqualität"].firstMatch.exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "TypeType-tvOS-Einstellungen-AppleTV-Videoqualitaet-DE"
@@ -1073,16 +1122,30 @@ final class TypeTypeTVUITests: XCTestCase {
 
         // Selecting a non-first channel exposes a wrong, geometrically
         // chosen secondary-rail focus rather than hiding it on channel A.
-        XCUIRemote.shared.press(.select, forDuration: 1.0)
+        // The previous Down starts a native scroll animation. Only send
+        // one long Select, after the intended tile is in its settled frame.
+        XCTAssertTrue(waitForSettledFocus(origin),
+                      "The source tile must remain focused as the grid scrolls")
+        XCUIRemote.shared.press(.select, forDuration: 1.5)
         let markWatched = app.buttons["Als angesehen markieren"]
-        XCTAssertTrue(waitForFocus(markWatched, timeout: 8))
+        guard waitForFocus(markWatched, timeout: 8) else {
+            attachAccessibilityHierarchy(app, name: "Channel first context menu")
+            XCTFail("A single long Select on the settled tile must open and focus Mark Watched")
+            return
+        }
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(waitForFocus(origin, timeout: 8),
                       "The context action must return directly to its source card")
-        XCUIRemote.shared.press(.select, forDuration: 1.0)
+        // Likewise, don't start the next long press during the native menu
+        // dismissal transition. The original exact-focus assertion stays.
+        XCTAssertTrue(waitForSettledFocus(origin))
+        XCUIRemote.shared.press(.select, forDuration: 1.5)
         let markUnwatched = app.buttons["Als ungesehen markieren"]
-        XCTAssertTrue(markUnwatched.waitForExistence(timeout: 8),
-                      "The actual watched mutation must have completed")
+        guard markUnwatched.waitForExistence(timeout: 8) else {
+            attachAccessibilityHierarchy(app, name: "Channel second context menu")
+            XCTFail("The actual watched mutation must have completed")
+            return
+        }
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(waitForFocus(origin))
 
