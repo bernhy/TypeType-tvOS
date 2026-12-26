@@ -332,6 +332,8 @@ final class SabrPlayerController: ObservableObject {
     private var startupDisplayProbeTask: Task<Void, Never>?
     private var codecDisplayProbeTask: Task<Void, Never>?
     private var rendererProbeTask: Task<Void, Never>?
+    private var audioDiagnostics = SabrAudioFeedDiagnostics()
+    private var audioFlushObserver: SabrAudioFlushObserver?
     private var maxVideoDeliveryMs = 0
     private var lateVideoSamples = 0
     private var videoSamplesDelivered = 0
@@ -385,6 +387,9 @@ final class SabrPlayerController: ObservableObject {
         // A/V startup is gated by the actual first samples below.
         // Avoid a second implicit rate gate on tvOS after a seek.
         synchronizer.delaysRateChangeUntilHasSufficientMediaData = false
+        #if DEBUG
+        audioFlushObserver = SabrAudioFlushObserver(renderer: audioRenderer)
+        #endif
     }
 
     #if DEBUG
@@ -623,6 +628,9 @@ final class SabrPlayerController: ObservableObject {
         #endif
         synchronizer.setRate(0, time: synchronizer.currentTime())
         videoLayer.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
+        #if DEBUG
+        logAudioFlush(reason: "stop-or-restart")
+        #endif
         audioRenderer.flush()
         isInitialized = false
         hasQueuedFirstAudio = false
@@ -1128,6 +1136,9 @@ final class SabrPlayerController: ObservableObject {
             time: CMTime(value: targetMs, timescale: 1_000))
         videoLayer.sampleBufferRenderer.flush(removingDisplayedImage: false,
                                               completionHandler: nil)
+        #if DEBUG
+        logAudioFlush(reason: "fast-seek-or-handover")
+        #endif
         audioRenderer.flush()
         isInitialized = false
         hasQueuedFirstAudio = false
@@ -1296,7 +1307,13 @@ final class SabrPlayerController: ObservableObject {
     }
 
     func setSponsorMuted(_ muted: Bool) {
-        if audioRenderer.isMuted != muted { audioRenderer.isMuted = muted }
+        if audioRenderer.isMuted != muted {
+            #if DEBUG
+            NSLog("TypeType SABR AUDIO-MUTE muted=%d clockMs=%.1f epoch=%llu",
+                  muted ? 1 : 0, playbackSeconds() * 1_000, playbackEpoch)
+            #endif
+            audioRenderer.isMuted = muted
+        }
     }
 
     func playbackSeconds() -> Double {
@@ -1359,6 +1376,7 @@ final class SabrPlayerController: ObservableObject {
         spliceAwaitingVideoAfterMs = nil
         rendererReadyThroughMs = 0
         #if DEBUG
+        audioDiagnostics = SabrAudioFeedDiagnostics()
         maxVideoDeliveryMs = 0
         lateVideoSamples = 0
         videoSamplesDelivered = 0
@@ -1368,17 +1386,34 @@ final class SabrPlayerController: ObservableObject {
     }
 
     #if DEBUG
+    private func logAudioFlush(reason: String) {
+        NSLog("TypeType SABR AUDIO-FLUSH reason=%@ clockMs=%.1f audioQueuedMs=%lld rate=%.2f epoch=%llu",
+              reason, playbackSeconds() * 1_000, queuedAudioEndMs,
+              Double(synchronizer.rate), playbackEpoch)
+    }
+
+    private func logPrefixPhase(_ phase: String) {
+        let clockMs = playbackSeconds() * 1_000
+        NSLog("TypeType SABR PREFIX-BOUNDARY phase=%@ prefix=%d clockMs=%.1f audioAheadMs=%.1f videoAheadMs=%.1f epoch=%llu",
+              phase, audioDiagnostics.prefix, clockMs,
+              Double(queuedAudioEndMs) - clockMs, Double(queuedVideoEndMs) - clockMs, playbackEpoch)
+    }
+
     /// Print measured renderer queue headroom *during* playback. Previous
     /// logs identified missing segment numbers but could not detect 100-500ms
     /// frame starvation with perfectly continuous fMP4 timestamps.
     private func startRendererProbe() {
-        guard UserDefaults.standard.bool(forKey: "typetype.sabrVerboseDiagnostics") else {
-            return
-        }
+        // This temporary DEBUG diagnostic branch enables the existing
+        // headroom probe for hardware and software playback alike.
         rendererProbeTask?.cancel()
         rendererProbeTask = Task { [weak self] in
             var lastSummary = ProcessInfo.processInfo.systemUptime
             var lastCritical = -Double.infinity
+            var lastAudioCritical = -Double.infinity
+            var lastPoll = lastSummary
+            var minAudioAhead = Int64.max
+            var minVideoAhead = Int64.max
+            var maxPollDelayMs = 0.0
             while !Task.isCancelled {
                 // A two-second snapshot can miss a 100-300ms glitch. Only
                 // sample more frequently in Debug; report on actual
@@ -1386,14 +1421,29 @@ final class SabrPlayerController: ObservableObject {
                 do { try await Task.sleep(nanoseconds: 100_000_000) }
                 catch { return }
                 guard let self, !Task.isCancelled else { return }
-                guard self.isInitialized, !self.prefersPause else { continue }
+                let uptime = ProcessInfo.processInfo.systemUptime
+                let pollDelay = max(0, (uptime - lastPoll) * 1_000 - 100)
+                lastPoll = uptime
+                guard self.isInitialized, !self.prefersPause,
+                      self.synchronizer.rate > 0, !self.bufferingClockPaused else { continue }
                 let seconds = self.playbackSeconds()
                 guard seconds.isFinite, seconds >= 0,
                       seconds < Double(Int64.max) / 1_000 else { continue }
                 let clockMs = Int64(seconds * 1_000)
                 let audioAhead = self.queuedAudioEndMs - clockMs
                 let videoAhead = self.queuedVideoEndMs - clockMs
-                let uptime = ProcessInfo.processInfo.systemUptime
+                minAudioAhead = min(minAudioAhead, audioAhead)
+                minVideoAhead = min(minVideoAhead, videoAhead)
+                maxPollDelayMs = max(maxPollDelayMs, pollDelay)
+                if audioAhead <= SabrRendererHeadroom.criticalMilliseconds,
+                   uptime - lastAudioCritical >= 0.5 {
+                    NSLog("TypeType SABR AUDIO-LOW-HEADROOM clockMs=%lld audioAheadMs=%lld videoAheadMs=%lld cacheAheadMs=%lld audioReady=%d prefix=%d audioDone=%d videoDone=%d pollDelayMs=%.1f",
+                          clockMs, audioAhead, videoAhead, self.cachedThroughMs - clockMs,
+                          self.audioRenderer.isReadyForMoreMediaData ? 1 : 0,
+                          self.audioDiagnostics.prefix, self.audioDiagnostics.audioFinished ? 1 : 0,
+                          self.audioDiagnostics.videoFinished ? 1 : 0, pollDelay)
+                    lastAudioCritical = uptime
+                }
                 if SabrRendererHeadroom.shouldReport(
                     audioAheadMs: audioAhead, videoAheadMs: videoAhead,
                     running: self.synchronizer.rate > 0,
@@ -1416,6 +1466,18 @@ final class SabrPlayerController: ObservableObject {
                       self.maxVideoReadyWaitMs, self.videoReadyWaits,
                       self.bufferingClockPaused ? 1 : 0,
                       Double(self.synchronizer.rate))
+                let audio = self.audioDiagnostics.takeInterval()
+                NSLog("TypeType SABR AUDIO-SUMMARY clockMs=%lld prefix=%d audioDone=%d videoDone=%d cacheAheadMs=%lld minAudioAheadMs=%lld minVideoAheadMs=%lld minSubmitLeadMs=%.1f clockValidBatches=%d batches=%d packets=%d waitMaxMs=%.1f lowLead=%d late=%d gaps=%d maxGapMs=%.3f overlaps=%d maxOverlapMs=%.3f readyFalse=%d pollDelayMaxMs=%.1f audioStatus=%d muted=%d",
+                      clockMs, self.audioDiagnostics.prefix,
+                      self.audioDiagnostics.audioFinished ? 1 : 0, self.audioDiagnostics.videoFinished ? 1 : 0,
+                      self.cachedThroughMs - clockMs, minAudioAhead, minVideoAhead,
+                      audio.minLeadMs ?? -1, audio.clockValidBatches, audio.batches, audio.packets, audio.maxWaitMs,
+                      audio.lowLeadBatches, audio.lateBatches, audio.timestampGaps, audio.maxGapMs,
+                      audio.timestampOverlaps, audio.maxOverlapMs, audio.notReady,
+                      maxPollDelayMs, self.audioRenderer.status.rawValue, self.audioRenderer.isMuted ? 1 : 0)
+                minAudioAhead = Int64.max
+                minVideoAhead = Int64.max
+                maxPollDelayMs = 0
                 self.maxVideoDeliveryMs = 0
                 self.lateVideoSamples = 0
                 self.videoSamplesDelivered = 0
@@ -2087,6 +2149,9 @@ final class SabrPlayerController: ObservableObject {
                     }
                     activeMailbox = nil
                     await videoLayer.sampleBufferRenderer.flush(removingDisplayedImage: true)
+                    #if DEBUG
+                    logAudioFlush(reason: "alternate-format")
+                    #endif
                     audioRenderer.flush()
                     synchronizer.setRate(
                         0, time: CMTime(value: playbackStart, timescale: 1_000)
@@ -2934,6 +2999,9 @@ final class SabrPlayerController: ObservableObject {
                 guard !Task.isCancelled, playbackEpoch == consumeEpoch else {
                     throw CancellationError()
                 }
+                #if DEBUG
+                logAudioFlush(reason: "session-recovery")
+                #endif
                 audioRenderer.flush()
                 playbackPositionMs = restartPosition
                 isInitialized = false
@@ -3541,7 +3609,7 @@ final class SabrPlayerController: ObservableObject {
                 #endif
                 let sequence = Int(URL(string: segment.url)?.lastPathComponent ?? "")
                 #if DEBUG
-                if readMs >= 200 {
+                if readMs >= 40 {
                     let now = Int64(max(0, playbackSeconds() * 1_000))
                     NSLog("TypeType SABR DEMUX track=audio seq=%d elapsedMs=%d samples=%d clockMs=%lld audioAheadMs=%lld videoAheadMs=%lld",
                           sequence ?? -1, readMs, rawSamples.count, now,
@@ -3604,10 +3672,10 @@ final class SabrPlayerController: ObservableObject {
                 }
                 let actualEnd = SabrSampleTimingProbe.actualEndMs(samples)
                 #if DEBUG
-                if let previousSampleEnd,
-                   let sampleStartMs = SabrSampleTimingProbe.actualStartMs(samples) {
+                let actualSampleStart = SabrSampleTimingProbe.actualStartMs(samples)
+                if let previousSampleEnd, let sampleStartMs = actualSampleStart {
                     let delta = Double(sampleStartMs) - Double(previousSampleEnd)
-                    if abs(delta) > 12 {
+                    if abs(delta) > 4 {
                         NSLog("TypeType SABR AUDIO-BOUNDARY seq=%d previousEndMs=%lld actualStartMs=%lld deltaMs=%lld nativePreserved=%d rendererAudioAheadMs=%lld",
                               sequence ?? -1, previousSampleEnd, sampleStartMs,
                               Int64(delta.rounded()), keepNative ? 1 : 0,
@@ -3615,9 +3683,13 @@ final class SabrPlayerController: ObservableObject {
                     }
                 }
                 let integrity = SabrSampleIntegrity.inspect(samples)
+                NSLog("TypeType SABR AUDIO-FRAGMENT seq=%d nativeStartMs=%lld resolvedStartMs=%lld actualStartMs=%lld actualEndMs=%lld packets=%d batches=%d nativePreserved=%d",
+                      sequence ?? -1, nativeSampleStartMs ?? -1, resolved.startMs,
+                      actualSampleStart ?? -1, actualEnd ?? -1,
+                      integrity.totalSamples, samples.count, keepNative ? 1 : 0)
                 SabrSampleIntegrity.logAnomalies(
                     integrity, track: "audio", sequence: sequence,
-                    fragmentBytes: bytes.count, thresholdMs: 80
+                    fragmentBytes: bytes.count, thresholdMs: 4
                 )
                 recentAudioGap = (integrity.largestGap?.lengthMs ?? 0) >= 80
                     ? integrity.largestGap : nil
@@ -3710,7 +3782,7 @@ final class SabrPlayerController: ObservableObject {
                 #endif
                 let sequence = Int(URL(string: segment.url)?.lastPathComponent ?? "")
                 #if DEBUG
-                if readMs >= 200 {
+                if readMs >= 40 {
                     let now = Int64(max(0, playbackSeconds() * 1_000))
                     NSLog("TypeType SABR DEMUX track=video seq=%d elapsedMs=%d samples=%d clockMs=%lld audioAheadMs=%lld videoAheadMs=%lld",
                           sequence ?? -1, readMs, rawSamples.count, now,
@@ -3899,10 +3971,28 @@ final class SabrPlayerController: ObservableObject {
         } else {
             videoReady = Array(videoPrefix)
         }
+        #if DEBUG
+        let prefixEpoch = playbackEpoch
+        audioDiagnostics.beginPrefix()
+        let prefixClock = playbackSeconds() * 1_000
+        let audioFirst = audioReady.first.flatMap { SabrAudioFeedDiagnostics.sampleTimes($0).start }
+        let audioLast = audioReady.last.flatMap { SabrAudioFeedDiagnostics.sampleTimes($0).end }
+        let nextAudio = pendingAudio.dropFirst(audioCount).first.flatMap {
+            SabrAudioFeedDiagnostics.sampleTimes($0).start
+        }
+        NSLog("TypeType SABR PREFIX-BOUNDARY phase=begin prefix=%d commonEndMs=%lld clockMs=%.1f audioAheadMs=%.1f videoAheadMs=%.1f audioFirstMs=%.3f audioLastEndMs=%.3f nextHeldAudioMs=%.3f audioBatches=%d videoPackets=%d pendingAudioAfter=%d pendingVideoAfter=%d epoch=%llu",
+              audioDiagnostics.prefix, commonEndMs, prefixClock,
+              Double(queuedAudioEndMs) - prefixClock, Double(queuedVideoEndMs) - prefixClock,
+              audioFirst ?? -1, audioLast ?? -1, nextAudio ?? -1, audioCount, videoReady.count,
+              pendingAudio.count - audioCount, pendingVideo.count - videoCount, playbackEpoch)
+        #endif
         try await enqueueInterleaved(
             audio: audioReady, video: videoReady, startMs: startMs,
             softwareDecoder: softwareDecoder
         )
+        #if DEBUG
+        if playbackEpoch == prefixEpoch, !Task.isCancelled { logPrefixPhase("end") }
+        #endif
         pendingAudio.removeFirst(audioCount)
         pendingVideo.removeFirst(videoCount)
     }
@@ -3943,11 +4033,27 @@ final class SabrPlayerController: ObservableObject {
                                  startMs: Int64) async throws {
         for sample in buffers {
             try Task.checkCancellation()
+            #if DEBUG
+            let waitStarted = ProcessInfo.processInfo.systemUptime
+            #endif
             try await SabrNativeRendererReadiness.waitUntilReady(audioRenderer)
             try Task.checkCancellation()
             guard audioRenderer.status != .failed else {
+                #if DEBUG
+                let underlying = audioRenderer.error.map { $0 as NSError }
+                NSLog("TypeType SABR AUDIO-ERROR domain=%@ code=%d clockMs=%.1f",
+                      underlying?.domain ?? "unknown", underlying?.code ?? 0, playbackSeconds() * 1_000)
+                #endif
                 throw SabrFailure.stalled("native audio renderer failed")
             }
+            #if DEBUG
+            let submittedAt = ProcessInfo.processInfo.systemUptime
+            let runningClock = isInitialized && !prefersPause && !bufferingClockPaused && synchronizer.rate > 0
+            let clockMs = runningClock ? playbackSeconds() * 1_000 : nil
+            let audioBefore = queuedAudioEndMs
+            let videoBefore = queuedVideoEndMs
+            let ready = audioRenderer.isReadyForMoreMediaData
+            #endif
             audioRenderer.enqueue(sample)
             if let cutoff = spliceAwaitingAudioAfterMs,
                let end = SabrSampleTimingProbe.actualEndMs([sample]),
@@ -3964,7 +4070,37 @@ final class SabrPlayerController: ObservableObject {
             noteQueuedMedia(.audio, sample: sample)
             hasQueuedFirstAudio = true
             startDirectClockIfReady(at: startMs)
+            #if DEBUG
+            let times = SabrAudioFeedDiagnostics.sampleTimes(sample)
+            let waitedMs = (submittedAt - waitStarted) * 1_000
+            let observation = audioDiagnostics.record(
+                startMs: times.start, endMs: times.end, clockMs: clockMs,
+                waitMs: waitedMs, packets: CMSampleBufferGetNumSamples(sample),
+                ready: ready, uptime: submittedAt)
+            if observation.reportTiming {
+                NSLog("TypeType SABR AUDIO-PTS-GAP prefix=%d startMs=%.3f endMs=%.3f deltaMs=%+.3f clockMs=%.1f",
+                      audioDiagnostics.prefix, times.start ?? -1, times.end ?? -1,
+                      observation.deltaMs ?? 0, clockMs ?? -1)
+            }
+            if observation.reportDeadline, let clockMs {
+                NSLog("TypeType SABR AUDIO-ENQUEUE-LATE prefix=%d clockMs=%.1f startMs=%.3f endMs=%.3f leadMs=%.1f waitMs=%.1f audioAheadBeforeMs=%.1f videoAheadBeforeMs=%.1f cacheAheadMs=%.1f ready=%d late=%d",
+                      audioDiagnostics.prefix, clockMs, times.start ?? -1, times.end ?? -1,
+                      observation.leadMs ?? 0, waitedMs, Double(audioBefore) - clockMs,
+                      Double(videoBefore) - clockMs, Double(cachedThroughMs) - clockMs, ready ? 1 : 0,
+                      (observation.leadMs ?? 0) < 0 ? 1 : 0)
+                if waitedMs >= 40 {
+                    NSLog("TypeType SABR AUDIO-WAIT prefix=%d clockMs=%.1f elapsedMs=%.1f leadMs=%.1f ready=%d",
+                          audioDiagnostics.prefix, clockMs, waitedMs, observation.leadMs ?? 0, ready ? 1 : 0)
+                }
+            }
+            #endif
         }
+        #if DEBUG
+        if !Task.isCancelled {
+            audioDiagnostics.finishAudio()
+            logPrefixPhase("audio-done")
+        }
+        #endif
     }
 
     private func feedNativeVideo(_ buffers: [CMSampleBuffer],
@@ -4080,6 +4216,12 @@ final class SabrPlayerController: ObservableObject {
             }
             startDirectClockIfReady(at: startMs)
         }
+        #if DEBUG
+        if !Task.isCancelled {
+            audioDiagnostics.finishVideo()
+            logPrefixPhase("video-done")
+        }
+        #endif
     }
 
     /// The caller is the current playback consumer. An actual downgrade
@@ -4158,15 +4300,18 @@ final class SabrPlayerController: ObservableObject {
                   startMs)
         }
         startCodecDisplayProbe()
-        // The 100 ms renderer poll and 50 ms display poll are opt-in only.
-        // Ordinary Debug sessions retain failures without high-rate logging.
+        // Only this diagnostic branch automatically enables the 100 ms
+        // renderer probe. The more expensive startup display probe stays opt-in.
+        NSLog("TypeType SABR AUDIO-DIAGNOSTICS enabled=1 videoItag=%d audioItag=%d decoder=%@ epoch=%llu",
+              currentVideoItag ?? -1, currentAudioItag ?? -1,
+              usesSoftwareVP9 ? "libvpx" : "native", playbackEpoch)
+        startRendererProbe()
         if UserDefaults.standard.bool(forKey: "typetype.sabrVerboseDiagnostics") {
             if startupMetrics.elapsedMs(for: .clockStarted) == nil {
                 noteStartup(.clockStarted)
                 logStartup("clock-started")
                 startStartupDisplayProbe()
             }
-            startRendererProbe()
         }
         #endif
         state = TVL10n.value(
