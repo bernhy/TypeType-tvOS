@@ -27,9 +27,12 @@ Release contains no app playback diagnostic logs or corresponding probe tasks.
 
 The existing optional OSD diagnostics now show `Cache A/V` in seconds,
 `Renderer A/V` in signed milliseconds (submitted media minus the playback
-clock), and `Late A`: batches submitted after their first PTS while the
-clock is running. This counter resets on playback/seek/recovery and when
-OSD diagnostics are toggled. It is not a count of heard glitches. With
+clock), and `Late A/V`: audio batches and visible video frames submitted
+after their PTS while the clock is running. Video deadlines are checked
+after decoding/renderer waits, immediately before enqueue. Hidden frames
+and seek preroll are excluded. Both counters reset on playback/seek/recovery
+and when OSD diagnostics are toggled. Neither counts actual audible glitches
+or frames dropped internally by the Apple renderer. With
 OSD diagnostics disabled no additional sample clock reads are needed
 (except when verbose Debug tracing is explicitly enabled).
 
@@ -131,4 +134,5 @@ Verbose Debug adds PREFIX-PREPARED and PREFIX-FEED messages and distinguishes
 the audio and video prefix counters. Check that the next audio feed can
 begin before the previous video feed ends, and that minSubmitLeadMs and
 minAudioAheadMs no longer repeatedly approach 100–150 ms at AAC boundaries.
-Late A is still a missed-enqueue-deadline counter, not a glitch counter.
+Late A/V counts missed enqueue deadlines, not playback glitches. The verbose
+`RENDER` summary includes `lateVideo` (late visible frames in the interval).

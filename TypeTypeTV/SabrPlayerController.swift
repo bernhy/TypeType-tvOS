@@ -352,9 +352,13 @@ final class SabrPlayerController: ObservableObject {
     private var queuedVideoEndMs: Int64 = 0
     // No @Published updates or extra polling on either feed path.
     private var lateAudioBatches = 0
+    private var lateVideoFrames = 0
     var collectRendererHUDDiagnostics = false {
         didSet {
-            if oldValue != collectRendererHUDDiagnostics { lateAudioBatches = 0 }
+            if oldValue != collectRendererHUDDiagnostics {
+                lateAudioBatches = 0
+                lateVideoFrames = 0
+            }
         }
     }
 
@@ -363,7 +367,8 @@ final class SabrPlayerController: ObservableObject {
             clockSeconds: isInitialized ? playbackSeconds : nil,
             audioEndMs: hasQueuedFirstAudio ? queuedAudioEndMs : nil,
             videoEndMs: hasQueuedFirstVideo ? queuedVideoEndMs : nil,
-            lateAudioBatches: lateAudioBatches
+            lateAudioBatches: lateAudioBatches,
+            lateVideoFrames: lateVideoFrames
         )
     }
 
@@ -381,6 +386,7 @@ final class SabrPlayerController: ObservableObject {
     private var audioDiagnostics = SabrAudioFeedDiagnostics()
     private var audioFlushObserver: SabrAudioFlushObserver?
     private var videoSamplesDelivered = 0
+    private var lateVideoFramesInInterval = 0
     private var maxVideoReadyWaitMs = 0
     private var videoReadyWaits = 0
     #endif
@@ -1441,11 +1447,13 @@ final class SabrPlayerController: ObservableObject {
         queuedAudioEndMs = 0
         queuedVideoEndMs = 0
         lateAudioBatches = 0
+        lateVideoFrames = 0
         #if DEBUG
         spliceAwaitingAudioAfterMs = nil
         spliceAwaitingVideoAfterMs = nil
         audioDiagnostics = SabrAudioFeedDiagnostics()
         videoSamplesDelivered = 0
+        lateVideoFramesInInterval = 0
         maxVideoReadyWaitMs = 0
         videoReadyWaits = 0
         #endif
@@ -1527,10 +1535,10 @@ final class SabrPlayerController: ObservableObject {
                 }
                 guard uptime - lastSummary >= 2 else { continue }
                 lastSummary = uptime
-                NSLog("TypeType SABR RENDER clockMs=%lld audioAheadMs=%lld videoAheadMs=%lld audioQueuedMs=%lld videoQueuedMs=%lld delivered=%d videoWaitMaxMs=%d videoWaitCount=%d buffering=%d rate=%.2f",
+                NSLog("TypeType SABR RENDER clockMs=%lld audioAheadMs=%lld videoAheadMs=%lld audioQueuedMs=%lld videoQueuedMs=%lld delivered=%d lateVideo=%d videoWaitMaxMs=%d videoWaitCount=%d buffering=%d rate=%.2f",
                       clockMs, audioAhead, videoAhead, self.queuedAudioEndMs,
                       self.queuedVideoEndMs, self.videoSamplesDelivered,
-                      self.maxVideoReadyWaitMs, self.videoReadyWaits,
+                      self.lateVideoFramesInInterval, self.maxVideoReadyWaitMs, self.videoReadyWaits,
                       self.bufferingClockPaused ? 1 : 0,
                       Double(self.synchronizer.rate))
                 let audio = self.audioDiagnostics.takeInterval()
@@ -1546,6 +1554,7 @@ final class SabrPlayerController: ObservableObject {
                 minVideoAhead = Int64.max
                 maxPollDelayMs = 0
                 self.videoSamplesDelivered = 0
+                self.lateVideoFramesInInterval = 0
                 self.maxVideoReadyWaitMs = 0
                 self.videoReadyWaits = 0
             }
@@ -4386,7 +4395,7 @@ final class SabrPlayerController: ObservableObject {
             #endif
             audioRenderer.enqueue(sample)
             if collectRendererHUDDiagnostics, let clockMs,
-               SabrRendererHUDSnapshot.isLateAudioBatch(
+               SabrRendererHUDSnapshot.isLateSubmission(
                    firstPTSMs: CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sample)) * 1_000,
                    clockMs: clockMs
                ) {
@@ -4527,7 +4536,35 @@ final class SabrPlayerController: ObservableObject {
             } else {
                 rendered = sample
             }
+            // Measure after decoding and any renderer/pool wait, immediately
+            // before submission. No additional clock reads without diagnostics.
+            #if DEBUG
+            let verbose = SabrConsoleDiagnostics.verbose
+            let needsClock = collectRendererHUDDiagnostics || verbose
+            #else
+            let needsClock = collectRendererHUDDiagnostics
+            #endif
+            let lateFrame: Bool
+            if needsClock, isInitialized, !prefersPause, !bufferingClockPaused,
+               synchronizer.rate > 0 {
+                lateFrame = SabrRendererHUDSnapshot.isLateVideoFrame(
+                    presentationMs: CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(rendered)) * 1_000,
+                    clockMs: CMTimeGetSeconds(synchronizer.currentTime()) * 1_000,
+                    displayFromMs: startMs,
+                    isHidden: softwareDecoder == nil &&
+                        ((CMSampleBufferGetSampleAttachmentsArray(rendered,
+                            createIfNecessary: false) as? [NSDictionary])?.first?[kCMSampleAttachmentKey_DoNotDisplay] as? Bool == true)
+                )
+            } else {
+                lateFrame = false
+            }
             renderer.enqueue(rendered)
+            if lateFrame {
+                if collectRendererHUDDiagnostics { lateVideoFrames += 1 }
+                #if DEBUG
+                if verbose { lateVideoFramesInInterval += 1 }
+                #endif
+            }
             let sampleEndMs = SabrSampleTimingProbe.actualEndMs([sample])
             #if DEBUG
             if let cutoff = spliceAwaitingVideoAfterMs,

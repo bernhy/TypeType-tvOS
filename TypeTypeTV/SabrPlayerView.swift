@@ -873,7 +873,8 @@ struct SabrPlayerView: View {
                                 Text(TVL10n.formatted("player.rendererAhead",
                                     snapshot.audioAheadMs.map { String($0) } ?? "–",
                                     snapshot.videoAheadMs.map { String($0) } ?? "–"))
-                                Text(TVL10n.formatted("player.audioLate", snapshot.lateAudioBatches))
+                                Text(TVL10n.formatted("player.avLate",
+                                    snapshot.lateAudioBatches, snapshot.lateVideoFrames))
                             }
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.8))

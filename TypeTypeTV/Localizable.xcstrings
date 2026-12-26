@@ -11089,30 +11089,30 @@
         }
       }
     },
-    "player.audioLate": {
+    "player.avLate": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Late A: %d"
+            "value": "Late A/V: %d/%d"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Late A: %d"
+            "value": "Late A/V: %d/%d"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Audio tardif : %d"
+            "value": "A/V tardifs : %d/%d"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Audio tardío: %d"
+            "value": "A/V tardíos: %d/%d"
           }
         }
       }
@@ -17814,25 +17814,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt bei Aktivierung Codec, Auflösung, Cachegröße, Vorlauf, Cache A/V, Renderer A/V in Millisekunden und verspätet übergebene Audiopakete (Late A) im OSD an. Bei Deaktivierung bleiben Wiedergabestatus, Zeit und Pufferleiste sichtbar."
+            "value": "Zeigt bei Aktivierung Codec, Auflösung, Cachegröße, Vorlauf, Cache A/V, Renderer A/V in Millisekunden und verspätet übergebene Audiopakete und Videobilder (Late A/V) im OSD an. Bei Deaktivierung bleiben Wiedergabestatus, Zeit und Pufferleiste sichtbar."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When enabled, shows codec, resolution, cache size, ahead time, cache A/V, renderer A/V in milliseconds and late audio batches (Late A) in the OSD. When disabled, playback status, time and the buffer bar remain visible."
+            "value": "When enabled, shows codec, resolution, cache size, ahead time, cache A/V, renderer A/V in milliseconds and late audio batches and video frames (Late A/V) in the OSD. When disabled, playback status, time and the buffer bar remain visible."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Si activé, affiche codec, résolution, taille du cache, avance, cache A/V, tampon de rendu A/V en millisecondes et lots audio tardifs dans l’OSD. Sinon, l’état de lecture, le temps et la barre du tampon restent visibles."
+            "value": "Si activé, affiche codec, résolution, taille du cache, avance, cache A/V, tampon de rendu A/V en millisecondes et lots audio et images vidéo transmis en retard (A/V tardifs) dans l’OSD. Sinon, l’état de lecture, le temps et la barre du tampon restent visibles."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Al activar, muestra códec, resolución, tamaño de caché, tiempo adelantado, caché A/V, búfer de renderizado A/V en milisegundos y lotes de audio tardíos en el OSD. Al desactivar, el estado, tiempo y barra de búfer siguen visibles."
+            "value": "Al activar, muestra códec, resolución, tamaño de caché, tiempo adelantado, caché A/V, búfer de renderizado A/V en milisegundos y lotes de audio y fotogramas de vídeo entregados tarde (A/V tardíos) en el OSD. Al desactivar, el estado, tiempo y barra de búfer siguen visibles."
           }
         }
       }

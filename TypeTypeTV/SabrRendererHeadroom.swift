@@ -17,10 +17,12 @@ struct SabrRendererHUDSnapshot {
     let audioAheadMs: Int64?
     let videoAheadMs: Int64?
     let lateAudioBatches: Int
+    let lateVideoFrames: Int
 
     init(clockSeconds: Double?, audioEndMs: Int64?, videoEndMs: Int64?,
-         lateAudioBatches: Int) {
+         lateAudioBatches: Int, lateVideoFrames: Int) {
         self.lateAudioBatches = lateAudioBatches
+        self.lateVideoFrames = lateVideoFrames
         guard let clockSeconds, clockSeconds.isFinite, clockSeconds >= 0,
               clockSeconds < Double(Int64.max / 1_000) else {
             audioAheadMs = nil
@@ -33,9 +35,18 @@ struct SabrRendererHUDSnapshot {
     }
 
     /// A late submission is evidence of a missed enqueue deadline, not
-    /// proof that the listener actually heard a glitch.
-    static func isLateAudioBatch(firstPTSMs: Double, clockMs: Double) -> Bool {
+    /// proof of an audible glitch or dropped video frame.
+    static func isLateSubmission(firstPTSMs: Double, clockMs: Double) -> Bool {
         firstPTSMs.isFinite && clockMs.isFinite &&
             firstPTSMs >= 0 && clockMs >= 0 && firstPTSMs < clockMs
+    }
+
+    /// The attachment lookup is lazy: only check a potentially late,
+    /// displayable frame for a hidden reference/preroll flag.
+    static func isLateVideoFrame(presentationMs: Double, clockMs: Double,
+                                 displayFromMs: Int64, isHidden: @autoclosure () -> Bool) -> Bool {
+        presentationMs >= Double(displayFromMs) &&
+            isLateSubmission(firstPTSMs: presentationMs, clockMs: clockMs) &&
+            !isHidden()
     }
 }
