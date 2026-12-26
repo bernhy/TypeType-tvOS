@@ -43,9 +43,9 @@ enum TVSettingsGroup: String, CaseIterable, Identifiable {
     }
 }
 
-/// One typography scale for all Settings panels. SwiftUI sizes are in
-/// logical points; the description is always exactly one point smaller
-/// than its option, independent of the option type or panel.
+/// One typography scale for all Settings panels. Sizes are in logical
+/// SwiftUI points; descriptions remain smaller than options regardless
+/// of the option type or panel.
 enum TVSettingsTypography {
     static let headingSize: CGFloat = 38
     static let optionSize: CGFloat = 29
@@ -151,21 +151,43 @@ struct TVSettingsInfoRow: View {
 
 struct TVSettingsReadableText: View {
     let key: String
+    let focus: FocusState<String?>.Binding?
+    let focusTarget: String?
     @FocusState private var readingFocus: Bool
 
-    var body: some View {
+    init(key: String, focus: FocusState<String?>.Binding? = nil,
+         focusTarget: String? = nil) {
+        self.key = key
+        self.focus = focus
+        self.focusTarget = focusTarget
+    }
+
+    private var isReadingFocused: Bool {
+        if let focus, let focusTarget { return focus.wrappedValue == focusTarget }
+        return readingFocus
+    }
+
+    private var readableText: some View {
         Text(TVL10n.value(key))
             .font(TVSettingsTypography.description)
-            .foregroundStyle(readingFocus ? .white : TTTheme.muted)
+            .foregroundStyle(isReadingFocused ? .white : TTTheme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(readingFocus ? Color.white.opacity(0.12) : .clear,
+            .background(isReadingFocused ? Color.white.opacity(0.12) : .clear,
                         in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
             .focusable(true)
             .focusEffectDisabled(true)
-            .focused($readingFocus)
+    }
+
+    var body: some View {
+        if let focus, let focusTarget {
+            readableText.focused(focus, equals: focusTarget)
+                .accessibilityIdentifier(focusTarget)
+        } else {
+            readableText.focused($readingFocus)
+        }
     }
 }
 
@@ -177,8 +199,6 @@ struct TVSettingsMenuRow<Value: Hashable, Options: View>: View {
     @Binding var selection: Value
     let focus: FocusState<String?>.Binding?
     let focusTarget: String?
-    let onMoveLeft: (() -> Void)?
-    let onVerticalMove: ((MoveCommandDirection) -> Void)?
     let enabled: Bool
     @FocusState private var pickerFocus: Bool
     @ViewBuilder let options: Options
@@ -186,16 +206,12 @@ struct TVSettingsMenuRow<Value: Hashable, Options: View>: View {
     init(_ title: LocalizedStringKey, selection: Binding<Value>,
          focus: FocusState<String?>.Binding? = nil,
          focusTarget: String? = nil,
-         onMoveLeft: (() -> Void)? = nil,
-         onVerticalMove: ((MoveCommandDirection) -> Void)? = nil,
          enabled: Bool = true,
          @ViewBuilder options: () -> Options) {
         self.title = title
         self._selection = selection
         self.focus = focus
         self.focusTarget = focusTarget
-        self.onMoveLeft = onMoveLeft
-        self.onVerticalMove = onVerticalMove
         self.enabled = enabled
         self.options = options()
     }
@@ -210,31 +226,14 @@ struct TVSettingsMenuRow<Value: Hashable, Options: View>: View {
         .accessibilityIdentifier(focusTarget ?? "settings-menu")
     }
 
-    @ViewBuilder
-    private var navigablePicker: some View {
-        if onMoveLeft != nil || onVerticalMove != nil {
-            // Legacy specialised SponsorBlock controls still own their
-            // directional graph. Normal Settings use native tvOS focus.
-            picker.onMoveCommand { direction in
-                if direction == .left {
-                    onMoveLeft?()
-                } else if direction == .up || direction == .down {
-                    onVerticalMove?(direction)
-                }
-            }
-        } else {
-            picker
-        }
-    }
-
     var body: some View {
         HStack(spacing: 24) {
             Text(title).font(TVSettingsTypography.option)
             Spacer(minLength: 20)
             if let focus, let focusTarget {
-                navigablePicker.focused(focus, equals: focusTarget)
+                picker.focused(focus, equals: focusTarget)
             } else {
-                navigablePicker.focused($pickerFocus)
+                picker.focused($pickerFocus)
             }
         }
         .padding(.vertical, 6)

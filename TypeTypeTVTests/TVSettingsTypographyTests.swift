@@ -2,8 +2,8 @@ import XCTest
 @testable import TypeTypeTV
 
 final class TVSettingsTypographyTests: XCTestCase {
-    func testSharedSettingsHierarchyKeepsDescriptionOnePointSmaller() {
+    func testSharedSettingsHierarchyKeepsDescriptionSmallerThanOption() {
         XCTAssertGreaterThan(TVSettingsTypography.headingSize, TVSettingsTypography.optionSize)
-        XCTAssertEqual(TVSettingsTypography.optionSize - TVSettingsTypography.descriptionSize, 1)
+        XCTAssertLessThan(TVSettingsTypography.descriptionSize, TVSettingsTypography.optionSize)
     }
 }

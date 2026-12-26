@@ -6,7 +6,6 @@ import SwiftUI
 struct TVSponsorBlockSettingsView: View {
     let api: TypeTypeAPI
     let focus: FocusState<String?>.Binding
-    var onMoveLeft: () -> Void = {}
 
     @State private var settings: TVServerSettings?
     @State private var lastConfirmedSettings: TVServerSettings?
@@ -16,76 +15,23 @@ struct TVSponsorBlockSettingsView: View {
     @State private var lastWrite: Task<Void, Never>?
     @State private var writeGeneration = 0
     @State private var error: String?
-    @State private var pendingFocusMove: Task<Void, Never>?
-
-    /// tvOS's geometric Focus Engine would otherwise skip the global mode
-    /// (right-aligned Picker) and jump from Refresh into the categories.
-    /// One explicit ordering is shared by every remote-focusable control.
-    private var orderedFocusIDs: [String] {
-        ["sponsor.refresh", "sponsor.mode"] +
-        TVSponsorBlock.categories.map { "sponsor.category." + $0 } +
-        ["sponsor.minimum",
-         "sponsor.sponsorBlockShowCurrentSegment",
-         "sponsor.sponsorBlockShowChapters",
-         "sponsor.sponsorBlockShowFullVideoLabels",
-         "sponsor.sponsorBlockManualSkipOnFullVideo",
-         "sponsor.sponsorBlockSkipNonMusicOnlyOnMusicVideos",
-         "sponsor.sponsorBlockMuteInsteadOfSkip"]
-    }
-
-    private func moveFocus(from current: String, direction: MoveCommandDirection) {
-        guard let index = orderedFocusIDs.firstIndex(of: current) else { return }
-        let step: Int
-        if direction == .up { step = -1 }
-        else if direction == .down { step = 1 }
-        else { return }
-        let destination = index + step
-        guard orderedFocusIDs.indices.contains(destination) else { return }
-        let next = orderedFocusIDs[destination]
-        pendingFocusMove?.cancel()
-        // tvOS commits its geometrically chosen focus *after* onMoveCommand.
-        // One Task.yield() may run before that commit, causing the native
-        // engine to override the requested Picker with a category below it.
-        // Reassert once the native move has settled. A subsequent press
-        // cancels any outstanding transfer, so rapid remote input cannot
-        // replay an obsolete focus request.
-        pendingFocusMove = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(80))
-            guard !Task.isCancelled else { return }
-            focus.wrappedValue = next
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             TVSettingsCard("sponsor.title", summary: "settings.remoteSynced") {
-                ZStack(alignment: .topLeading) {
-                    Text("sponsor.lookupPrivacy")
-                        .font(TVSettingsTypography.description)
-                        .foregroundStyle(TTTheme.muted)
-                    #if DEBUG
-                    if api.origin.host == "preview.invalid" {
-                        // The native tvOS Picker renders its highlight, but
-                        // XCUIElement.hasFocus does not reliably expose it.
-                        // Assert the real SwiftUI FocusState in preview tests.
-                        Text(focus.wrappedValue ?? "none")
-                            .font(.system(size: 1))
-                            .foregroundStyle(.clear)
-                            .accessibilityIdentifier("sponsor-focus-state")
-                    }
-                    #endif
+                Text("sponsor.lookupPrivacy")
+                    .font(TVSettingsTypography.description)
+                    .foregroundStyle(TTTheme.muted)
+                // Match the native pickers' trailing focus axis, as in the
+                // Content panel. Up/Down, touch scrolling and Left all stay
+                // with the native focus engine, not a second focus graph.
+                HStack {
+                    Spacer(minLength: 0)
+                    Button("common.refresh") { Task { await reload() } }
+                        .buttonStyle(.bordered)
+                        .focused(focus, equals: "sponsor.refresh")
+                        .accessibilityIdentifier("sponsor-refresh")
                 }
-                Button("common.refresh") { Task { await reload() } }
-                    .buttonStyle(.bordered)
-                    .focused(focus, equals: "sponsor.refresh")
-                    .onMoveCommand { direction in
-                        if direction == .left {
-                            onMoveLeft()
-                        } else {
-                            moveFocus(from: "sponsor.refresh", direction: direction)
-                        }
-                    }
-                    .accessibilityIdentifier("sponsor-refresh")
                 if loading {
                     ProgressView("settings.remoteLoading")
                         .font(TVSettingsTypography.description)
@@ -175,34 +121,15 @@ struct TVSponsorBlockSettingsView: View {
             }
         }
         .task { await reload() }
-        .onDisappear { pendingFocusMove?.cancel() }
     }
 
     private func choice(_ title: String, current: String, focusID: String,
                         choices: [String], change: @escaping (String) -> Void) -> some View {
         TVSettingsMenuRow(
             LocalizedStringKey(title),
-            selection: Binding(
-                get: { current },
-                set: { selected in
-                    change(selected)
-                    // Only a genuine user selection may restore this Picker.
-                    // Bulk mode updates only update the Binding's getter.
-                    Task { @MainActor in
-                        await Task.yield()
-                        if focus.wrappedValue == focusID ||
-                           focus.wrappedValue == nil {
-                            focus.wrappedValue = focusID
-                        }
-                    }
-                }
-            ),
+            selection: Binding(get: { current }, set: change),
             focus: focus,
-            focusTarget: focusID,
-            onMoveLeft: onMoveLeft,
-            onVerticalMove: { direction in
-                moveFocus(from: focusID, direction: direction)
-            }
+            focusTarget: focusID
         ) {
             ForEach(choices, id: \.self) { option in
                 Text(optionLabel(option)).tag(option)
@@ -233,11 +160,7 @@ struct TVSponsorBlockSettingsView: View {
                     }
                 }
             ),
-            focus: focus, focusID: "sponsor." + field,
-            onMoveLeft: onMoveLeft,
-            onVerticalMove: { direction in
-                moveFocus(from: "sponsor." + field, direction: direction)
-            }
+            focus: focus, focusID: "sponsor." + field
         )
         TVSettingsHelpText(help)
     }

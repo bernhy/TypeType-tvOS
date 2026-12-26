@@ -104,12 +104,14 @@ struct PreferencesView: View {
                 .padding(.leading, 10)
                 #if DEBUG
                 .overlay(alignment: .topLeading) {
-                    if group == .device && api.origin.host == "preview.invalid" {
-                        // Picker highlights may not expose XCUIElement.hasFocus.
+                    if api.origin.host == "preview.invalid",
+                       group == .device || group == .content || group == .sponsor {
+                        // Keep the focus probe outside the scroll view. Native
+                        // picker highlights may not expose XCUIElement.hasFocus.
                         Text(focusedControl ?? "none")
                             .font(.system(size: 1))
                             .foregroundStyle(.clear)
-                            .accessibilityIdentifier("device-focus-state")
+                            .accessibilityIdentifier(group.rawValue + "-focus-state")
                     }
                 }
                 #endif
@@ -292,7 +294,7 @@ struct PreferencesView: View {
         }
     }
 
-    // Specialised SponsorBlock/Blocked subpanels retain their own exit action;
+    // Specialised Blocked and Account subpanels retain their boundary action;
     // the main Settings navigation does not call this during movement.
     @MainActor
     private func returnFocusToGroup() {
@@ -345,9 +347,7 @@ struct PreferencesView: View {
     private var groupContent: some View {
         switch group {
         case .sponsor:
-            TVSponsorBlockSettingsView(api: api,
-                                       focus: $focusedControl,
-                                       onMoveLeft: returnFocusToGroup)
+            TVSponsorBlockSettingsView(api: api, focus: $focusedControl)
         case .content: contentPanel
         case .blocked:
             TVBlockedSettingsView(api: api, focus: $focusedControl,
@@ -581,8 +581,12 @@ struct PreferencesView: View {
                 }
             }
             TVSettingsCard("settings.contentVisibilityNote") {
-                Text("settings.contentVisibilityNoteHelp")
-                    .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
+                // A native read-only focus target below DeArrow remains
+                // reachable even when all of its subordinate pickers are off.
+                TVSettingsReadableText(
+                    key: "settings.contentVisibilityNoteHelp",
+                    focus: $focusedControl, focusTarget: "content.visibilityNote"
+                )
             }
         }
     }

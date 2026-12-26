@@ -548,6 +548,15 @@ final class TypeTypeTVUITests: XCTestCase {
             XCTAssertTrue(choice.exists, "Disabled choice \(key) remains visible")
             XCTAssertFalse(choice.isEnabled, "Disabled choice \(key) must not activate")
         }
+        let focus = app.staticTexts["content-focus-state"]
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForLabel(focus, expected: "content.visibilityNote", timeout: 8),
+                      "Down must scroll to the final read-only note even with DeArrow disabled")
+        XCTAssertTrue(app.descendants(matching: .any)
+            .matching(identifier: "content.visibilityNote").firstMatch.exists)
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(master),
+                      "Up must return to the master switch, not a disabled picker")
     }
 
     func testSettingsDeviceRightOpensControlColumn() throws {
@@ -625,8 +634,6 @@ final class TypeTypeTVUITests: XCTestCase {
                       "Right from SponsorBlock must enter the content column")
         // The row exposes both a containing accessibility group and an
         // interactive tvOS Picker button. Only the button receives focus.
-        let mode = app.buttons["sponsor.mode"]
-        let firstCategory = app.buttons["sponsor.category.sponsor"]
         let focusedState = app.staticTexts["sponsor-focus-state"]
         XCTAssertTrue(focusedState.waitForExistence(timeout: 8))
         XCUIRemote.shared.press(.down)
@@ -650,6 +657,48 @@ final class TypeTypeTVUITests: XCTestCase {
         XCUIRemote.shared.press(.left)
         XCTAssertTrue(waitForFocus(sponsorGroup),
                       "Left must return to SponsorBlock in the settings rail")
+    }
+
+    func testSponsorBlockAdvancedOptionsNativeFocusTraversesEveryRow() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "settings-sponsor", "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        let group = app.buttons["settings-group-sponsor"]
+        let refresh = app.buttons["sponsor-refresh"]
+        let focus = app.staticTexts["sponsor-focus-state"]
+        XCTAssertTrue(waitForFocus(group, timeout: 20))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(refresh))
+
+        // Enter the advanced section with only real native remote presses.
+        // Assert every stop; a skipped or redirected row is a failure.
+        let categories = ["sponsor", "selfpromo", "exclusive_access", "interaction",
+                          "poi_highlight", "intro", "outro", "preview", "filler",
+                          "chapter", "music_offtopic"].map { "sponsor.category." + $0 }
+        let advanced = ["sponsor.minimum", "sponsor.sponsorBlockShowCurrentSegment",
+                        "sponsor.sponsorBlockShowChapters", "sponsor.sponsorBlockShowFullVideoLabels",
+                        "sponsor.sponsorBlockManualSkipOnFullVideo",
+                        "sponsor.sponsorBlockSkipNonMusicOnlyOnMusicVideos",
+                        "sponsor.sponsorBlockMuteInsteadOfSkip"]
+        for target in ["sponsor.mode"] + categories + advanced {
+            XCUIRemote.shared.press(.down)
+            XCTAssertTrue(waitForLabel(focus, expected: target),
+                          "Down must reach \(target), not \(focus.label)")
+        }
+        for target in advanced.dropLast().reversed() {
+            XCUIRemote.shared.press(.up)
+            XCTAssertTrue(waitForLabel(focus, expected: target),
+                          "Up must reach \(target), not \(focus.label)")
+        }
+
+        // Repeated directional events without intermediate waits model a
+        // quick remote movement. No later task may replay a stale focus ID.
+        for _ in 0..<3 { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(waitForLabel(focus, expected: advanced[3]))
+        for _ in 0..<3 { XCUIRemote.shared.press(.up) }
+        XCTAssertTrue(waitForLabel(focus, expected: advanced[0]))
     }
 
     func testContentSettingsSwitchesCanBeTraversedIndividually() throws {
