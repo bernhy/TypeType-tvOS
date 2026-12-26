@@ -106,6 +106,7 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/typetype-tests.xcresult" \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelVideoFocusReturnsToSavedTileFromBothRails \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelTileRestoresFocusAfterContextActionAndDirectPlayback \
+            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelSearchDirectPlaybackKeepsResultsAndExactFocus \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testContentSettingsLeftFromSubnavigationRevealsMainSettings \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash \
             test
@@ -134,6 +135,7 @@ jobs:
           for test_name in \
             testChannelVideoFocusReturnsToSavedTileFromBothRails \
             testChannelTileRestoresFocusAfterContextActionAndDirectPlayback \
+            testChannelSearchDirectPlaybackKeepsResultsAndExactFocus \
             testContentSettingsLeftFromSubnavigationRevealsMainSettings \
             testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash
           do

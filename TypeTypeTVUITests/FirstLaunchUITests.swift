@@ -1149,6 +1149,49 @@ final class TypeTypeTVUITests: XCTestCase {
         }
     }
 
+    func testChannelSearchDirectPlaybackKeepsResultsAndExactFocus() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "channels", "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        let channel = app.buttons["subscription-https://preview.invalid/channel/a"]
+        XCTAssertTrue(waitForFocus(channel, timeout: 20))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(app.buttons["subscription-video-0"], timeout: 10))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(app.buttons["Videos"]))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(app.buttons["channel-action-playlists"]))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(app.buttons["Community"]))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(app.buttons["Podcasts"]))
+        XCUIRemote.shared.press(.right)
+        let search = app.buttons["channel-action-search"]
+        XCTAssertTrue(waitForFocus(search))
+        XCUIRemote.shared.press(.select)
+        let status = app.staticTexts["channel-search-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10))
+        XCTAssertTrue(status.label.contains("8 geladene Treffer"))
+        XCTAssertTrue(status.label.contains("Video"))
+        let first = app.buttons["channel-search-result-0"]
+        let origin = app.buttons["channel-search-result-1"]
+        XCTAssertTrue(waitForFocus(first, timeout: 10))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(origin))
+        XCTAssertTrue(waitForSettledFocus(origin))
+        XCUIRemote.shared.press(.playPause)
+        XCTAssertTrue(app.staticTexts["Preview playback"].waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForFocus(origin, timeout: 10),
+                      "Back must return to the same channel search card, not the root")
+        XCTAssertTrue(status.exists, "The submitted query and loaded results must survive playback")
+        XCTAssertTrue(status.label.contains("8 geladene Treffer"))
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(first))
+    }
+
     func testChannelTileRestoresFocusAfterContextActionAndDirectPlayback() throws {
         let app = XCUIApplication()
         app.launchArguments = [

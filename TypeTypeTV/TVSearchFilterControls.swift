@@ -209,6 +209,7 @@ struct TVSearchNamedCard: View {
     let image: URL?
     let origin: URL
     let symbol: String
+    var highlightQuery: String? = nil
     @Environment(\.isFocused) private var isFocused
 
     var body: some View {
@@ -224,9 +225,11 @@ struct TVSearchNamedCard: View {
             }
             .aspectRatio(16/9, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 14))
-            Text(title).font(.headline).lineLimit(2)
+            TVSearchHighlight.text(title, matching: highlightQuery, font: .headline)
+                .font(.headline).lineLimit(2)
             if let subtitle, !subtitle.isEmpty {
-                Text(subtitle).font(.caption).lineLimit(2)
+                TVSearchHighlight.text(subtitle, matching: highlightQuery, font: .caption)
+                    .font(.caption).lineLimit(2)
                     .foregroundStyle(TTTheme.muted)
             }
         }

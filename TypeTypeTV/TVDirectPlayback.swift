@@ -36,6 +36,37 @@ extension EnvironmentValues {
     }
 }
 
+/// A pushed screen must own its Play/Pause destination. Toggling the
+/// browser's root navigation binding from a nested screen can replace
+/// the intervening navigation history instead of pushing onto that screen.
+struct TVScopedDirectPlayback: ViewModifier {
+    let api: TypeTypeAPI
+    @State private var request: TVDirectPlaybackRequest?
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(isPresented: Binding(
+                get: { request != nil },
+                set: { presented in
+                    guard !presented, let finished = request else { return }
+                    request = nil
+                    finished.onReturnedVideo?(finished.video)
+                }
+            )) {
+                if let request {
+                    TVDirectPlaybackDestination(api: api, video: request.video,
+                                                playbackQueue: request.playbackQueue)
+                }
+            }
+            .environment(\.tvDirectPlayback, TVDirectPlaybackAction { video, queue, onReturn in
+                guard request == nil, !TVPlaybackVisibility.shared.isVisible,
+                      TVPlaylistPopupPresenter.shared.request == nil else { return }
+                request = TVDirectPlaybackRequest(video: video, playbackQueue: queue,
+                                                  onReturnedVideo: onReturn)
+            })
+    }
+}
+
 /// Keep remote Play/Pause identical to the detail screen's Play button:
 /// playlist/Watch Later queues start at the selected item; otherwise use
 /// the existing SABR/HLS player, which owns transport controls during video.

@@ -34,6 +34,25 @@ final class TV124PolicyTests: XCTestCase {
         XCTAssertEqual(address, "https://www.youtube.com/@sample/search?query=C%2B%2B%3BSwift")
     }
 
+    func testSearchResultCountKeepsServerTotalSeparateFromLoadedCards() {
+        XCTAssertEqual(TVSearchResultCount(serverTotal: 42, loaded: 10), .total(42))
+        XCTAssertEqual(TVSearchResultCount(serverTotal: 0, loaded: 0), .total(0))
+        XCTAssertEqual(TVSearchResultCount(serverTotal: nil, loaded: 10), .loaded(10))
+        XCTAssertEqual(TVSearchResultCount(serverTotal: -1, loaded: 10), .loaded(10))
+        XCTAssertEqual(TVSearchResultCount.serverTotal(header: "42", body: 99), 42)
+        XCTAssertEqual(TVSearchResultCount.serverTotal(header: "invalid", body: 99), 99)
+        XCTAssertNil(TVSearchResultCount.serverTotal(header: "-1"))
+        XCTAssertNil(TVSearchResultCount.serverTotal(header: nil, body: -1))
+    }
+
+    func testSearchPageDecodesOptionalTotalWithoutChangingOldContract() throws {
+        let channel = try JSONDecoder().decode(TVChannelPage.self,
+            from: Data(#"{"name":"Channel","videos":[],"totalCount":42}"#.utf8))
+        XCTAssertEqual(channel.totalCount, 42)
+        let search = try JSONDecoder().decode(SearchResults.self, from: Data(#"{"items":[]}"#.utf8))
+        XCTAssertNil(search.totalCount)
+    }
+
     func testReactionCountsUnknownZeroAndEstimates() {
         let missing = TVVideoReactionCounts(likes: nil, dislikes: -1)
         XCTAssertNil(missing.label(dislike: false, language: "en"))

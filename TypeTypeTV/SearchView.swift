@@ -19,6 +19,7 @@ struct SearchView: View {
     @State private var channels: [TVChannelSearchResult] = []
     @State private var playlists: [TVPublicPlaylistSummary] = []
     @State private var nextPage: String?
+    @State private var totalCount: Int?
     @State private var suggestion: String?
     @State private var corrected = false
     @State private var capabilities: TVSearchFiltersResponse?
@@ -247,6 +248,25 @@ struct SearchView: View {
                                     .font(.callout).foregroundStyle(TTTheme.muted)
                             }
 
+                            HStack {
+                                TVSearchResultSummary(query: searchedTerm, serverTotal: totalCount,
+                                    loaded: visibleVideos.count + channels.count + playlists.count)
+                                    .accessibilityIdentifier("search-results-status")
+                                Spacer()
+                                Button {
+                                    Task { await execute(searchedTerm, recordHistory: false, retainResults: true) }
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                                .buttonStyle(.bordered)
+                                .accessibilityLabel("common.refresh")
+                                .accessibilityIdentifier("search-results-refresh")
+                                .focused($focusedResultsRefresh)
+                                .disabled(searching || paging)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .focusSection()
+
                             if !channels.isEmpty {
                                 Text("search.channels").font(.title2.bold())
                                 LazyVGrid(columns: columns, spacing: 28) {
@@ -261,7 +281,8 @@ struct SearchView: View {
                                             TVSearchNamedCard(
                                                 title: channel.name, subtitle: channel.description,
                                                 image: api.relativeMediaURL(channel.thumbnailUrl),
-                                                origin: api.origin, symbol: "person.crop.circle"
+                                                origin: api.origin, symbol: "person.crop.circle",
+                                                highlightQuery: searchedTerm
                                             )
                                         }
                                         .buttonStyle(TVRailButtonStyle())
@@ -303,7 +324,8 @@ struct SearchView: View {
                                                 title: playlist.title,
                                                 subtitle: playlist.uploaderName,
                                                 image: api.relativeMediaURL(playlist.thumbnailUrl),
-                                                origin: api.origin, symbol: "list.bullet.rectangle"
+                                                origin: api.origin, symbol: "list.bullet.rectangle",
+                                                highlightQuery: searchedTerm
                                             )
                                         }
                                         .buttonStyle(TVRailButtonStyle())
@@ -333,23 +355,9 @@ struct SearchView: View {
                             }
 
                             if !visibleVideos.isEmpty {
-                                HStack {
-                                    Text(TVL10n.formatted("search.resultCount", visibleVideos.count, searchedTerm))
-                                        .font(.title2.bold())
-                                    Spacer()
-                                    Button {
-                                        Task { await execute(searchedTerm, recordHistory: false, retainResults: true) }
-                                    } label: {
-                                        Image(systemName: "arrow.clockwise")
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .accessibilityLabel("common.refresh")
-                                    .accessibilityIdentifier("search-results-refresh")
-                                    .focused($focusedResultsRefresh)
-                                    .disabled(searching || paging)
+                                if !channels.isEmpty || !playlists.isEmpty {
+                                    Text("channels.videos").font(.title2.bold())
                                 }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .focusSection()
                                 TVSharedVideoGrid(
                                     snapshot: TVSharedVideoGridSnapshot(
                                         videos: visibleVideos,
@@ -362,7 +370,8 @@ struct SearchView: View {
                                         rowSpacing: 42, canLoadMore: false,
                                         loadAhead: columns.count + 1,
                                         lookupMissingMetadata: false,
-                                        isWatchLaterEntry: false, playbackQueue: nil
+                                        isWatchLaterEntry: false, playbackQueue: nil,
+                                        highlightQuery: searchedTerm
                                     ),
                                     api: api, focus: $focusedVideoURL, menu: videoMenu,
                                     headerReturnID: headerReturnVideoID,
@@ -665,6 +674,7 @@ struct SearchView: View {
             suggestion = nil
             corrected = false
             nextPage = nil
+            totalCount = nil
         }
         defer { if identifier == requestID { searching = false } }
         do {
@@ -677,6 +687,7 @@ struct SearchView: View {
             channels = result.channels ?? []
             playlists = result.playlists ?? []
             nextPage = result.nextpage
+            totalCount = result.totalCount
             suggestion = result.searchSuggestion
             corrected = result.isCorrectedSearch == true
             if recordHistory {
@@ -723,6 +734,7 @@ struct SearchView: View {
                 knownPlaylists.insert($0.url).inserted
             }
             nextPage = result.nextpage == cursor ? nil : result.nextpage
+            if let count = result.totalCount { totalCount = count }
             let enriched = await api.withProgress(fresh)
             guard requestID == identifier && !Task.isCancelled else { return }
             let progress = Dictionary(uniqueKeysWithValues: enriched.map { ($0.url, $0) })

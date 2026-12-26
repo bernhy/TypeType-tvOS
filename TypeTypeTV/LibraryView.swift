@@ -273,11 +273,8 @@ struct LibraryView: View {
                     }
                     if selected == .standard(.history), !historySearch.isEmpty,
                        !loading, statusMessage == nil {
-                        Text(historyPagination.totalCount.map {
-                            TVL10n.formatted("library.historySearchResults", historySearch, Int64($0))
-                        } ?? TVL10n.formatted("library.historySearchActive", historySearch))
-                        .font(.callout)
-                        .foregroundStyle(TTTheme.muted)
+                        TVSearchResultSummary(query: historySearch,
+                            serverTotal: historyPagination.totalCount, loaded: visibleVideos.count)
                         .accessibilityIdentifier("history-search-status")
                     }
                     if let mutationError {

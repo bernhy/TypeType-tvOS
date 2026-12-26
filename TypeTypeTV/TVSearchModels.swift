@@ -1,5 +1,34 @@
 import Foundation
 
+/// A server total and the number of loaded/visible cards are not interchangeable:
+/// paginated YouTube search does not currently return a total.
+enum TVSearchResultCount: Equatable {
+    case total(Int)
+    case loaded(Int)
+
+    init(serverTotal: Int?, loaded: Int) {
+        if let serverTotal, serverTotal >= 0 {
+            self = .total(serverTotal)
+        } else {
+            self = .loaded(max(0, loaded))
+        }
+    }
+
+    static func serverTotal(header: String?, body: Int? = nil) -> Int? {
+        let headerCount = header.flatMap { Int($0) }.flatMap { $0 >= 0 ? $0 : nil }
+        return headerCount ?? body.flatMap { $0 >= 0 ? $0 : nil }
+    }
+
+    func label(query: String) -> String {
+        switch self {
+        case .total(let count):
+            return TVL10n.formatted("search.resultCount", Int64(count), query)
+        case .loaded(let count):
+            return TVL10n.formatted("search.loadedResultCount", Int64(count), query)
+        }
+    }
+}
+
 struct TVSearchHistoryItem: Decodable, Identifiable, Equatable {
     let id: String
     let term: String

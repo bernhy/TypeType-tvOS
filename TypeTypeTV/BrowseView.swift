@@ -955,7 +955,7 @@ struct VideoCard: View {
                 TVSearchHighlight.text(
                     replacement?.title ??
                     (video.title == video.url && metadataVideoURL == video.url ? streamMetadata?.title : nil)
-                    ?? video.title, matching: highlightQuery, size: 21
+                    ?? video.title, matching: highlightQuery, font: .system(size: 21)
                 )
                     .font(.system(size: 21, weight: .semibold))
                     .lineLimit(2)
@@ -963,7 +963,7 @@ struct VideoCard: View {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 7) {
                         TVSearchHighlight.text(video.uploaderName ?? "",
-                                               matching: highlightQuery, size: 17)
+                                               matching: highlightQuery, font: .system(size: 17))
                             .font(.system(size: 17))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: 23,

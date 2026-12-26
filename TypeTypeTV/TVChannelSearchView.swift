@@ -34,6 +34,8 @@ struct TVChannelSearchView: View {
     @State private var submitted = ""
     @State private var videos: [VideoItem] = []
     @State private var cursor: String?
+    @State private var totalCount: Int?
+    @State private var detailReturnVideoID: String?
     @State private var loading = false
     @State private var error: String?
     @State private var request = UUID()
@@ -46,6 +48,13 @@ struct TVChannelSearchView: View {
     @FocusState private var focusedSubmit: Bool
     @State private var listHeaderFocus = TVListHeaderFocusMemory()
     private var headerReturnVideoID: String? { listHeaderFocus.target(in: visible.map(\.url)) }
+    private var preferredVideoID: String? {
+        let headerFocused = focusedBack || fieldFocused || focusedSubmit || focusedRefresh
+        let saved = headerReturnVideoID ?? detailReturnVideoID ??
+            (focusedVideo == nil && !headerFocused ? listHeaderFocus.lastCardID : nil)
+        guard let saved, visible.contains(where: { $0.url == saved }) else { return nil }
+        return saved
+    }
 
     private var visible: [VideoItem] { preferences.displayed(videos) }
 
@@ -83,6 +92,10 @@ struct TVChannelSearchView: View {
                 .focusSection()
                 if loading { ProgressView("settings.remoteLoading") }
                 if let error { Text(error).foregroundStyle(.orange) }
+                if !submitted.isEmpty && (!loading || !visible.isEmpty) && error == nil {
+                    TVSearchResultSummary(query: submitted, serverTotal: totalCount, loaded: visible.count)
+                        .accessibilityIdentifier("channel-search-status")
+                }
                 if !submitted.isEmpty && !loading && visible.isEmpty && error == nil {
                     Text("channels.searchEmpty").foregroundStyle(TTTheme.muted)
                 }
@@ -94,10 +107,11 @@ struct TVChannelSearchView: View {
                         columns: 4, columnSpacing: 26, rowSpacing: 30,
                         canLoadMore: cursor != nil && !loading && error == nil,
                         loadAhead: 8, lookupMissingMetadata: false,
-                        isWatchLaterEntry: false, playbackQueue: nil),
+                        isWatchLaterEntry: false, playbackQueue: nil, highlightQuery: submitted),
                         api: api, focus: $focusedVideo, menu: menu,
-                        headerReturnID: headerReturnVideoID,
-                        onReturnToList: { focusedVideo = $0 },
+                        headerReturnID: preferredVideoID,
+                        onReturnToList: restoreVideoFocus,
+                        onReturnedVideo: { restoreVideoFocus($0.url) },
                         onLeftEdge: { _ in },
                         onApproachEnd: { append() })
                         .equatable()
@@ -108,7 +122,10 @@ struct TVChannelSearchView: View {
             }
             .padding(42)
         }
-        .defaultFocus($fieldFocused, true)
+        .defaultFocus($fieldFocused, preferredVideoID == nil)
+        .defaultFocus($focusedVideo, preferredVideoID,
+            priority: preferredVideoID == nil ? .automatic : .userInitiated)
+        .modifier(TVScopedDirectPlayback(api: api))
         .rememberListHeaderFocus($listHeaderFocus,
             context: api.metadataCacheScope + "|channel-search|" + channelURL + "|" + submitted,
             focusedID: focusedVideo,
@@ -128,6 +145,21 @@ struct TVChannelSearchView: View {
             }
         }
         .task {
+            #if DEBUG
+            if api.origin.host == "preview.invalid", submitted.isEmpty {
+                term = "Video"
+                submitted = term
+                videos = (0..<8).map { index in
+                    VideoItem(id: "channel-search-preview-\(index)",
+                        title: "Video \(index + 1)",
+                        url: "https://youtu.be/search-preview-\(index)",
+                        thumbnailUrl: nil, uploaderName: "Beispielkanal",
+                        duration: 500, isLive: false)
+                }
+                detailReturnVideoID = videos.first?.url
+                focusedVideo = detailReturnVideoID
+            }
+            #endif
             await preferences.ensureLoaded(api: api)
             async let likes: Void = TVFavoriteMembership.shared.ensureLoaded(api: api)
             async let playlists: Void = TVPlaylistMembership.shared.ensureLoaded(api: api)
@@ -141,6 +173,13 @@ struct TVChannelSearchView: View {
         }
     }
 
+    @MainActor
+    private func restoreVideoFocus(_ id: String) {
+        guard visible.contains(where: { $0.url == id }) else { return }
+        detailReturnVideoID = id
+        focusedVideo = id
+    }
+
     private func search() {
         let clean = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
@@ -148,6 +187,8 @@ struct TVChannelSearchView: View {
         submitted = clean
         videos = []
         cursor = nil
+        totalCount = nil
+        detailReturnVideoID = nil
         load(page: nil)
     }
 
@@ -171,6 +212,8 @@ struct TVChannelSearchView: View {
                 guard !Task.isCancelled, request == id, api.metadataCacheScope == scope else { return }
                 videos = TVHistoryDeduplicator.unique(page == nil ? enriched : videos + enriched)
                 cursor = response.nextpage == page ? nil : response.nextpage
+                if page == nil { totalCount = response.totalCount }
+                else if let count = response.totalCount { totalCount = count }
                 if page == nil, !retainResults, let first = visible.first { focusedVideo = first.url }
             } catch {
                 if !Task.isCancelled && request == id { self.error = error.localizedDescription }

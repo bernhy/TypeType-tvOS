@@ -124,6 +124,7 @@ struct TVChannelPage: Decodable {
     let videos: [VideoItem]
     let nextpage: String?
     let hasCourses: Bool?
+    var totalCount: Int? = nil
 }
 
 /// A feed page (HTTP 200) or first-generation "preparing" reply
@@ -161,6 +162,7 @@ struct SearchResults: Decodable {
     let isCorrectedSearch: Bool?
     let playlists: [TVPublicPlaylistSummary]?
     let channels: [TVChannelSearchResult]?
+    var totalCount: Int? = nil
 }
 
 /// One route decision for YouTube playback and the stream-information API.
@@ -866,7 +868,12 @@ struct TypeTypeAPI {
         if let nextpage, !nextpage.isEmpty {
             query.append(URLQueryItem(name: "nextpage", value: nextpage))
         }
-        return try await get("channel", query: query)
+        let (result, response): (TVChannelPage, HTTPURLResponse) =
+            try await getResponse("channel", query: query)
+        var page = result
+        page.totalCount = TVSearchResultCount.serverTotal(
+            header: response.value(forHTTPHeaderField: "X-Total-Count"), body: page.totalCount)
+        return page
     }
 
     func channelPlaylists(_ url: String, tab: String = "playlists",
@@ -1248,8 +1255,8 @@ struct TypeTypeAPI {
         if !term.isEmpty { query.append(URLQueryItem(name: "q", value: term)) }
         let (rows, response): ([TVHistoryDTO], HTTPURLResponse) =
             try await getResponse("history", query: query)
-        let total = response.value(forHTTPHeaderField: "X-Total-Count")
-            .flatMap { Int($0) }.flatMap { $0 >= 0 ? $0 : nil }
+        let total = TVSearchResultCount.serverTotal(
+            header: response.value(forHTTPHeaderField: "X-Total-Count"))
         // A proxy can omit the count header, and the server may repair
         // titles/channel metadata after matching the stored history query.
         // Do not infer an unsupported search from the returned display text;
@@ -1559,7 +1566,12 @@ struct TypeTypeAPI {
         query += filters.filter { !$0.isEmpty }.map {
             URLQueryItem(name: "filter", value: $0)
         }
-        return try await get("search", query: query)
+        let (result, response): (SearchResults, HTTPURLResponse) =
+            try await getResponse("search", query: query)
+        var page = result
+        page.totalCount = TVSearchResultCount.serverTotal(
+            header: response.value(forHTTPHeaderField: "X-Total-Count"), body: page.totalCount)
+        return page
     }
 
 

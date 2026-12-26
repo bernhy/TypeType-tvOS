@@ -1917,6 +1917,28 @@ extension TVAPIWireTests {
                                         qualityHint: 1080, startPositionMs: 0)
     }
 
+    func testOptionalSearchTotalDoesNotRequireSeparateRequest() async throws {
+        let host = "search-total.invalid"
+        TVAPIWireProtocol.install(host: host, headers: ["X-Total-Count": "42"]) { request in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if request.url?.path == "/api/channel" {
+                XCTAssertEqual(query.first(where: { $0.name == "url" })?.value,
+                               "https://www.youtube.com/@sample/search?query=Music")
+                return (200, Data(#"{"name":"Sample","videos":[],"nextpage":"opaque"}"#.utf8))
+            }
+            XCTAssertEqual(request.url?.path, "/api/search")
+            XCTAssertEqual(query.first(where: { $0.name == "q" })?.value, "Music")
+            return (200, Data(#"{"items":[],"nextpage":"opaque"}"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        let channel = try await api.searchChannel("https://www.youtube.com/@sample", term: "Music")
+        XCTAssertEqual(channel.totalCount, 42)
+        XCTAssertEqual(channel.nextpage, "opaque")
+        let search = try await api.search("Music")
+        XCTAssertEqual(search.totalCount, 42)
+        XCTAssertEqual(search.nextpage, "opaque")
+    }
+
     func test125HistorySearchAndRawCountHeader() async throws {
         let host = "v125-history-search.invalid"
         TVAPIWireProtocol.install(host: host, headers: ["X-Total-Count": "101"]) { request in

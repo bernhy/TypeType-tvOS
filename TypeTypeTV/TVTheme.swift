@@ -51,7 +51,7 @@ enum TVSearchHighlight {
         return result
     }
 
-    static func text(_ value: String, matching query: String?, size: CGFloat) -> Text {
+    static func text(_ value: String, matching query: String?, font: Font) -> Text {
         let matches = ranges(in: value, matching: query)
         guard !matches.isEmpty else { return Text(value) }
         var styled = AttributedString()
@@ -59,13 +59,25 @@ enum TVSearchHighlight {
         for match in matches {
             styled.append(AttributedString(String(value[cursor..<match.lowerBound])))
             var highlighted = AttributedString(String(value[match]))
-            highlighted.font = .system(size: size, weight: .bold)
+            highlighted.font = font.bold()
             highlighted.foregroundColor = TTTheme.searchMatch
             styled.append(highlighted)
             cursor = match.upperBound
         }
         styled.append(AttributedString(String(value[cursor...])))
         return Text(styled)
+    }
+}
+
+struct TVSearchResultSummary: View {
+    let query: String
+    let serverTotal: Int?
+    let loaded: Int
+
+    var body: some View {
+        Text(TVSearchResultCount(serverTotal: serverTotal, loaded: loaded).label(query: query))
+            .font(.callout)
+            .foregroundStyle(TTTheme.muted)
     }
 }
 

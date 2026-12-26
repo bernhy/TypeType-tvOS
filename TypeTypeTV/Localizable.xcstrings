@@ -5186,25 +5186,53 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d Treffer für „%@“"
+            "value": "%lld Treffer für „%@“"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d results for “%@”"
+            "value": "%lld results for “%@”"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d résultats pour « %@ »"
+            "value": "%lld résultats pour « %@ »"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%d resultados para «%@»"
+            "value": "%lld resultados para «%@»"
+          }
+        }
+      }
+    },
+    "search.loadedResultCount": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld geladene Treffer für „%@“"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld loaded results for “%@”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld résultats chargés pour « %@ »"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld resultados cargados para «%@»"
           }
         }
       }
@@ -18757,62 +18785,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Error en la búsqueda del historial"
-          }
-        }
-      }
-    },
-    "library.historySearchResults": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verlaufssuche: „%1$@“ · Treffer im Verlauf: %2$lld"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "History search: “%1$@” · Matching history entries: %2$lld"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recherche dans l’historique : « %1$@ » · Entrées correspondantes : %2$lld"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Búsqueda del historial: «%1$@» · Entradas coincidentes: %2$lld"
-          }
-        }
-      }
-    },
-    "library.historySearchActive": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verlaufssuche: „%@“"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "History search: “%@”"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Recherche dans l’historique : « %@ »"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Búsqueda del historial: «%@»"
           }
         }
       }
