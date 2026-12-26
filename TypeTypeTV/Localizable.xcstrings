@@ -18648,6 +18648,174 @@
           }
         }
       }
+    },
+    "server.versionWarningTitle": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ältere Serverversion"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Older server version"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version du serveur plus ancienne"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versión del servidor anterior"
+          }
+        }
+      }
+    },
+    "server.versionWarning": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der TypeType-Server meldet Version %1$@. Diese App wurde für Serverversion %2$@ entwickelt. Einige Funktionen können fehlen oder nicht funktionieren. Du kannst die App weiterhin verwenden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The TypeType server reports version %1$@. This app was developed for server version %2$@. Some features may be missing or may not work. You can continue using the app."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le serveur TypeType indique la version %1$@. Cette application a été développée pour la version %2$@ du serveur. Certaines fonctionnalités peuvent manquer ou ne pas fonctionner. Vous pouvez continuer à utiliser l’application."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El servidor TypeType indica la versión %1$@. Esta aplicación se desarrolló para la versión %2$@ del servidor. Algunas funciones pueden faltar o no funcionar. Puedes seguir utilizando la aplicación."
+          }
+        }
+      }
+    },
+    "library.historySearchFailed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verlaufssuche fehlgeschlagen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History search failed"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de la recherche dans l’historique"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error en la búsqueda del historial"
+          }
+        }
+      }
+    },
+    "library.historySearchUnconfirmed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Serverantwort passt nicht zur Verlaufssuche. Prüfe, ob dein Server die Suche unterstützt, und versuche es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server response does not match the history search. Check that your server supports history search and try again."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La réponse du serveur ne correspond pas à la recherche dans l’historique. Vérifiez que le serveur prend en charge cette recherche, puis réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La respuesta del servidor no coincide con la búsqueda del historial. Comprueba que el servidor admita esta búsqueda y vuelve a intentarlo."
+          }
+        }
+      }
+    },
+    "library.historySearchResults": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verlaufssuche: „%1$@“ · Treffer im Verlauf: %2$lld"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History search: “%1$@” · Matching history entries: %2$lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche dans l’historique : « %1$@ » · Entrées correspondantes : %2$lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Búsqueda del historial: «%1$@» · Entradas coincidentes: %2$lld"
+          }
+        }
+      }
+    },
+    "library.historySearchActive": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verlaufssuche: „%@“"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History search: “%@”"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche dans l’historique : « %@ »"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Búsqueda del historial: «%@»"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -122,6 +122,21 @@ final class SabrVP9SoftwareTests: XCTestCase {
         XCTAssertEqual(Pref.resolutionLimit(1440, displayHeight: 1080), 1440)
     }
 
+    func testResolutionDefaultAndExistingSelections() throws {
+        typealias Pref = SabrPlaybackPreferences
+        let suite = "resolution-policy-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(Pref.storedResolution(in: defaults), Pref.account)
+        for choice in [2160, 1440, 1080, 720, 480, Pref.display, Pref.account] {
+            defaults.set(choice, forKey: Pref.heightKey)
+            XCTAssertEqual(Pref.storedResolution(in: defaults), choice)
+        }
+        defaults.set(2160, forKey: Pref.heightKey)
+        defaults.set(true, forKey: Pref.useAccountQualityKey)
+        XCTAssertEqual(Pref.storedResolution(in: defaults), Pref.account)
+    }
+
     func testVP9ColorVariantsRemainSelectable() {
         let sdr = video(313, width: 3840, height: 2160, fps: 50)
         let pq = video(337, width: 3840, height: 2160, fps: 50, codec: "vp09.02.51.10.01.09.16.09.00")

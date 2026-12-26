@@ -168,6 +168,7 @@ struct LibraryView: View {
     @State private var historyPageError: String?
     @State private var historySearchInput = ""
     @State private var historySearch = ""
+    @State private var historySearchTotal: Int?
     @FocusState private var focusedHistorySearch: Bool
     @FocusState private var focusedHistorySubmit: Bool
     @FocusState private var focusedHistoryClear: Bool
@@ -272,6 +273,15 @@ struct LibraryView: View {
                         }
                         .focusSection()
                     }
+                    if selected == .standard(.history), !historySearch.isEmpty,
+                       !loading, statusMessage == nil {
+                        Text(historySearchTotal.map {
+                            TVL10n.formatted("library.historySearchResults", historySearch, Int64($0))
+                        } ?? TVL10n.formatted("library.historySearchActive", historySearch))
+                        .font(.callout)
+                        .foregroundStyle(TTTheme.muted)
+                        .accessibilityIdentifier("history-search-status")
+                    }
                     if let mutationError {
                         Text(mutationError).font(.callout)
                             .foregroundStyle(.orange).lineLimit(2)
@@ -282,9 +292,19 @@ struct LibraryView: View {
                     } else if let statusMessage {
                         TVContentMessage(
                             symbol: "wifi.exclamationmark",
-                            title: statusMessage,
-                            detail: TVL10n.value("library.loadHelp"),
-                            action: { Task { await refresh() } }
+                            title: selected == .standard(.history) && !historySearch.isEmpty
+                                ? TVL10n.value("library.historySearchFailed") : statusMessage,
+                            detail: selected == .standard(.history) && !historySearch.isEmpty
+                                ? statusMessage : TVL10n.value("library.loadHelp"),
+                            action: {
+                                Task {
+                                    if selected == .standard(.history) && !historySearch.isEmpty {
+                                        await loadSelected()
+                                    } else {
+                                        await refresh()
+                                    }
+                                }
+                            }
                         )
                     } else if visibleVideos.isEmpty {
                         TVContentMessage(
@@ -902,7 +922,8 @@ struct LibraryView: View {
     @MainActor
     private func submitHistorySearch() {
         let term = historySearchInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard selected == .standard(.history), term != historySearch else { return }
+        guard selected == .standard(.history),
+              term != historySearch || (!loading && statusMessage != nil) else { return }
         historySearchInput = term
         historySearch = term
         libraryRequestID = UUID() // Invalidate any in-flight previous query.
@@ -983,6 +1004,7 @@ struct LibraryView: View {
         loading = true
         statusMessage = nil
         historyOffset = 0
+        historySearchTotal = nil
         historyHasMore = false
         historyLoadingMore = false
         historyPageError = nil
@@ -1001,6 +1023,7 @@ struct LibraryView: View {
                     // Do not use unique count as HTTP offset: duplicated
                     // playback events still occupy rows in the server.
                     guard requested == selected, libraryRequestID == identifier else { return }
+                    historySearchTotal = page.totalCount
                     historyOffset = page.items.count
                     historyHasMore = page.hasMore(offset: 0, limit: historyPageSize)
                 } else {
@@ -1028,7 +1051,8 @@ struct LibraryView: View {
         } catch is CancellationError {
             return
         } catch {
-            guard requested == selected, libraryRequestID == identifier else { return }
+            guard !Task.isCancelled, requested == selected,
+                  libraryRequestID == identifier else { return }
             videos = []
             lastLoadedDestination = requested
             statusMessage = error.localizedDescription

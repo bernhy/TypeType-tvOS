@@ -369,6 +369,7 @@ enum TypeTypeError: LocalizedError {
     case incompatibleServer(Int)
     case http(Int, String)
     case unexpectedResponse
+    case historySearchUnconfirmed
     case unavailableFormat
     case missingVideoDuration
     case videoUnavailable
@@ -393,6 +394,8 @@ enum TypeTypeError: LocalizedError {
             return TVL10n.formatted("error.http", status, path)
         case .unexpectedResponse:
             return TVL10n.value("error.invalidReply")
+        case .historySearchUnconfirmed:
+            return TVL10n.value("library.historySearchUnconfirmed")
         case .unavailableFormat:
             return TVL10n.value("error.noFormat")
         case .missingVideoDuration:
@@ -616,19 +619,20 @@ struct TypeTypeAPI {
 
     /// Public, lightweight health check. Do not retry authentication or
     /// run provider extraction to decide whether the instance is reachable.
-    func probeServerAvailability() async -> Bool {
+    func probeServerAvailability() async -> TVServerProbe {
         var request = URLRequest(url: base.appendingPathComponent("instance"))
         request.timeoutInterval = 5
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
         do {
             let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return false }
+            guard let http = response as? HTTPURLResponse else { return TVServerProbe(available: false) }
             // An authentication/authorization failure is not a network outage.
-            if [401, 403].contains(http.statusCode) { return true }
-            guard (200..<300).contains(http.statusCode) else { return false }
-            return (try? JSONDecoder().decode(InstanceInfo.self, from: data)) != nil
-        } catch { return false }
+            if [401, 403].contains(http.statusCode) { return TVServerProbe(available: true) }
+            guard (200..<300).contains(http.statusCode) else { return TVServerProbe(available: false) }
+            let info = try JSONDecoder().decode(InstanceInfo.self, from: data)
+            return TVServerProbe(available: true, version: info.version)
+        } catch { return TVServerProbe(available: false) }
     }
 
     func validate() async throws {
@@ -1249,6 +1253,19 @@ struct TypeTypeAPI {
             try await getResponse("history", query: query)
         let total = response.value(forHTTPHeaderField: "X-Total-Count")
             .flatMap { Int($0) }.flatMap { $0 >= 0 ? $0 : nil }
+        // A server or intermediary that silently ignores q can still return 200.
+        // Known Go versions provide the filtered count. Without it, flag only
+        // clear mismatches for simple ASCII queries; do not reject legitimate
+        // Unicode/SQL-LIKE searches or count-less matching responses.
+        if total == nil, !term.isEmpty,
+           term.utf8.allSatisfy({ (32...126).contains($0) && ![37, 95, 92].contains($0) }),
+           rows.contains(where: {
+               !$0.title.isEmpty && !$0.channelName.isEmpty &&
+               !$0.title.localizedCaseInsensitiveContains(term) &&
+               !$0.channelName.localizedCaseInsensitiveContains(term)
+           }) {
+            throw TypeTypeError.historySearchUnconfirmed
+        }
         return TVHistoryPage(items: rows.map(\.video), totalCount: total)
     }
 

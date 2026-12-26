@@ -221,6 +221,15 @@ struct SearchView: View {
                         )
                     } else if !allEmpty {
                         VStack(alignment: .leading, spacing: 28) {
+                            if let error {
+                                HStack(spacing: 16) {
+                                    Text(error).font(.callout).foregroundStyle(.orange)
+                                    Button("common.retry") {
+                                        Task { await execute(searchedTerm, recordHistory: false, retainResults: true) }
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
                             if let suggestion, !suggestion.isEmpty {
                                 Button {
                                     term = suggestion

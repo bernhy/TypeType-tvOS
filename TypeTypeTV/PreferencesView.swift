@@ -17,7 +17,7 @@ struct PreferencesView: View {
     @ObservedObject private var hardware = TVHardwareDiagnostics.shared
     @AppStorage("typetype.uiLanguage") private var uiLanguage = TVLanguages.followSystem
     @AppStorage(SabrDecoderMode.key) private var decoderMode = SabrDecoderMode.current.rawValue
-    @AppStorage(SabrPlaybackPreferences.heightKey) private var maxHeight = 2160
+    @AppStorage(SabrPlaybackPreferences.heightKey) private var maxHeight = SabrPlaybackPreferences.account
     @AppStorage(SabrPlaybackPreferences.useAccountQualityKey) private var useAccountQuality = false
     @AppStorage("typetype.skipSeconds") private var skipSeconds = 10
     @AppStorage(TVPlayerHUDPreferences.durationKey) private var hudSeconds = TVPlayerHUDPreferences.defaultSeconds
@@ -367,8 +367,8 @@ struct PreferencesView: View {
         Binding(get: {
             SabrPlaybackPreferences.resolutionChoice(height: maxHeight, useAccount: useAccountQuality)
         }, set: { choice in
-            useAccountQuality = choice == SabrPlaybackPreferences.account
-            maxHeight = choice == SabrPlaybackPreferences.account ? 2160 : choice
+            maxHeight = choice
+            useAccountQuality = false
         })
     }
 
@@ -741,22 +741,29 @@ struct PreferencesView: View {
                 TVSettingsReadableText(key: "settings.hardwareStreamNote")
             }
             videoQualityCard
-            TVSettingsHelpText("settings.resetHelp")
-            Button("settings.reset") {
-                decoderMode = SabrDecoderMode.automatic.rawValue
-                maxHeight = 2160
-                useAccountQuality = false
-                skipSeconds = 10
-                hudSeconds = TVPlayerHUDPreferences.defaultSeconds
-                hudShowDiagnostics = TVPlayerHUDPreferences.defaultDiagnostics
-                playerNoticeSeconds = TVPlayerNoticePolicy.defaultSeconds
-                bufferForwardSeconds = SabrBufferSettings.defaultForwardSeconds
-                bufferBackSeconds = SabrBufferSettings.defaultBackSeconds
-                bufferCacheMiB = SabrBufferSettings.defaultCacheMiB
-                navigationAnimations = true
-                thumbnailCacheMiB = 128
+            VStack(alignment: .trailing, spacing: 16) {
+                TVSettingsHelpText("settings.resetHelp")
+                Button("settings.reset") {
+                    decoderMode = SabrDecoderMode.automatic.rawValue
+                    maxHeight = SabrPlaybackPreferences.account
+                    useAccountQuality = false
+                    skipSeconds = 10
+                    hudSeconds = TVPlayerHUDPreferences.defaultSeconds
+                    hudShowDiagnostics = TVPlayerHUDPreferences.defaultDiagnostics
+                    playerNoticeSeconds = TVPlayerNoticePolicy.defaultSeconds
+                    bufferForwardSeconds = SabrBufferSettings.defaultForwardSeconds
+                    bufferBackSeconds = SabrBufferSettings.defaultBackSeconds
+                    bufferCacheMiB = SabrBufferSettings.defaultCacheMiB
+                    navigationAnimations = true
+                    thumbnailCacheMiB = 128
+                }
+                .buttonStyle(.bordered)
+                .focused($focusedControl, equals: "device.reset")
+                .accessibilityIdentifier("device.reset")
             }
-            .buttonStyle(.bordered)
+            .padding(.horizontal, 32)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .focusSection()
         }
     }
 

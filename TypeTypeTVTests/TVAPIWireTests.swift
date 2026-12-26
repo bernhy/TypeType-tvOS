@@ -101,6 +101,21 @@ final class TVAPIWireTests: XCTestCase {
         let recovered = await availability.check(api: api, force: true)
         XCTAssertTrue(recovered)
         XCTAssertFalse(availability.isUnavailable(api.origin))
+        XCTAssertEqual(availability.versionWarnings[api.origin], "1.24.0")
+        availability.acknowledgeVersionWarning(for: api.origin)
+        let stillReachable = await availability.check(api: api, force: true)
+        XCTAssertTrue(stillReachable)
+        XCTAssertNil(availability.versionWarnings[api.origin])
+        TVAPIWireProtocol.install(host: host) { _ in
+            (200, Data(#"{"name":"TypeType","version":"1.24.1","apiVersion":1}"#.utf8))
+        }
+        _ = await availability.check(api: api, force: true)
+        XCTAssertEqual(availability.versionWarnings[api.origin], "1.24.1")
+        TVAPIWireProtocol.install(host: host) { _ in
+            (200, Data(#"{"name":"TypeType","version":"1.25.0","apiVersion":1}"#.utf8))
+        }
+        _ = await availability.check(api: api, force: true)
+        XCTAssertNil(availability.versionWarnings[api.origin])
 
         // A proxy's successful HTML page is not a TypeType instance.
         TVAPIWireProtocol.install(host: host) { _ in
@@ -114,6 +129,15 @@ final class TVAPIWireTests: XCTestCase {
         let unauthorized = await availability.check(api: api, force: true)
         XCTAssertTrue(unauthorized)
         XCTAssertFalse(availability.isUnavailable(api.origin))
+    }
+
+    func testServerCompatibilityVersionOrdering() {
+        for version in ["1.24.0", "v1.24.1", "1.25.0-rc.2", "1.25.0-rc.5", "1.25.0-beta.30"] {
+            XCTAssertTrue(TVServerCompatibility.needsWarning(version), version)
+        }
+        for version in ["v1.25.0-rc.6", "1.25.0-rc.10", "1.25.0", "1.25.0+build", "1.26.0", "2.0.0", "dev", "", "v", "-"] {
+            XCTAssertFalse(TVServerCompatibility.needsWarning(version), version)
+        }
     }
 
     func testServerAvailabilityOnlyProbesSuspectTransportFailures() {
@@ -1905,6 +1929,39 @@ extension TVAPIWireTests {
         XCTAssertTrue(legacy.hasMore(offset: 100, limit: 1))
         XCTAssertFalse(legacy.hasMore(offset: 100, limit: 100))
         XCTAssertFalse(TVHistoryPage(items: [], totalCount: 101).hasMore(offset: 0, limit: 1))
+    }
+
+    func testHistorySearchPropagatesHTTPError() async throws {
+        let host = "history-search-404.invalid"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/history")
+            return (404, Data())
+        }
+        do {
+            _ = try await fixtureAPI(host: host).historyResultPage(offset: 0, search: "Music")
+            XCTFail("An HTTP error must not be interpreted as empty history")
+        } catch {
+            XCTAssertEqual(TVServerErrorMapping.httpStatus(error), 404)
+        }
+    }
+
+    func testHistorySearchReportsClearlyIgnoredQueryWithoutCount() async throws {
+        let host = "history-search-ignored.invalid"
+        TVAPIWireProtocol.install(host: host) { _ in
+            (200, Data(#"[{"id":"row","url":"https://youtu.be/abc123def45","title":"Cooking","thumbnail":"","channelName":"Food","duration":120,"progress":12}]"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        do {
+            _ = try await api.historyResultPage(offset: 0, search: "Music")
+            XCTFail("Clearly unfiltered history must not be treated as search results")
+        } catch TypeTypeError.historySearchUnconfirmed {
+            // Expected.
+        }
+        let matching = try await api.historyResultPage(offset: 0, search: "food")
+        XCTAssertEqual(matching.items.count, 1)
+        XCTAssertNil(matching.totalCount)
+        let unfiltered = try await api.historyResultPage(offset: 0)
+        XCTAssertEqual(unfiltered.items.count, 1)
     }
 
     func test125HistoryUnfilteredOmitsSearch() async throws {

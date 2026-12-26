@@ -6,8 +6,27 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$ROOT/.build/vp9/appletvos"
 PREFIX="$BUILD/install"
 VPX_SHA=6df3ec34557879fff673706f4a1d9fbd0f3a6f0e
+VENDOR="$ROOT/third_party/libvpx"
 SDK="$(xcrun --sdk appletvos --show-sdk-path)"
-STAMP="$( { shasum -a 256 "$ROOT/scripts/build-libvpx-tvos.sh"; xcodebuild -version; echo "$SDK"; } | shasum -a 256 | cut -d' ' -f1 )"
+[[ -f "$VENDOR/configure" && -f "$VENDOR/LICENSE" && -f "$VENDOR/PATENTS" ]] ||
+    { echo "Missing vendored libvpx sources; restore third_party/libvpx from the checkout." >&2; exit 1; }
+# Include the actual source contents, including local patches and file modes,
+# without depending on Git metadata or contacting a remote.
+SOURCE_HASH="$(python3 - "$VENDOR" <<'PYTHON'
+import hashlib
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+digest = hashlib.sha256()
+for path in sorted(p for p in root.rglob("*") if p.is_file()):
+    digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+    digest.update(b"x" if path.stat().st_mode & 0o111 else b"-")
+    digest.update(hashlib.sha256(path.read_bytes()).digest())
+print(digest.hexdigest())
+PYTHON
+)"
+STAMP="$( { shasum -a 256 "$ROOT/scripts/build-libvpx-tvos.sh"; echo "$SOURCE_HASH"; xcodebuild -version; echo "$SDK"; } | shasum -a 256 | cut -d' ' -f1 )"
 # Confirm architecture before writing the success marker and bundled notices.
 finish_install() {
     xcrun lipo "$PREFIX/lib/libvpx.a" -verify_arch arm64
@@ -28,7 +47,7 @@ if [[ "${VP9_RESUME_VERIFY:-0}" == 1 ]]; then
     if [[ -f "$PREFIX/lib/libvpx.a" && -f "$PREFIX/include/vpx/vp8dx.h" &&
           -f "$BUILD/vpx-obj/libvpx.a" && -f "$BUILD/vpx-obj/vpx_config.h" &&
           -f "$BUILD/vpx-src/LICENSE" && -f "$BUILD/vpx-src/PATENTS" ]] &&
-        [[ "$(git -C "$BUILD/vpx-src" rev-parse HEAD)" == "$VPX_SHA" ]] &&
+        [[ -f "$BUILD/source-stamp" && "$(cat "$BUILD/source-stamp")" == "$STAMP" ]] &&
         grep -Eq '^#define HAVE_NEON 1' "$BUILD/vpx-obj/vpx_config.h" &&
         grep -Eq '^#define CONFIG_VP9_DECODER 1' "$BUILD/vpx-obj/vpx_config.h" &&
         cmp -s "$BUILD/vpx-obj/libvpx.a" "$PREFIX/lib/libvpx.a"; then
@@ -43,10 +62,8 @@ JOBS="$(sysctl -n hw.logicalcpu)"
 rm -rf "$BUILD"
 mkdir -p "$BUILD" "$PREFIX"
 echo "Building pinned libvpx 1.17.0, tvOS arm64 (NEON)"
-git init -q "$BUILD/vpx-src"
-git -C "$BUILD/vpx-src" fetch --quiet --depth 1 https://github.com/webmproject/libvpx.git "$VPX_SHA"
-git -C "$BUILD/vpx-src" checkout --quiet --detach FETCH_HEAD
-[[ "$(git -C "$BUILD/vpx-src" rev-parse HEAD)" == "$VPX_SHA" ]]
+cp -R "$VENDOR" "$BUILD/vpx-src"
+printf '%s\n' "$STAMP" > "$BUILD/source-stamp"
 # The exact build-only platform patch used by the on-device benchmark.
 python3 - "$BUILD/vpx-src/build/make/configure.sh" <<'PY'
 from pathlib import Path

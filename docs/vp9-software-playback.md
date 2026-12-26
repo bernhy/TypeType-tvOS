@@ -1,6 +1,6 @@
 # Integrated VP9 playback on Apple TV
 
-The app builds pinned libvpx 1.17.0 with the
+The app builds vendored libvpx 1.17.0 with the
 arm64 NEON decoder configuration used by the on-device benchmark. No FFmpeg,
 Homebrew, extra executable or transcoder is included. XcodeGen invokes the
 build script and reuses the verified static archive on subsequent runs.
@@ -12,9 +12,9 @@ The upstream BSD license and patent grant are bundled with the app.
   playback. A previous opt-in maps to Automatic. Experimental additionally
   permits manual attempts with tvOS software codecs. Software AV1 is never
   an automatic candidate.
-- The resolution picker offers fixed caps (default 4K), **Display** for the
+- The resolution picker offers fixed caps, **Display** for the
   highest mode reported by tvOS (1080p fallback without a screen), and **TT
-  account** for the active account's initial preference. An account preference
+  account** (default) for the active account's initial preference. An account preference
   keeps higher manual choices available. The picker preserves existing choices.
   Both the bootstrap quality hint and selection follow this policy, without
   any additional request. Hardware wins equal heights. The device maximum and

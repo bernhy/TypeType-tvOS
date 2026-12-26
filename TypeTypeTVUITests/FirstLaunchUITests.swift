@@ -777,6 +777,12 @@ final class TypeTypeTVUITests: XCTestCase {
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForLabel(focus, expected: "device.resolution"),
                       "The maximum resolution picker must be reachable")
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(app.buttons["device.reset"]),
+                      "Reset must be reachable from the bottom resolution picker")
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForLabel(focus, expected: "device.resolution"),
+                      "Up must return to the resolution picker")
     }
 
     func testGermanSettingsContentPanelScreenshot() throws {

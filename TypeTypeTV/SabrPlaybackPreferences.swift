@@ -11,14 +11,17 @@ enum SabrPlaybackPreferences {
     static let useAccountQualityKey = "typetype.useAccountStartQuality"
 
     static func resolutionChoice(height: Int, useAccount: Bool) -> Int {
-        if useAccount { return account }
+        if useAccount || height == account { return account }
         return [display, 2160, 1440, 1080, 720, 480].contains(height) ? height : 2160
     }
 
     static var currentResolution: Int {
-        let defaults = UserDefaults.standard
-        return resolutionChoice(height: defaults.integer(forKey: heightKey),
-                                useAccount: defaults.bool(forKey: useAccountQualityKey))
+        storedResolution(in: .standard)
+    }
+
+    static func storedResolution(in defaults: UserDefaults) -> Int {
+        resolutionChoice(height: defaults.object(forKey: heightKey) as? Int ?? account,
+                         useAccount: defaults.bool(forKey: useAccountQualityKey))
     }
 
     static func resolutionLimit(_ choice: Int, displayHeight: @autoclosure () -> Int?) -> Int {

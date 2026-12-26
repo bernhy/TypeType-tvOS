@@ -4,6 +4,15 @@
 
 Compared [Go v1.24.1 → v1.25.0-rc.6](https://github.com/TypeType-Video/TypeType-Server/compare/e987b435a7c3703354637ecffab94e41c17b4246...3e4dfdba74c2ad02e4708ca73a17ea970ee2f849): 40 commits. The exact reviewed server revision is `3e4dfdba74c2ad02e4708ca73a17ea970ee2f849`. At final release, compare **this SHA** to the final Go release tag/SHA (not v1.24.1 again). Review any additional frontend or protocol changes separately. The app and Top Shelf development version is 1.25.0; this is not a release or a claim that the final server has been tested.
 
+The app uses this reviewed version as an advisory compatibility threshold.
+A confirmed older server is reported once per server/version per app process
+using the existing instance health check; playback and all navigation remain
+available. Unknown version strings and unreachable servers do not trigger this
+version warning. The separate API version validation still applies. History
+search (`GET /api/history?q=...`) is also supported by Go v1.24.0/v1.24.1;
+HTTP failures are shown explicitly and queries can be retried.
+
+
 | Server changes through rc.6 | Native client decision |
 | --- | --- |
 | History query/count in one database pass (`34bfe92`); progress/history indexes and table maintenance (`0c03a64`, `f8ce687`) | Expose native Library → History search using existing GET /history?q=… (title or channel, complete account history). Submit or clear explicitly; no per-keystroke HTTP. Keep row IDs for deletion, account scope, raw offsets, deduplication and existing grid focus. Use the existing X-Total-Count header to stop Library and Continue Watching pagination at the last raw row without an empty trailing request; preserve count-less fallback. |
