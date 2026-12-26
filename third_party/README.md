@@ -17,6 +17,6 @@ remain bundled in the app.
 To update, review the new upstream release and security fixes, replace the
 entire vendored tree with the chosen tag's contents (including executable
 modes and notices), update the version/commit in this document and
-`scripts/build-libvpx-tvos.sh`, and verify the device build and decoder
+`scripts/build-tvos.sh`, and verify the device build and decoder
 benchmarks. Do not copy upstream Git metadata or modify the vendor tree
 during a build.

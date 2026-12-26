@@ -545,6 +545,19 @@ final class TVHomeCardEqualityTests: XCTestCase {
         XCTAssertNil(TVVideoGridBackPolicy.firstTarget(focused: distant, first: nil))
     }
 
+    func testHistoryHighlightPreservesSpellingAndFindsRepeatedMatches() {
+        let title = "Köln: KÖLN und Köln 🎬"
+        XCTAssertEqual(TVSearchHighlight.ranges(in: title, matching: "köln").map {
+            String(title[$0])
+        }, ["Köln", "KÖLN", "Köln"])
+        XCTAssertTrue(TVSearchHighlight.ranges(in: title, matching: nil).isEmpty)
+        XCTAssertTrue(TVSearchHighlight.ranges(in: title, matching: "").isEmpty)
+        XCTAssertTrue(TVSearchHighlight.ranges(in: title, matching: "Berlin").isEmpty)
+        XCTAssertEqual(TVSearchHighlight.ranges(in: title, matching: "🎬").map {
+            String(title[$0])
+        }, ["🎬"])
+    }
+
     func testSharedVideoGridInvalidatesForDataAndDestinationNotFocus() {
         let video = VideoItem(
             id: "sample", title: "Item", url: "https://youtu.be/ABCDEFGHIJK",
@@ -552,7 +565,7 @@ final class TVHomeCardEqualityTests: XCTestCase {
             duration: 120, isLive: false
         )
         func snapshot(destination: String, rows: [VideoItem] = [],
-                      watchLater: Bool = false) -> TVSharedVideoGridSnapshot {
+                      watchLater: Bool = false, highlightQuery: String? = nil) -> TVSharedVideoGridSnapshot {
             TVSharedVideoGridSnapshot(
                 videos: rows.isEmpty ? [video] : rows,
                 scope: "account-1", destination: destination,
@@ -561,11 +574,14 @@ final class TVHomeCardEqualityTests: XCTestCase {
                 canLoadMore: false, loadAhead: 8,
                 lookupMissingMetadata: false,
                 isWatchLaterEntry: watchLater,
-                playbackQueue: nil
+                playbackQueue: nil, highlightQuery: highlightQuery
             )
         }
         let original = snapshot(destination: "library-history")
         XCTAssertEqual(original, snapshot(destination: "library-history"))
+        XCTAssertNotEqual(original, snapshot(destination: "library-history", highlightQuery: "Item"))
+        XCTAssertNotEqual(snapshot(destination: "library-history", highlightQuery: "Item"),
+                          snapshot(destination: "library-history", highlightQuery: "other"))
         XCTAssertNotEqual(original, snapshot(destination: "library-watchLater"),
                           "Switching tabs must refresh tile action closures")
         XCTAssertNotEqual(original, snapshot(destination: "library-history",

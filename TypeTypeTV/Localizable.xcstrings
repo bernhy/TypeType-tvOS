@@ -16890,25 +16890,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Display begrenzt die Auswahl auf die höchste von tvOS gemeldete Auflösung. TT-Konto übernimmt die Startqualität des aktiven Kontos. Du kannst im Player auch eine höhere Qualität wählen. Feste Werte begrenzen die gesamte Auswahl."
+            "value": "Display begrenzt die Auswahl auf die höchste von tvOS gemeldete Auflösung. TT-Konto übernimmt die Startqualität des aktiven Kontos, höchstens bis zur Displayauflösung. Du kannst im Player auch eine höhere Qualität bis zur Displayauflösung wählen. Feste Werte begrenzen die gesamte Auswahl unabhängig vom Display."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Display limits playback to the highest resolution reported by tvOS. TT account uses the active account’s start quality. You can still select a higher quality in the player. Fixed values limit all choices."
+            "value": "Display limits playback to the highest resolution reported by tvOS. TT account uses the active account’s start quality, capped at the display resolution. Higher manual quality choices are available up to the display resolution. Fixed values limit all choices independently of the display."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Écran limite la lecture à la résolution maximale indiquée par tvOS. Compte TT utilise la qualité initiale du compte actif. Vous pouvez choisir une qualité supérieure dans le lecteur. Les valeurs fixes limitent tous les choix."
+            "value": "Écran limite la lecture à la résolution maximale indiquée par tvOS. Compte TT utilise la qualité initiale du compte actif, limitée à la résolution de l’écran. Vous pouvez choisir une qualité supérieure dans le lecteur jusqu’à cette limite. Les valeurs fixes limitent tous les choix indépendamment de l’écran."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pantalla limita la reproducción a la resolución máxima indicada por tvOS. Cuenta TT usa la calidad inicial de la cuenta activa. Puedes elegir una calidad superior en el reproductor. Los valores fijos limitan todas las opciones."
+            "value": "Pantalla limita la reproducción a la resolución máxima indicada por tvOS. Cuenta TT usa la calidad inicial de la cuenta activa, con el límite de la resolución de pantalla. Puedes elegir una calidad superior hasta ese límite. Los valores fijos limitan todas las opciones independientemente de la pantalla."
           }
         }
       }
@@ -18649,58 +18649,58 @@
         }
       }
     },
-    "server.versionWarningTitle": {
+    "server.featureLevelTitle": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ältere Serverversion"
+            "value": "Server-Featurestand"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Older server version"
+            "value": "Server feature level"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Version du serveur plus ancienne"
+            "value": "Niveau fonctionnel du serveur"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Versión del servidor anterior"
+            "value": "Nivel de funciones del servidor"
           }
         }
       }
     },
-    "server.versionWarning": {
+    "server.featureLevelWarning": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der TypeType-Server meldet Version %1$@. Diese App wurde für Serverversion %2$@ entwickelt. Einige Funktionen können fehlen oder nicht funktionieren. Du kannst die App weiterhin verwenden."
+            "value": "Dein TypeType-Server meldet Version %1$@. Der Featurestand dieser App ist %2$@. Einige Funktionen können auf deinem Server fehlen oder nicht funktionieren. Du kannst die App weiterhin verwenden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The TypeType server reports version %1$@. This app was developed for server version %2$@. Some features may be missing or may not work. You can continue using the app."
+            "value": "Your TypeType server reports version %1$@. This app’s server feature level is %2$@. Some features may be missing or may not work on your server. You can continue using the app."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le serveur TypeType indique la version %1$@. Cette application a été développée pour la version %2$@ du serveur. Certaines fonctionnalités peuvent manquer ou ne pas fonctionner. Vous pouvez continuer à utiliser l’application."
+            "value": "Votre serveur TypeType indique la version %1$@. Le niveau fonctionnel du serveur requis par cette application est %2$@. Certaines fonctionnalités peuvent manquer ou ne pas fonctionner sur votre serveur. Vous pouvez continuer à utiliser l’application."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El servidor TypeType indica la versión %1$@. Esta aplicación se desarrolló para la versión %2$@ del servidor. Algunas funciones pueden faltar o no funcionar. Puedes seguir utilizando la aplicación."
+            "value": "Tu servidor TypeType indica la versión %1$@. El nivel de funciones del servidor de esta aplicación es %2$@. Algunas funciones pueden faltar o no funcionar en tu servidor. Puedes seguir utilizando la aplicación."
           }
         }
       }

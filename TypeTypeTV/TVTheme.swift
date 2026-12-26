@@ -6,6 +6,8 @@ enum TTTheme {
     static let surface = Color(red: 0.094, green: 0.094, blue: 0.106)
     static let accent = Color(red: 0.937, green: 0.267, blue: 0.267)
     static let muted = Color(red: 0.631, green: 0.631, blue: 0.667)
+    // A brighter variant of the accent for small text on the dark cards.
+    static let searchMatch = Color(red: 1.0, green: 0.42, blue: 0.38)
 
     static func time(_ seconds: Int) -> String {
         let total = max(0, seconds)
@@ -29,6 +31,41 @@ enum TTTheme {
         let recording = TVLiveStreamDisplayPolicy.isRecording(video)
             ? TVL10n.value("video.recordingBadge") : ""
         return [video.title, origin, recording, duration].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// Display-only highlighting. Preserve the original spelling, Unicode and
+/// card text layout; unfiltered cards keep their ordinary Text fast path.
+enum TVSearchHighlight {
+    static func ranges(in text: String, matching query: String?) -> [Range<String.Index>] {
+        guard let query, !query.isEmpty, !text.isEmpty else { return [] }
+        var result: [Range<String.Index>] = []
+        var cursor = text.startIndex
+        while cursor < text.endIndex,
+              let match = text.range(of: query, options: .caseInsensitive,
+                                     range: cursor..<text.endIndex),
+              !match.isEmpty {
+            result.append(match)
+            cursor = match.upperBound
+        }
+        return result
+    }
+
+    static func text(_ value: String, matching query: String?, size: CGFloat) -> Text {
+        let matches = ranges(in: value, matching: query)
+        guard !matches.isEmpty else { return Text(value) }
+        var styled = AttributedString()
+        var cursor = value.startIndex
+        for match in matches {
+            styled.append(AttributedString(String(value[cursor..<match.lowerBound])))
+            var highlighted = AttributedString(String(value[match]))
+            highlighted.font = .system(size: size, weight: .bold)
+            highlighted.foregroundColor = TTTheme.searchMatch
+            styled.append(highlighted)
+            cursor = match.upperBound
+        }
+        styled.append(AttributedString(String(value[cursor...])))
+        return Text(styled)
     }
 }
 

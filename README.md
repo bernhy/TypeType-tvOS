@@ -2,7 +2,7 @@
 
 A native, open-source Apple TV client for [TypeType](https://github.com/TypeType-Video/TypeType), developed from the TypeType Android TV reference.
 
-**Development version 1.25.0** on `main` has been reviewed against TypeType **Go server v1.25.0-rc.6**. Final v1.25.0 compatibility has not yet been verified. A non-blocking startup warning identifies confirmed older server versions. See [GitHub Releases](https://github.com/bernhy/TypeType-tvOS/releases) for published builds.
+**Development version 1.25.0** on `main` has been reviewed against TypeType **Go server v1.25.0-rc.6**. Final v1.25.0 compatibility has not yet been verified. The required server feature level is v1.24.1; a non-blocking advisory appears only for confirmed older versions. See [GitHub Releases](https://github.com/bernhy/TypeType-tvOS/releases) for published builds.
 
 ## Download and install
 
@@ -28,7 +28,7 @@ This is not an App Store distribution. The simulator ZIP from [GitHub Actions](h
 
 YouTube VOD normally uses the TypeType SABR API directly without an HLS bridge or server-side transcoding. Audio and video use a shared clock. The default VOD forward/back targets are 600/120 seconds within a 1024 MiB compressed cache. Actual coverage depends on bitrate and available segments.
 
-Automatic playback selects the highest suitable resolution within the local maximum, preferring native hardware at equal resolution. Under **Maximum video resolution**, select a fixed cap, **Display** for the highest mode reported by tvOS, or **TT account** (the default) for the account’s preferred start quality with manual overrides. On Apple TV 4K without native VP9 support, the bundled libvpx decoder accepts WebM VP9 in 8-bit and 10-bit 4:2:0 up to 3840×2160, excluding the 4K 59.94/60 fps tier. AAC stays on the native fMP4 path. Automatic playback can reduce quality on sustained decoder overload. **Hardware only** disables integrated decoding. **Experimental** adds manual tvOS software codec attempts, including AV1 where available. See [VP9 playback and device checks](docs/vp9-software-playback.md).
+Automatic playback selects the highest suitable resolution within the local maximum, preferring native hardware at equal resolution. Under **Maximum video resolution**, select a fixed cap, **Display** for the highest mode reported by tvOS, or **TT account** (the default) for the account’s preferred start quality, capped at the display resolution (manual overrides within that cap). On Apple TV 4K without native VP9 support, the bundled libvpx decoder accepts WebM VP9 in 8-bit and 10-bit 4:2:0 up to 3840×2160, excluding the 4K 59.94/60 fps tier. AAC stays on the native fMP4 path. Automatic playback can reduce quality on sustained decoder overload. **Hardware only** disables integrated decoding. **Experimental** adds manual tvOS software codec attempts, including AV1 where available. See [VP9 playback and device checks](docs/vp9-software-playback.md).
 
 **Live YouTube playback is experimental and not verified on real hardware.** The app probes live SABR and falls back to native HLS if no usable SABR selection is offered. Compatible non-YouTube streams may use AVPlayer. An upstream/server or proxy issue blocked successful live testing in the development deployment. See [implementation status](docs/IMPLEMENTATION_STATUS.md#experimental-live-playback) for the diagnostic notes. 4K/HDR, decoder combinations and additional Apple TV generations also need broader hardware validation.
 
@@ -36,7 +36,7 @@ The client does not implement every web/Android feature, including live chat, ba
 
 ## Build from source
 
-On a Mac (or macOS VM) with Xcode 26.2 or newer and the matching tvOS SDK, install XcodeGen if missing. The first generation builds vendored libvpx for tvOS arm64 directly from the checkout, without downloading decoder sources. Subsequent generations reuse the verified archive. No FFmpeg installation is needed.
+On a Mac (or macOS VM) with Xcode 26.2 or newer and the matching tvOS SDK, install XcodeGen if missing. The first generation builds vendored libvpx for tvOS arm64 directly from the checkout, without downloading decoder sources. The regular build script also prepares libvpx automatically and reuses the verified archive. No separate decoder build or FFmpeg installation is needed.
 
 ```sh
 command -v xcodegen >/dev/null || brew install xcodegen

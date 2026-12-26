@@ -9,7 +9,7 @@
 
 ## v1.25.0 development — 2026-12-24
 
-- App and Top Shelf version 1.25.0; no release or tag created. Compatibility review covers Go v1.25.0-rc.6 at `3e4dfdba74c2ad02e4708ca73a17ea970ee2f849`. See [the full 40-commit decision log](CAPABILITIES.md#typetype-v1250-rc6--development-checkpoint-2026-12-24). At the final release compare from that exact SHA, not from v1.24.1.
+- App and Top Shelf version 1.25.0; no release or tag created. Compatibility review covers Go v1.25.0-rc.6 at `3e4dfdba74c2ad02e4708ca73a17ea970ee2f849`. See [the full 40-commit decision log](CAPABILITIES.md#typetype-v1250-rc6--development-checkpoint-2026-12-24). At the final release compare from that exact SHA, not from v1.24.1. The advisory server feature level remains v1.24.1; the reviewed rc.6 optimizations have no required newer server endpoint or response contract.
 - Native history search, count-aware pagination for both History and Continue Watching, AVC availability early-warmup hint and bounded SABR HTTP 499 recovery implemented. Existing startup, navigation, provider and history mutation policies remain authoritative.
 - German, English, French and Spanish resource coverage checked. Wire/paging/recovery tests added; tvOS build, simulator and physical hardware verification remain required. Live streams are still not certified.
 

@@ -788,6 +788,7 @@ struct VideoCard: View {
     let api: TypeTypeAPI
     let video: VideoItem
     let lookupMissingMetadata: Bool
+    let highlightQuery: String?
     // One account-scoped, canonical-video signal replaces subscriptions to
     // four global stores. An unrelated playlist/progress mutation no longer
     // invalidates every visible card.
@@ -803,10 +804,11 @@ struct VideoCard: View {
     @State private var deArrowDisplay: TVDeArrowDisplay?
 
     init(api: TypeTypeAPI, video: VideoItem,
-         lookupMissingMetadata: Bool = false) {
+         lookupMissingMetadata: Bool = false, highlightQuery: String? = nil) {
         self.api = api
         self.video = video
         self.lookupMissingMetadata = lookupMissingMetadata
+        self.highlightQuery = highlightQuery
         _cardStatus = ObservedObject(wrappedValue:
             TVVideoCardStatusCenter.signal(
                 url: video.url, scope: api.metadataCacheScope
@@ -950,15 +952,18 @@ struct VideoCard: View {
             }
             .clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 7) {
-                Text(replacement?.title ??
-                     (video.title == video.url && metadataVideoURL == video.url ? streamMetadata?.title : nil)
-                     ?? video.title)
+                TVSearchHighlight.text(
+                    replacement?.title ??
+                    (video.title == video.url && metadataVideoURL == video.url ? streamMetadata?.title : nil)
+                    ?? video.title, matching: highlightQuery, size: 21
+                )
                     .font(.system(size: 21, weight: .semibold))
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, minHeight: 54, alignment: .topLeading)
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(video.uploaderName ?? "")
+                        TVSearchHighlight.text(video.uploaderName ?? "",
+                                               matching: highlightQuery, size: 17)
                             .font(.system(size: 17))
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, minHeight: 23,

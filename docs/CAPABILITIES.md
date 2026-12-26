@@ -4,10 +4,12 @@
 
 Compared [Go v1.24.1 → v1.25.0-rc.6](https://github.com/TypeType-Video/TypeType-Server/compare/e987b435a7c3703354637ecffab94e41c17b4246...3e4dfdba74c2ad02e4708ca73a17ea970ee2f849): 40 commits. The exact reviewed server revision is `3e4dfdba74c2ad02e4708ca73a17ea970ee2f849`. At final release, compare **this SHA** to the final Go release tag/SHA (not v1.24.1 again). Review any additional frontend or protocol changes separately. The app and Top Shelf development version is 1.25.0; this is not a release or a claim that the final server has been tested.
 
-The app uses this reviewed version as an advisory compatibility threshold.
-A confirmed older server is reported once per server/version per app process
-using the existing instance health check; playback and all navigation remain
-available. Unknown version strings and unreachable servers do not trigger this
+The reviewed checkpoint and the required server feature level are separate.
+The feature level remains v1.24.1: the rc.6 client changes require no newer
+route or mandatory response field (including the optional `without=avc`
+prewarming hint). A server reporting a version below this feature level is
+reported once per server/version per app process using the existing instance
+health check; playback and all navigation remain available. Unknown version strings and unreachable servers do not trigger this
 version warning. The separate API version validation still applies. History
 search (`GET /api/history?q=...`) is also supported by Go v1.24.0/v1.24.1;
 HTTP failures are shown explicitly and queries can be retried.
@@ -83,7 +85,7 @@ See [implementation status](IMPLEMENTATION_STATUS.md) for the current verificati
 | Library writes | Favorites, Watch Later, playlists, subscribed channels, block lists | Add/remove/toggle, create/rename/delete playlists, video/channel blocks and keyword blocking | Implemented; account/permission dependent |
 | Additional server systems | Profiles, recommendation feedback, notifications, recommender, portability/import, live chat, DeArrow, user-data routes | Not full parity with web/Android | **Server exists ≠ native client implemented**; see gaps below |
 
-The tvOS client uses public tvOS 26 SwiftUI, AVFoundation/CoreMedia/VideoToolbox and URLSession APIs; minimum target is Apple TV 4K (2017). `AVSampleBufferVideoRenderer` does **not** reveal the actual hardware/software decoder chosen for each frame. On tvOS 26.2 and later the app requests supplemental VP9 registration before querying VideoToolbox. Native VP9/AV1 must pass format preflight. If hardware VP9 is absent, Automatic can decode WebM VP9 profiles 0 and 2 (8/10-bit 4:2:0) with libvpx on a physical device up to 3840×2160 except UHD 59.94/60. Video is delivered as NV12 or P010, with AAC on the existing fMP4 path. Hardware only excludes libvpx. Experimental permits additional manual tvOS software-decoder attempts, without enabling automatic software AV1. The resolution picker offers a fixed limit, the maximum reported by the display, or the active account’s preferred starting quality. See [decoder policy and validation](vp9-software-playback.md).
+The tvOS client uses public tvOS 26 SwiftUI, AVFoundation/CoreMedia/VideoToolbox and URLSession APIs; minimum target is Apple TV 4K (2017). `AVSampleBufferVideoRenderer` does **not** reveal the actual hardware/software decoder chosen for each frame. On tvOS 26.2 and later the app requests supplemental VP9 registration before querying VideoToolbox. Native VP9/AV1 must pass format preflight. If hardware VP9 is absent, Automatic can decode WebM VP9 profiles 0 and 2 (8/10-bit 4:2:0) with libvpx on a physical device up to 3840×2160 except UHD 59.94/60. Video is delivered as NV12 or P010, with AAC on the existing fMP4 path. Hardware only excludes libvpx. Experimental permits additional manual tvOS software-decoder attempts, without enabling automatic software AV1. The resolution picker offers a fixed limit, the maximum reported by the display, or the active account’s preferred starting quality capped at the display resolution. See [decoder policy and validation](vp9-software-playback.md).
 
 ## Current Go-only API contract (2026-12-18)
 

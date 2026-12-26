@@ -2,8 +2,9 @@
 
 The app builds vendored libvpx 1.17.0 with the
 arm64 NEON decoder configuration used by the on-device benchmark. No FFmpeg,
-Homebrew, extra executable or transcoder is included. XcodeGen invokes the
-build script and reuses the verified static archive on subsequent runs.
+Homebrew, extra executable or transcoder is included. XcodeGen and the
+regular app build use the integrated preparation mode in `scripts/build-tvos.sh`
+and reuse the verified static archive on subsequent runs.
 The upstream BSD license and patent grant are bundled with the app.
 
 ## Playback design
@@ -14,10 +15,13 @@ The upstream BSD license and patent grant are bundled with the app.
   an automatic candidate.
 - The resolution picker offers fixed caps, **Display** for the
   highest mode reported by tvOS (1080p fallback without a screen), and **TT
-  account** (default) for the active account's initial preference. An account preference
-  keeps higher manual choices available. The picker preserves existing choices.
-  Both the bootstrap quality hint and selection follow this policy, without
-  any additional request. Hardware wins equal heights. The device maximum and
+  account** (default) for the active account's initial preference, bounded by
+  the display resolution (1080p fallback without a screen). Higher manual
+  choices remain available up to that display limit. The picker preserves
+  existing choices. Both the bootstrap quality hint and selection follow
+  this policy, without any additional request. On a cold account cache the
+  warmup uses the display ceiling while account settings load concurrently;
+  the actual start quality still uses the returned account setting. Hardware wins equal heights. The device maximum and
   temporary overload ceiling are hard limits. Apple TV HD auto caps at 1080p.
   Manual quality selection remains available independently of a temporary cap.
 - WebM 4:2:0 profiles 0 (8-bit) and 2 (10-bit) up to 3840×2160.

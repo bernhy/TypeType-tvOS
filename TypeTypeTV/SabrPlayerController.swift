@@ -1635,9 +1635,12 @@ final class SabrPlayerController: ObservableObject {
                 loadLimit: automaticHeightLimit)
             let qualityHint: Int?
             if useAccount {
+                // On a cold account cache, prepare at most the display
+                // limit while settings load concurrently. Final selection
+                // still uses the actual account preference.
                 qualityHint = cachedQuality.map {
                     SabrPlaybackPreferences.defaultHeight($0.defaultQuality, deviceMax: automaticMaximum)
-                }
+                } ?? automaticMaximum
             } else {
                 qualityHint = automaticMaximum
             }

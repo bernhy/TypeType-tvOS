@@ -118,7 +118,13 @@ final class SabrVP9SoftwareTests: XCTestCase {
         XCTAssertEqual(Pref.resolutionLimit(Pref.display, displayHeight: 2160), 2160)
         XCTAssertEqual(Pref.resolutionLimit(Pref.display, displayHeight: nil), 1080)
         XCTAssertEqual(Pref.resolutionLimit(Pref.display, displayHeight: 4320), 2160)
-        XCTAssertEqual(Pref.resolutionLimit(Pref.account, displayHeight: 1080), 2160)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.account, displayHeight: 1080), 1080)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.account, displayHeight: 2160), 2160)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.account, displayHeight: 1440), 1440)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.account, displayHeight: 4320), 2160)
+        XCTAssertEqual(Pref.resolutionLimit(Pref.account, displayHeight: nil), 1080)
+        XCTAssertEqual(Pref.defaultHeight("4k", deviceMax: Pref.resolutionLimit(Pref.account, displayHeight: 1080)), 1080)
+        XCTAssertEqual(Pref.defaultHeight("720p", deviceMax: Pref.resolutionLimit(Pref.account, displayHeight: 1080)), 720)
         XCTAssertEqual(Pref.resolutionLimit(1440, displayHeight: 1080), 1440)
     }
 

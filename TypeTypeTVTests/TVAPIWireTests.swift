@@ -110,7 +110,7 @@ final class TVAPIWireTests: XCTestCase {
             (200, Data(#"{"name":"TypeType","version":"1.24.1","apiVersion":1}"#.utf8))
         }
         _ = await availability.check(api: api, force: true)
-        XCTAssertEqual(availability.versionWarnings[api.origin], "1.24.1")
+        XCTAssertNil(availability.versionWarnings[api.origin])
         TVAPIWireProtocol.install(host: host) { _ in
             (200, Data(#"{"name":"TypeType","version":"1.25.0","apiVersion":1}"#.utf8))
         }
@@ -132,10 +132,10 @@ final class TVAPIWireTests: XCTestCase {
     }
 
     func testServerCompatibilityVersionOrdering() {
-        for version in ["1.24.0", "v1.24.1", "1.25.0-rc.2", "1.25.0-rc.5", "1.25.0-beta.30"] {
+        for version in ["1.23.9", "1.24.0", "v1.24.1-rc.2", "1.24.1-rc.10"] {
             XCTAssertTrue(TVServerCompatibility.needsWarning(version), version)
         }
-        for version in ["v1.25.0-rc.6", "1.25.0-rc.10", "1.25.0", "1.25.0+build", "1.26.0", "2.0.0", "dev", "", "v", "-"] {
+        for version in ["1.24.1", "v1.24.1+build", "1.24.2", "1.25.0-rc.2", "v1.25.0-rc.6", "1.25.0-rc.10", "1.25.0", "1.25.0+build", "1.26.0", "2.0.0", "dev", "", "v", "-"] {
             XCTAssertFalse(TVServerCompatibility.needsWarning(version), version)
         }
     }

@@ -4,7 +4,7 @@ options:
   deploymentTarget:
     tvOS: "26.0"
   createIntermediateGroups: true
-  preGenCommand: bash scripts/build-libvpx-tvos.sh && bash scripts/generate-build-info.sh && xcrun swift scripts/generate-app-icons.swift
+  preGenCommand: bash scripts/build-tvos.sh prepare-libvpx && bash scripts/generate-build-info.sh && xcrun swift scripts/generate-app-icons.swift
 settings:
   base:
     SWIFT_VERSION: "5.0"

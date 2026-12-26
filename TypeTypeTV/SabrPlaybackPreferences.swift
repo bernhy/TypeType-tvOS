@@ -25,8 +25,9 @@ enum SabrPlaybackPreferences {
     }
 
     static func resolutionLimit(_ choice: Int, displayHeight: @autoclosure () -> Int?) -> Int {
-        if choice == account { return 2160 }
-        if choice == display {
+        // The account controls initial quality, but the display is the
+        // hard ceiling for both automatic and manual choices in this mode.
+        if choice == display || choice == account {
             guard let height = displayHeight(), height > 0 else { return 1080 }
             return min(height, 2160)
         }

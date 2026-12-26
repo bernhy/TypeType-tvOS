@@ -1,9 +1,10 @@
 import Foundation
 import SwiftUI
 
-/// The reviewed Go server checkpoint. Update together with CAPABILITIES.md.
+/// Minimum server feature level used by the app, independent of the reviewed
+/// development checkpoint. Update only for required newer features.
 enum TVServerCompatibility {
-    static let target = "1.25.0-rc.6"
+    static let featureLevel = "1.24.1"
 
     private struct Version: Comparable {
         let core: [Int]
@@ -56,7 +57,7 @@ enum TVServerCompatibility {
 
     /// Unknown versions are not evidence of an outdated server.
     static func needsWarning(_ reported: String) -> Bool {
-        guard let version = Version(reported), let minimum = Version(target) else { return false }
+        guard let version = Version(reported), let minimum = Version(featureLevel) else { return false }
         return version < minimum
     }
 }
@@ -179,7 +180,7 @@ struct TVServerAvailabilityBanner: View {
             }
         }
         .allowsHitTesting(false)
-        .alert(TVL10n.value("server.versionWarningTitle"), isPresented: Binding(
+        .alert(TVL10n.value("server.featureLevelTitle"), isPresented: Binding(
             get: { active && availability.versionWarnings[api.origin] != nil },
             set: { presented in
                 if !presented && active { availability.acknowledgeVersionWarning(for: api.origin) }
@@ -190,7 +191,7 @@ struct TVServerAvailabilityBanner: View {
             }
         } message: {
             if let version = availability.versionWarnings[api.origin] {
-                Text(TVL10n.formatted("server.versionWarning", version, TVServerCompatibility.target))
+                Text(TVL10n.formatted("server.featureLevelWarning", version, TVServerCompatibility.featureLevel))
             }
         }
         .task(id: "\(api.origin)|\(section.rawValue)|\(active)|\(unavailable)") {

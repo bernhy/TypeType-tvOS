@@ -329,7 +329,9 @@ struct LibraryView: View {
                                 lookupMissingMetadata: selected == .standard(.history) || selected == .standard(.dislikes),
                                 isWatchLaterEntry: selected == .standard(.watchLater),
                                 playbackQueue: playbackQueue,
-                                isHistoryEntry: selected == .standard(.history)
+                                isHistoryEntry: selected == .standard(.history),
+                                highlightQuery: selected == .standard(.history) && !historySearch.isEmpty
+                                    ? historySearch : nil
                             ),
                             api: api, focus: $focusedVideoURL, menu: videoMenu,
                             headerReturnID: preferredVideoID,
