@@ -369,7 +369,6 @@ enum TypeTypeError: LocalizedError {
     case incompatibleServer(Int)
     case http(Int, String)
     case unexpectedResponse
-    case historySearchUnconfirmed
     case unavailableFormat
     case missingVideoDuration
     case videoUnavailable
@@ -394,8 +393,6 @@ enum TypeTypeError: LocalizedError {
             return TVL10n.formatted("error.http", status, path)
         case .unexpectedResponse:
             return TVL10n.value("error.invalidReply")
-        case .historySearchUnconfirmed:
-            return TVL10n.value("library.historySearchUnconfirmed")
         case .unavailableFormat:
             return TVL10n.value("error.noFormat")
         case .missingVideoDuration:
@@ -1253,19 +1250,10 @@ struct TypeTypeAPI {
             try await getResponse("history", query: query)
         let total = response.value(forHTTPHeaderField: "X-Total-Count")
             .flatMap { Int($0) }.flatMap { $0 >= 0 ? $0 : nil }
-        // A server or intermediary that silently ignores q can still return 200.
-        // Known Go versions provide the filtered count. Without it, flag only
-        // clear mismatches for simple ASCII queries; do not reject legitimate
-        // Unicode/SQL-LIKE searches or count-less matching responses.
-        if total == nil, !term.isEmpty,
-           term.utf8.allSatisfy({ (32...126).contains($0) && ![37, 95, 92].contains($0) }),
-           rows.contains(where: {
-               !$0.title.isEmpty && !$0.channelName.isEmpty &&
-               !$0.title.localizedCaseInsensitiveContains(term) &&
-               !$0.channelName.localizedCaseInsensitiveContains(term)
-           }) {
-            throw TypeTypeError.historySearchUnconfirmed
-        }
+        // A proxy can omit the count header, and the server may repair
+        // titles/channel metadata after matching the stored history query.
+        // Do not infer an unsupported search from the returned display text;
+        // actual HTTP/decode failures still propagate through getResponse.
         return TVHistoryPage(items: rows.map(\.video), totalCount: total)
     }
 

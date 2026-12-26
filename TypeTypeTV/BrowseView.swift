@@ -286,7 +286,7 @@ struct BrowseView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(TTTheme.ink.ignoresSafeArea())
             .overlay(alignment: .bottomTrailing) {
-                TVServerAvailabilityBanner(api: api, section: section,
+                TVServerAvailabilityBanner(api: api,
                     active: scenePhase == .active && !playbackVisibility.isVisible &&
                         previewVideos == nil)
             }

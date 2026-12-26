@@ -51,6 +51,32 @@ final class TVLibraryPagingAndMembershipTests: XCTestCase {
         XCTAssertFalse(event.removesFromPlaylist(target, id: "playlist"))
     }
 
+    func testHistoryPaginationRebasesRawOffsetAndInvalidatesStaleCount() {
+        let first = video("a", url: "https://example.test/a")
+        let second = video("b", url: "https://example.test/b")
+        var cursor = TVHistoryPagination()
+        cursor.receive(TVHistoryPage(items: [first, first], totalCount: 5), limit: 2)
+        XCTAssertEqual(cursor.offset, 2, "Deduplicated tiles are not the raw row offset")
+        XCTAssertEqual(cursor.totalCount, 5)
+        XCTAssertTrue(cursor.hasMore)
+        cursor.receive(TVHistoryPage(items: [second, first], totalCount: 6), limit: 2)
+        XCTAssertEqual(cursor.offset, 4)
+        XCTAssertEqual(cursor.totalCount, 6, "Later pages refresh the total")
+        cursor.rebase(keepingMore: true)
+        XCTAssertEqual(cursor.offset, 0)
+        XCTAssertNil(cursor.totalCount)
+        XCTAssertTrue(cursor.hasMore)
+        cursor.receive(TVHistoryPage(items: [second], totalCount: 1), limit: 2)
+        XCTAssertEqual(cursor.totalCount, 1)
+        XCTAssertFalse(cursor.hasMore)
+        cursor.rebase()
+        XCTAssertNil(cursor.totalCount)
+        XCTAssertFalse(cursor.hasMore)
+        cursor.receive(TVHistoryPage(items: [first, second], totalCount: nil), limit: 2)
+        XCTAssertTrue(cursor.hasMore, "Keep count-less server pagination")
+        XCTAssertNil(cursor.totalCount)
+    }
+
     func testRescanningShiftedHistoryPagesDoesNotSkipOrDuplicateSurvivors() {
         let removed = video("a", url: "https://example.test/a")
         let b = video("b", url: "https://example.test/b")

@@ -50,6 +50,28 @@ struct TVHistoryPage {
     }
 }
 
+/// Raw server offsets/counts are independent of the deduplicated video grid.
+/// Keep them together so a replacement or deletion cannot leave a stale count.
+struct TVHistoryPagination: Equatable {
+    private(set) var offset = 0
+    private(set) var totalCount: Int?
+    private(set) var hasMore = false
+
+    mutating func receive(_ page: TVHistoryPage, limit: Int) {
+        hasMore = page.hasMore(offset: offset, limit: limit)
+        offset += page.items.count
+        totalCount = page.totalCount
+    }
+
+    /// The server may delete several raw viewings for one visible video.
+    /// Drop the now-unknown total and rescan at the next existing page request.
+    mutating func rebase(keepingMore: Bool = false) {
+        offset = 0
+        totalCount = nil
+        hasMore = keepingMore
+    }
+}
+
 struct TVHistoryDTO: Decodable {
     let id: String
     let url: String

@@ -44,7 +44,8 @@ final class SabrWebMDemuxerTests: XCTestCase {
 
     // Only the VP9 uncompressed keyframe header is needed for pure parser
     // tests. These fixtures are not valid compressed pictures.
-    private func keyframe(profile: Int = 0, tenBit: Bool = false) -> [UInt8] {
+    private func keyframe(profile: Int = 0, tenBit: Bool = false,
+                          width: Int = 1920, height: Int = 1080) -> [UInt8] {
         var bits: [Int] = []
         func append(_ value: Int, _ count: Int) {
             for shift in (0..<count).reversed() { bits.append((value >> shift) & 1) }
@@ -56,7 +57,7 @@ final class SabrWebMDemuxerTests: XCTestCase {
         if profile >= 2 { append(tenBit ? 0 : 1, 1) }
         append(1, 3); append(0, 1)
         if profile == 1 || profile == 3 { append(1, 1); append(0, 1); append(0, 1) }
-        append(1919, 16); append(1079, 16)
+        append(width - 1, 16); append(height - 1, 16)
         while bits.count % 8 != 0 { bits.append(0) }
         return stride(from: 0, to: bits.count, by: 8).map { offset in
             UInt8(bits[offset..<(offset + 8)].reduce(0) { ($0 << 1) | $1 })
@@ -84,6 +85,19 @@ final class SabrWebMDemuxerTests: XCTestCase {
 
     private func payload(_ sample: SabrWebMDemuxer.Sample, from bytes: Data) -> Data {
         Data(bytes[sample.bytes])
+    }
+
+    func testSoftwareReaderRejectsChangedKeyframeFormatInsideFragment() throws {
+        let initData = initialization(defaultDuration: 40_000_000)
+        let media = Data(cluster(block(keyframe()) +
+                                 block(keyframe(width: 1280, height: 720), relative: 40)))
+        XCTAssertThrowsError(try SabrWebMReader.decode(initialization: initData, fragment: media,
+                                                       presentationStartMs: nil, softwareVP9: true)) { error in
+            guard case SabrFailure.unsupported(let reason) = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertTrue(reason.contains("keyframe format change"))
+        }
     }
 
     func testRealBlockLayoutTimingAndSeek() throws {

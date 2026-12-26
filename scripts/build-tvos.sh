@@ -35,26 +35,33 @@ for path in sorted(p for p in root.rglob("*") if p.is_file()):
 print(digest.hexdigest())
 PYTHON
   )"
-  STAMP="$( { declare -f prepare_libvpx; echo "$SOURCE_HASH"; xcodebuild -version; echo "$SDK"; } | shasum -a 256 | cut -d' ' -f1 )"
+  XCODE_VERSION="$(xcodebuild -version)"
+  STAMP="$( { declare -f prepare_libvpx; echo "$SOURCE_HASH"; printf '%s\n' "$XCODE_VERSION"; echo "$SDK"; } | shasum -a 256 | cut -d' ' -f1 )"
+  verify_install() {
+      [[ -s "$PREFIX/lib/libvpx.a" ]] || return 1
+      local header
+      for header in vp8.h vp8dx.h vpx_codec.h vpx_decoder.h vpx_frame_buffer.h vpx_image.h vpx_integer.h; do
+          [[ -s "$PREFIX/include/vpx/$header" ]] || return 1
+      done
+      xcrun lipo "$PREFIX/lib/libvpx.a" -verify_arch arm64
+  }
   # Confirm architecture before writing the success marker and bundled notices.
   finish_install() {
-      xcrun lipo "$PREFIX/lib/libvpx.a" -verify_arch arm64
+      verify_install
       { printf 'libvpx 1.17.0 (%s)\n\n' "$VPX_SHA"; cat "$BUILD/vpx-src/LICENSE"; printf '\n'; cat "$BUILD/vpx-src/PATENTS"; } > "$BUILD/libvpx-notices.txt"
       printf '%s\n' "$STAMP" > "$BUILD/stamp"
       echo "Prepared $PREFIX/lib/libvpx.a"
   }
   if [[ -f "$BUILD/stamp" && "$(cat "$BUILD/stamp")" == "$STAMP" &&
-        -f "$PREFIX/lib/libvpx.a" && -f "$PREFIX/include/vpx/vp8dx.h" &&
-        -f "$BUILD/libvpx-notices.txt" ]] &&
-      xcrun lipo "$PREFIX/lib/libvpx.a" -verify_arch arm64; then
+        -s "$BUILD/libvpx-notices.txt" ]] && verify_install; then
       echo "Reusing verified tvOS arm64 libvpx"
       exit 0
   fi
   # Explicitly resume a completed installation interrupted only during
   # final verification. Never adopt an unrelated or incomplete archive.
   if [[ "${VP9_RESUME_VERIFY:-0}" == 1 ]]; then
-      if [[ -f "$PREFIX/lib/libvpx.a" && -f "$PREFIX/include/vpx/vp8dx.h" &&
-            -f "$BUILD/vpx-obj/libvpx.a" && -f "$BUILD/vpx-obj/vpx_config.h" &&
+      if verify_install &&
+          [[ -f "$BUILD/vpx-obj/libvpx.a" && -f "$BUILD/vpx-obj/vpx_config.h" &&
             -f "$BUILD/vpx-src/LICENSE" && -f "$BUILD/vpx-src/PATENTS" ]] &&
           [[ -f "$BUILD/source-stamp" && "$(cat "$BUILD/source-stamp")" == "$STAMP" ]] &&
           grep -Eq '^#define HAVE_NEON 1' "$BUILD/vpx-obj/vpx_config.h" &&

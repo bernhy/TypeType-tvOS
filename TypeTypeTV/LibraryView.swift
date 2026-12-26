@@ -162,13 +162,11 @@ struct LibraryView: View {
     @Namespace private var contentFocusScope
     @Environment(\.resetFocus) private var resetFocus
     @State private var libraryRequestID = UUID()
-    @State private var historyOffset = 0
-    @State private var historyHasMore = false
+    @State private var historyPagination = TVHistoryPagination()
     @State private var historyLoadingMore = false
     @State private var historyPageError: String?
     @State private var historySearchInput = ""
     @State private var historySearch = ""
-    @State private var historySearchTotal: Int?
     @FocusState private var focusedHistorySearch: Bool
     @FocusState private var focusedHistorySubmit: Bool
     @FocusState private var focusedHistoryClear: Bool
@@ -275,7 +273,7 @@ struct LibraryView: View {
                     }
                     if selected == .standard(.history), !historySearch.isEmpty,
                        !loading, statusMessage == nil {
-                        Text(historySearchTotal.map {
+                        Text(historyPagination.totalCount.map {
                             TVL10n.formatted("library.historySearchResults", historySearch, Int64($0))
                         } ?? TVL10n.formatted("library.historySearchActive", historySearch))
                         .font(.callout)
@@ -324,7 +322,7 @@ struct LibraryView: View {
                                 columns: columns.count, columnSpacing: 25,
                                 rowSpacing: 28,
                                 canLoadMore: selected == .standard(.history) &&
-                                    historyHasMore && !loading && !historyLoadingMore,
+                                    historyPagination.hasMore && !loading && !historyLoadingMore,
                                 loadAhead: 8,
                                 lookupMissingMetadata: selected == .standard(.history) || selected == .standard(.dislikes),
                                 isWatchLaterEntry: selected == .standard(.watchLater),
@@ -353,7 +351,7 @@ struct LibraryView: View {
                         )
                         .equatable()
                     }
-                    if !loading, statusMessage == nil, selected == .standard(.history), historyHasMore {
+                    if !loading, statusMessage == nil, selected == .standard(.history), historyPagination.hasMore {
                         HStack(spacing: 16) {
                             if historyLoadingMore { ProgressView() }
                             Button("library.loadMoreHistory") {
@@ -623,11 +621,10 @@ struct LibraryView: View {
             // Re-scan from zero on the next page, deduplicating against the
             // mounted grid instead of skipping shifted offsets or reloading it.
             let restart = loading
-            let more = historyHasMore || historyLoadingMore
+            let more = historyPagination.hasMore || historyLoadingMore
             libraryRequestID = UUID()
             let revision = libraryRequestID
-            historyOffset = 0
-            historyHasMore = more
+            historyPagination.rebase(keepingMore: more)
             historyLoadingMore = false
             historyPageError = nil
             if restart {
@@ -896,7 +893,9 @@ struct LibraryView: View {
         let needsLayout = !layoutLoaded && !scoped.isGuestSession && scoped.origin.host != "preview.invalid"
         async let incoming: TVLibraryLayout? = needsLayout ? (try? await scoped.libraryLayout()) : nil
         do {
-            playlists = try await api.playlists()
+            let receivedPlaylists = try await scoped.playlists()
+            guard !Task.isCancelled, scoped.isCurrentAccount else { return }
+            playlists = receivedPlaylists
             if preferPlaylists && firstPlaylistSelectionPending,
                let first = playlists.first {
                 selected = .playlist(first.id)
@@ -904,6 +903,7 @@ struct LibraryView: View {
             firstPlaylistSelectionPending = false
             railError = nil
         } catch {
+            guard !Task.isCancelled, scoped.isCurrentAccount else { return }
             // The built-in tabs still work even if custom playlists fail.
             railError = error.localizedDescription
         }
@@ -930,7 +930,7 @@ struct LibraryView: View {
         historySearch = term
         libraryRequestID = UUID() // Invalidate any in-flight previous query.
         loading = true
-        historyHasMore = false
+        historyPagination.rebase()
         let revision = libraryRequestID
         removalFocus = TVLibraryRemovalFocus()
         listHeaderFocus = TVListHeaderFocusMemory()
@@ -950,7 +950,8 @@ struct LibraryView: View {
     @MainActor
     private func loadMoreHistory() async {
         guard selected == .standard(.history),
-              !historyLoadingMore && !loading && historyHasMore else { return }
+              !historyLoadingMore && !loading && historyPagination.hasMore else { return }
+        let scoped = api.boundToCurrentAccount()
         let requestID = libraryRequestID
         let search = historySearch
         historyLoadingMore = true
@@ -959,29 +960,26 @@ struct LibraryView: View {
             if requestID == libraryRequestID { historyLoadingMore = false }
         }
         do {
-            var nextOffset = historyOffset
-            var more = historyHasMore
+            var pagination = historyPagination
             var newVideos: [VideoItem] = []
             // Duplicated history events can span several consecutive pages.
             // This is bounded to avoid a very long blocking UI operation.
             for _ in 0..<10 {
-                let page = try await api.historyResultPage(
-                    offset: nextOffset, limit: historyPageSize, search: search
+                let page = try await scoped.historyResultPage(
+                    offset: pagination.offset, limit: historyPageSize, search: search
                 )
                 try Task.checkCancellation()
-                guard selected == .standard(.history),
+                guard scoped.isCurrentAccount, selected == .standard(.history),
                       libraryRequestID == requestID else { return }
-                more = page.hasMore(offset: nextOffset, limit: historyPageSize)
-                nextOffset += page.items.count
+                pagination.receive(page, limit: historyPageSize)
                 newVideos = TVHistoryDeduplicator.appendUnique(page.items, to: videos)
-                if !newVideos.isEmpty || !more { break }
+                if !newVideos.isEmpty || !pagination.hasMore { break }
             }
-            historyOffset = nextOffset
-            historyHasMore = more
+            historyPagination = pagination
             guard !newVideos.isEmpty else { return }
             videos.append(contentsOf: newVideos)
-            let enriched = await api.withProgress(newVideos)
-            guard !Task.isCancelled, selected == .standard(.history),
+            let enriched = await scoped.withProgress(newVideos)
+            guard !Task.isCancelled, scoped.isCurrentAccount, selected == .standard(.history),
                   libraryRequestID == requestID else { return }
             let lookup = Dictionary(
                 enriched.map { (TVHistoryDeduplicator.key(for: $0), $0) },
@@ -993,7 +991,8 @@ struct LibraryView: View {
         } catch is CancellationError {
             return
         } catch {
-            guard libraryRequestID == requestID else { return }
+            guard !Task.isCancelled, scoped.isCurrentAccount,
+                  selected == .standard(.history), libraryRequestID == requestID else { return }
             historyPageError = error.localizedDescription
         }
     }
@@ -1001,13 +1000,12 @@ struct LibraryView: View {
     @MainActor
     private func loadSelected() async {
         let requested = selected
+        let scoped = api.boundToCurrentAccount()
         let identifier = UUID()
         libraryRequestID = identifier
         loading = true
         statusMessage = nil
-        historyOffset = 0
-        historySearchTotal = nil
-        historyHasMore = false
+        historyPagination.rebase()
         historyLoadingMore = false
         historyPageError = nil
         defer {
@@ -1019,25 +1017,24 @@ struct LibraryView: View {
             switch requested {
             case .standard(let section):
                 if section == .history {
-                    let page = try await api.historyResultPage(
+                    let page = try await scoped.historyResultPage(
                         offset: 0, limit: historyPageSize, search: historySearch)
                     loaded = TVHistoryDeduplicator.unique(page.items)
                     // Do not use unique count as HTTP offset: duplicated
                     // playback events still occupy rows in the server.
-                    guard requested == selected, libraryRequestID == identifier else { return }
-                    historySearchTotal = page.totalCount
-                    historyOffset = page.items.count
-                    historyHasMore = page.hasMore(offset: 0, limit: historyPageSize)
+                    guard !Task.isCancelled, scoped.isCurrentAccount,
+                          requested == selected, libraryRequestID == identifier else { return }
+                    historyPagination.receive(page, limit: historyPageSize)
                 } else {
-                    loaded = try await api.library(section)
+                    loaded = try await scoped.library(section)
                 }
                 heading = section.title
             case .playlist(let id):
-                let playlist = try await api.playlist(id)
+                let playlist = try await scoped.playlist(id)
                 loaded = playlist.items
                 heading = playlist.name
             }
-            guard !Task.isCancelled, requested == selected,
+            guard !Task.isCancelled, scoped.isCurrentAccount, requested == selected,
                   libraryRequestID == identifier else { return }
             title = heading
             videos = loaded
@@ -1045,15 +1042,15 @@ struct LibraryView: View {
             // Publish the loaded grid immediately; progress enrichment
             // must not postpone focus or leave the placeholder in its place.
             loading = false
-            let enriched = await api.withProgress(loaded)
-            guard !Task.isCancelled, requested == selected,
+            let enriched = await scoped.withProgress(loaded)
+            guard !Task.isCancelled, scoped.isCurrentAccount, requested == selected,
                   libraryRequestID == identifier else { return }
             let byURL = Dictionary(enriched.map { ($0.url, $0) }, uniquingKeysWith: { first, _ in first })
             videos = videos.map { byURL[$0.url] ?? $0 }
         } catch is CancellationError {
             return
         } catch {
-            guard !Task.isCancelled, requested == selected,
+            guard !Task.isCancelled, scoped.isCurrentAccount, requested == selected,
                   libraryRequestID == identifier else { return }
             videos = []
             lastLoadedDestination = requested

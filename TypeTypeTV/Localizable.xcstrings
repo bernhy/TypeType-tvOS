@@ -18705,34 +18705,6 @@
         }
       }
     },
-    "library.historySearchUnconfirmed": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Serverantwort passt nicht zur Verlaufssuche. Prüfe, ob dein Server die Suche unterstützt, und versuche es erneut."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The server response does not match the history search. Check that your server supports history search and try again."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La réponse du serveur ne correspond pas à la recherche dans l’historique. Vérifiez que le serveur prend en charge cette recherche, puis réessayez."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La respuesta del servidor no coincide con la búsqueda del historial. Comprueba que el servidor admita esta búsqueda y vuelve a intentarlo."
-          }
-        }
-      }
-    },
     "library.historySearchResults": {
       "localizations": {
         "de": {

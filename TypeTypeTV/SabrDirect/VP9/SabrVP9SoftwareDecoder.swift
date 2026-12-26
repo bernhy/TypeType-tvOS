@@ -120,6 +120,11 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
             createIfNecessary: false) as? [NSDictionary])?.first
     }
 
+    private static func isIndependent(_ attachments: NSDictionary?) -> Bool {
+        attachments?[kCMSampleAttachmentKey_DependsOnOthers] as? Bool == false &&
+            attachments?[kCMSampleAttachmentKey_NotSync] as? Bool != true
+    }
+
     private static func isHidden(_ sample: CMSampleBuffer, attachments: NSDictionary?,
                                  discardBeforeMs: Int64) -> Bool {
         (attachments?[kCMSampleAttachmentKey_DoNotDisplay] as? Bool ?? false) ||
@@ -153,9 +158,7 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
             let flags = attachments(sample)
             guard pts.isNumeric else { break }
             let comparison = CMTimeCompare(pts, target)
-            if comparison <= 0,
-               flags?[kCMSampleAttachmentKey_DependsOnOthers] as? Bool == false,
-               flags?[kCMSampleAttachmentKey_NotSync] as? Bool != true {
+            if comparison <= 0, isIndependent(flags) {
                 latest = index
             }
             if comparison >= 0 && !isHidden(sample, attachments: flags,
@@ -278,7 +281,6 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         }
         try prepareFormat(format)
         let attachments = Self.attachments(sample)
-        let isSync = !(attachments?[kCMSampleAttachmentKey_NotSync] as? Bool ?? false)
         let pts = CMSampleBufferGetPresentationTimeStamp(sample)
         // Skip any leading undecodable inter frames after a new seek. Once
         // a real RAP arrives all packets, including invisible ones, matter.
@@ -287,7 +289,7 @@ final class SabrVP9SoftwareDecoder: @unchecked Sendable {
         if prerollOnly && !hidden {
             throw SabrFailure.unsupported("libvpx: visible packet in preroll batch")
         }
-        if !started && !isSync { return .skipped }
+        if !started && !Self.isIndependent(attachments) { return .skipped }
 
         var pixelBuffer: CVPixelBuffer?
         if !hidden {

@@ -117,12 +117,21 @@ final class TVAPIWireTests: XCTestCase {
         _ = await availability.check(api: api, force: true)
         XCTAssertNil(availability.versionWarnings[api.origin])
 
+        // A new, older version is eligible for a warning, but an offline
+        // or unauthorized response cannot keep an unconfirmed advisory alive.
+        TVAPIWireProtocol.install(host: host) { _ in
+            (200, Data(#"{"name":"TypeType","version":"1.23.9","apiVersion":1}"#.utf8))
+        }
+        _ = await availability.check(api: api, force: true)
+        XCTAssertEqual(availability.versionWarnings[api.origin], "1.23.9")
+
         // A proxy's successful HTML page is not a TypeType instance.
         TVAPIWireProtocol.install(host: host) { _ in
             (200, Data("<html>Proxy page</html>".utf8))
         }
         let invalid = await availability.check(api: api, force: true)
         XCTAssertFalse(invalid)
+        XCTAssertNil(availability.versionWarnings[api.origin])
 
         // Authentication problems are separate from transport outages.
         TVAPIWireProtocol.install(host: host) { _ in (401, Data()) }
@@ -132,10 +141,12 @@ final class TVAPIWireTests: XCTestCase {
     }
 
     func testServerCompatibilityVersionOrdering() {
-        for version in ["1.23.9", "1.24.0", "v1.24.1-rc.2", "1.24.1-rc.10"] {
+        for version in ["1.23.9", "1.23.9+build.5", "1.24.0", "v1.24.1-rc.2", "1.24.1-rc.10"] {
             XCTAssertTrue(TVServerCompatibility.needsWarning(version), version)
         }
-        for version in ["1.24.1", "v1.24.1+build", "1.24.2", "1.25.0-rc.2", "v1.25.0-rc.6", "1.25.0-rc.10", "1.25.0", "1.25.0+build", "1.26.0", "2.0.0", "dev", "", "v", "-"] {
+        for version in ["1.24.1", "v1.24.1+build", "1.24.2", "1.25.0-rc.2", "v1.25.0-rc.6", "1.25.0-rc.10", "1.25.0", "1.25.0+build", "1.26.0", "2.0.0", "dev", "", "v", "-", "v+metadata",
+                        "1.23.9+", "1.23.9+bad+build", "1.23.9-01", "1.23.9-rc..1",
+                        "1.23.9-?", "1.23.9.4", "01.23.9"] {
             XCTAssertFalse(TVServerCompatibility.needsWarning(version), version)
         }
     }
@@ -1945,23 +1956,19 @@ extension TVAPIWireTests {
         }
     }
 
-    func testHistorySearchReportsClearlyIgnoredQueryWithoutCount() async throws {
-        let host = "history-search-ignored.invalid"
-        TVAPIWireProtocol.install(host: host) { _ in
-            (200, Data(#"[{"id":"row","url":"https://youtu.be/abc123def45","title":"Cooking","thumbnail":"","channelName":"Food","duration":120,"progress":12}]"#.utf8))
+    func testHistorySearchAcceptsCountlessRepairedMetadata() async throws {
+        let host = "history-search-repaired.invalid"
+        TVAPIWireProtocol.install(host: host) { request in
+            let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            XCTAssertEqual(query.first(where: { $0.name == "q" })?.value, "Music")
+            // A proxy may strip the total header. The server may also repair
+            // stored metadata after searching; display text is not proof of
+            // whether the server actually applied the query.
+            return (200, Data(#"[{"id":"row","url":"https://youtu.be/abc123def45","title":"Cooking","thumbnail":"","channelName":"Food","duration":120,"progress":12}]"#.utf8))
         }
-        let api = try fixtureAPI(host: host)
-        do {
-            _ = try await api.historyResultPage(offset: 0, search: "Music")
-            XCTFail("Clearly unfiltered history must not be treated as search results")
-        } catch TypeTypeError.historySearchUnconfirmed {
-            // Expected.
-        }
-        let matching = try await api.historyResultPage(offset: 0, search: "food")
-        XCTAssertEqual(matching.items.count, 1)
-        XCTAssertNil(matching.totalCount)
-        let unfiltered = try await api.historyResultPage(offset: 0)
-        XCTAssertEqual(unfiltered.items.count, 1)
+        let page = try await fixtureAPI(host: host).historyResultPage(offset: 0, search: "Music")
+        XCTAssertEqual(page.items.count, 1)
+        XCTAssertNil(page.totalCount)
     }
 
     func test125HistoryUnfilteredOmitsSearch() async throws {

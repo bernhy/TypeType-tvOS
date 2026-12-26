@@ -64,8 +64,9 @@ enum SabrWebMReader {
         }
 
         let measured = SabrVP9SoftwarePolicy.measuredFPS(track: track, media: media)
+        let firstKeyframe = media.firstKeyframe
         if softwareVP9 {
-            let frame = media.firstKeyframe
+            let frame = firstKeyframe
             let width = max(track.width, frame?.width ?? 0)
             let height = max(track.height, frame?.height ?? 0)
             guard SabrVP9SoftwarePolicy.supportsDimensions(width: width, height: height)
@@ -82,7 +83,7 @@ enum SabrWebMReader {
 
         let allowSoftware = SabrDecoderMode.current.allowSystemSoftware
         let formatKey = "\(softwareVP9 ? "vpx" : (allowSoftware ? "s" : "h")):\(key)" as NSString
-        let format = try preparedFormat(track: track, media: media, bytes: bytes,
+        let format = try preparedFormat(track: track, media: media, frame: firstKeyframe, bytes: bytes,
                                         key: formatKey, allowSoftware: allowSoftware, softwareVP9: softwareVP9)
         let first = presentationStartMs.flatMap { media.lastSyncBefore(targetMs: $0) }
         let source = media.samples[(first ?? 0)...]
@@ -90,6 +91,14 @@ enum SabrWebMReader {
         buffers.reserveCapacity(source.count)
         let hiddenBefore = presentationStartMs.map { CMTime(value: $0, timescale: 1_000) }
         for sample in source {
+            // The decoder generation and its output pool have one format.
+            // Check later keyframes too, before they can reach libvpx.
+            if softwareVP9, let frame = sample.keyframe, let reference = firstKeyframe,
+               (frame.width != reference.width || frame.height != reference.height ||
+                frame.profile != reference.profile || frame.depth != reference.depth ||
+                frame.chroma != reference.chroma || frame.fullRange != reference.fullRange) {
+                throw SabrFailure.unsupported("libvpx: midstream keyframe format change")
+            }
             let buffer = try makeSample(sample, bytes: bytes, format: format, hiddenBefore: hiddenBefore)
             guard let block = CMSampleBufferGetDataBuffer(buffer),
                   CMBlockBufferGetDataLength(block) > 0 else {
@@ -116,9 +125,9 @@ enum SabrWebMReader {
     }
 
     private static func preparedFormat(track: SabrWebMDemuxer.Track, media: SabrWebMDemuxer.Fragment,
-                                       bytes: Data, key: NSString, allowSoftware: Bool, softwareVP9: Bool) throws -> CMFormatDescription {
+                                       frame: SabrWebMDemuxer.Keyframe?, bytes: Data, key: NSString, allowSoftware: Bool, softwareVP9: Bool) throws -> CMFormatDescription {
         let cached = formatCache.object(forKey: key)
-        guard let frame = media.firstKeyframe else {
+        guard let frame else {
             if let cached { return cached.format }
             throw SabrFailure.unsupported("WebM initial VP9 window has no keyframe")
         }
