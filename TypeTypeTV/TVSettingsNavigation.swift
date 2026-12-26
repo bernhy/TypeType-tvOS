@@ -49,7 +49,7 @@ enum TVSettingsGroup: String, CaseIterable, Identifiable {
 enum TVSettingsTypography {
     static let headingSize: CGFloat = 38
     static let optionSize: CGFloat = 29
-    static let descriptionSize = optionSize - 1
+    static let descriptionSize = optionSize - 6
 
     static var heading: Font { .system(size: headingSize, weight: .bold) }
     static var option: Font { .system(size: optionSize) }
