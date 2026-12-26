@@ -61,7 +61,7 @@ struct TVSponsorBlockSettingsView: View {
             TVSettingsCard("sponsor.title", summary: "settings.remoteSynced") {
                 ZStack(alignment: .topLeading) {
                     Text("sponsor.lookupPrivacy")
-                        .font(.callout)
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(TTTheme.muted)
                     #if DEBUG
                     if api.origin.host == "preview.invalid" {
@@ -88,6 +88,7 @@ struct TVSponsorBlockSettingsView: View {
                     .accessibilityIdentifier("sponsor-refresh")
                 if loading {
                     ProgressView("settings.remoteLoading")
+                        .font(TVSettingsTypography.description)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let settings {
@@ -101,10 +102,11 @@ struct TVSponsorBlockSettingsView: View {
                 }
                 if saving {
                     ProgressView("settings.remoteSaving")
+                        .font(TVSettingsTypography.description)
                 }
                 if let error {
                     Text(error)
-                        .font(.callout)
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(.orange)
                 }
             }
@@ -167,7 +169,7 @@ struct TVSponsorBlockSettingsView: View {
             } else if !loading {
                 TVSettingsCard("sponsor.loadError") {
                     Text("settings.remoteLoginHelp")
-                        .font(.callout)
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(TTTheme.muted)
                 }
             }

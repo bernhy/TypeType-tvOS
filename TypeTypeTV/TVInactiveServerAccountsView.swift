@@ -19,20 +19,20 @@ struct TVInactiveServerAccountsView: View {
                        summary: "accounts.inactiveHelp") {
             if listFailed {
                 Label("accounts.inactiveReadFailure", systemImage: "exclamationmark.triangle")
-                    .font(.callout)
+                    .font(TVSettingsTypography.description)
                     .foregroundStyle(.orange)
                 Button("common.retry") { reload() }
                     .buttonStyle(.bordered)
             } else if servers.isEmpty {
                 Label("accounts.inactiveEmpty", systemImage: "checkmark.shield")
-                    .font(.callout)
+                    .font(TVSettingsTypography.description)
                     .foregroundStyle(TTTheme.muted)
                     .padding(.vertical, 8)
             } else {
                 ForEach(servers) { server in
                     VStack(alignment: .leading, spacing: 15) {
                         Label(server.origin.absoluteString, systemImage: "server.rack")
-                            .font(.callout.weight(.semibold))
+                            .font(TVSettingsTypography.option.weight(.semibold))
                             .lineLimit(2)
                             .foregroundStyle(.white)
 
@@ -40,22 +40,22 @@ struct TVInactiveServerAccountsView: View {
                             HStack(spacing: 16) {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(login.label)
-                                        .font(.callout)
+                                        .font(TVSettingsTypography.option)
                                         .lineLimit(2)
                                     if checking.contains(login.id) {
                                         Text("accounts.inactiveChecking")
-                                            .font(.caption)
+                                            .font(TVSettingsTypography.description)
                                             .foregroundStyle(TTTheme.muted)
                                     } else if let result = results[login.id] {
                                         Text(TVL10n.value(result.titleKey))
-                                            .font(.caption)
+                                            .font(TVSettingsTypography.description)
                                             .foregroundStyle(
                                                 result == .valid || result == .renewed
                                                     ? Color.green : Color.orange
                                             )
                                     } else {
                                         Text("accounts.inactiveUnchecked")
-                                            .font(.caption)
+                                            .font(TVSettingsTypography.description)
                                             .foregroundStyle(TTTheme.muted)
                                     }
                                 }
@@ -90,7 +90,7 @@ struct TVInactiveServerAccountsView: View {
 
             if let message {
                 Text(message)
-                    .font(.callout)
+                    .font(TVSettingsTypography.description)
                     .foregroundStyle(TTTheme.muted)
             }
         }

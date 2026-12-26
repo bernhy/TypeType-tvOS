@@ -43,6 +43,19 @@ enum TVSettingsGroup: String, CaseIterable, Identifiable {
     }
 }
 
+/// One typography scale for all Settings panels. SwiftUI sizes are in
+/// logical points; the description is always exactly one point smaller
+/// than its option, independent of the option type or panel.
+enum TVSettingsTypography {
+    static let headingSize: CGFloat = 38
+    static let optionSize: CGFloat = 29
+    static let descriptionSize = optionSize - 1
+
+    static var heading: Font { .system(size: headingSize, weight: .bold) }
+    static var option: Font { .system(size: optionSize) }
+    static var description: Font { .system(size: descriptionSize) }
+}
+
 struct TVSettingsCard<Content: View>: View {
     let title: String
     let summary: String?
@@ -68,16 +81,19 @@ struct TVSettingsCard<Content: View>: View {
                         .frame(width: 28, height: 28)
                         .accessibilityHidden(true)
                 }
-                Text(TVL10n.value(title)).font(.title2.bold())
+                Text(TVL10n.value(title)).font(TVSettingsTypography.heading)
             }
             if let summary {
                 Text(TVL10n.value(summary))
-                    .font(.callout)
+                    .font(TVSettingsTypography.description)
                     .foregroundStyle(TTTheme.muted)
             }
             Divider()
             content
         }
+        // Native buttons, fields, labels and values without an explicit
+        // text role inherit the option size from the common card.
+        .font(TVSettingsTypography.option)
         .padding(32)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(TTTheme.surface, in: RoundedRectangle(cornerRadius: 18))
@@ -95,7 +111,7 @@ struct TVSettingsHelpText: View {
 
     var body: some View {
         Text(key)
-            .font(.callout)
+            .font(TVSettingsTypography.description)
             .foregroundStyle(TTTheme.muted)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,9 +130,9 @@ struct TVSettingsInfoRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: 18) {
             Text(TVL10n.value(title))
-                .font(.body)
+                .font(TVSettingsTypography.option)
             Spacer(minLength: 22)
-            Text(value).font(.callout.weight(.medium))
+            Text(value).font(TVSettingsTypography.option.weight(.medium))
                 .foregroundStyle(readingFocus ? .white : .white.opacity(0.9))
                 .lineLimit(3)
                 .multilineTextAlignment(.trailing)
@@ -139,7 +155,7 @@ struct TVSettingsReadableText: View {
 
     var body: some View {
         Text(TVL10n.value(key))
-            .font(.callout)
+            .font(TVSettingsTypography.description)
             .foregroundStyle(readingFocus ? .white : TTTheme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12)
@@ -190,6 +206,7 @@ struct TVSettingsMenuRow<Value: Hashable, Options: View>: View {
         }
         .labelsHidden()
         .pickerStyle(.menu)
+        .font(TVSettingsTypography.option)
         .accessibilityIdentifier(focusTarget ?? "settings-menu")
     }
 
@@ -212,7 +229,7 @@ struct TVSettingsMenuRow<Value: Hashable, Options: View>: View {
 
     var body: some View {
         HStack(spacing: 24) {
-            Text(title).font(.body)
+            Text(title).font(TVSettingsTypography.option)
             Spacer(minLength: 20)
             if let focus, let focusTarget {
                 navigablePicker.focused(focus, equals: focusTarget)
@@ -263,7 +280,7 @@ struct TVSettingsSwitchRow: View {
         } label: {
             HStack(spacing: 22) {
                 Text(title)
-                    .font(.body)
+                    .font(TVSettingsTypography.option)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Capsule()
                     .fill(isOn ? TTTheme.accent : Color.white.opacity(0.27))

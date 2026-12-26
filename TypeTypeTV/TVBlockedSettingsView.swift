@@ -38,12 +38,27 @@ struct TVBlockedSettingsView: View {
                             }
                         }
                     }
-                if loading { ProgressView("settings.remoteLoading") }
-                if let error { Text(error).foregroundStyle(.orange) }
-                if let status { Text(status).foregroundStyle(.green) }
+                if loading {
+                    ProgressView("settings.remoteLoading")
+                        .font(TVSettingsTypography.description)
+                }
+                if let error {
+                    Text(error)
+                        .font(TVSettingsTypography.description)
+                        .foregroundStyle(.orange)
+                }
+                if let status {
+                    Text(status)
+                        .font(TVSettingsTypography.description)
+                        .foregroundStyle(.green)
+                }
             }
             TVSettingsCard("settings.blockedVideos") {
-                if videos.isEmpty { Text("settings.blockedEmpty").foregroundStyle(TTTheme.muted) }
+                if videos.isEmpty {
+                    Text("settings.blockedEmpty")
+                        .font(TVSettingsTypography.description)
+                        .foregroundStyle(TTTheme.muted)
+                }
                 ForEach(videos) { video in
                     entry(
                         video.name ?? TVBlockedNameCache.title(for: video.url, api: api)
@@ -54,7 +69,11 @@ struct TVBlockedSettingsView: View {
                 }
             }
             TVSettingsCard("settings.blockedChannels") {
-                if channels.isEmpty { Text("settings.blockedEmpty").foregroundStyle(TTTheme.muted) }
+                if channels.isEmpty {
+                    Text("settings.blockedEmpty")
+                        .font(TVSettingsTypography.description)
+                        .foregroundStyle(TTTheme.muted)
+                }
                 ForEach(channels) { channel in
                     entry(channel.name ?? TVL10n.value("settings.blockedUnknownChannel"),
                           id: channel.id,
@@ -63,7 +82,7 @@ struct TVBlockedSettingsView: View {
             }
             TVSettingsCard("settings.blockedKeywords") {
                 Text("settings.blockedKeywordHelp")
-                    .font(.callout)
+                    .font(TVSettingsTypography.description)
                     .foregroundStyle(TTTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 16) {
@@ -96,7 +115,9 @@ struct TVBlockedSettingsView: View {
                         }
                 }
                 if keywords.isEmpty {
-                    Text("settings.blockedEmpty").foregroundStyle(TTTheme.muted)
+                    Text("settings.blockedEmpty")
+                        .font(TVSettingsTypography.description)
+                        .foregroundStyle(TTTheme.muted)
                 }
                 ForEach(keywords) { keyword in
                     entry(keyword.keyword, id: keyword.id,
@@ -132,15 +153,15 @@ struct TVBlockedSettingsView: View {
         let rowFocused = focus.wrappedValue == target
         return HStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(label).font(.callout).lineLimit(3)
+                Text(label).font(TVSettingsTypography.option).lineLimit(3)
                 if category != .keywords {
                     Text("(" + TVBlockedNameCache.shortID(id, category: category) + ")")
-                        .font(.caption).foregroundStyle(TTTheme.muted)
+                        .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
                 }
             }
             if globallyBlocked {
                 Label("settings.blockedGlobal", systemImage: "lock.shield")
-                    .font(.caption).foregroundStyle(TTTheme.muted)
+                    .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
             }
             Spacer()
             Button("settings.blockedUnblock") {
@@ -189,7 +210,7 @@ struct TVBlockedSettingsView: View {
                         .fill(.black.opacity(0.45))
                         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12))
                     Label("settings.blockedRemoved", systemImage: "checkmark.circle.fill")
-                        .font(.callout.bold())
+                        .font(TVSettingsTypography.option.bold())
                         .foregroundStyle(.white)
                 }
                 .allowsHitTesting(false)

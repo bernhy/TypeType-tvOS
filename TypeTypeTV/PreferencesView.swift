@@ -98,7 +98,7 @@ struct PreferencesView: View {
                         .font(.subheadline.bold())
                         .foregroundStyle(TTTheme.accent)
                     Text(TVL10n.value(group.subtitleKey))
-                        .font(.callout)
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(TTTheme.muted)
                 }
                 .padding(.leading, 10)
@@ -118,6 +118,8 @@ struct PreferencesView: View {
                     VStack(alignment: .leading, spacing: 24) {
                         groupContent
                     }
+                    // Also covers controls outside cards, e.g. Reset.
+                    .font(TVSettingsTypography.option)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 95)
                 }
@@ -386,7 +388,7 @@ struct PreferencesView: View {
                 Text("settings.decoderExperimental").tag(SabrDecoderMode.experimental.rawValue)
             }
             Text("settings.softwareWarning")
-                .font(.caption).foregroundStyle(TTTheme.muted)
+                .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
             TVSettingsMenuRow(
                 "settings.maxResolution", selection: resolutionSelection,
                 focus: $focusedControl, focusTarget: "device.resolution"
@@ -414,6 +416,7 @@ struct PreferencesView: View {
                     EmptyView()
                 } else if remoteLoading && remote == nil {
                     ProgressView("settings.remoteLoading")
+                        .font(TVSettingsTypography.description)
                         .padding(18)
                 } else if let remote {
                     ForEach(TVServerToggle.allCases.filter { field in
@@ -428,7 +431,7 @@ struct PreferencesView: View {
                             focus: $focusedControl, focusID: "content." + field.rawValue
                         )
                         Text(TVL10n.value(field.detailKey))
-                            .font(.callout)
+                            .font(TVSettingsTypography.description)
                             .foregroundStyle(TTTheme.muted)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 12)
@@ -457,7 +460,7 @@ struct PreferencesView: View {
                         }
                     }
                     Text("settings.watchedThresholdHelp")
-                        .font(.callout)
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(TTTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 12)
@@ -481,10 +484,13 @@ struct PreferencesView: View {
                                 }
                             }
                     }
-                    if remoteLoading { ProgressView("settings.remoteLoading") }
+                    if remoteLoading {
+                        ProgressView("settings.remoteLoading")
+                            .font(TVSettingsTypography.description)
+                    }
                 } else {
                     Text(remoteError ?? TVL10n.value("settings.remoteLoginHelp"))
-                        .font(.callout)
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(TTTheme.muted)
                     Button("common.retry") { Task { await refreshRemote() } }
                         .buttonStyle(.bordered)
@@ -492,7 +498,7 @@ struct PreferencesView: View {
                 }
                 if let remoteError, remote != nil {
                     Text(remoteError)
-                        .font(.callout).foregroundStyle(.orange)
+                        .font(TVSettingsTypography.description).foregroundStyle(.orange)
                 }
             }
             if let remote {
@@ -569,14 +575,14 @@ struct PreferencesView: View {
                     }
                     TVSettingsHelpText("settings.deArrow.trustModeHelp")
                     Text("settings.deArrow.fallback")
-                        .font(.callout)
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(TTTheme.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             TVSettingsCard("settings.contentVisibilityNote") {
                 Text("settings.contentVisibilityNoteHelp")
-                    .font(.callout).foregroundStyle(TTTheme.muted)
+                    .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
             }
         }
     }
@@ -650,7 +656,7 @@ struct PreferencesView: View {
                     }
                 }
                 Text("settings.bufferWarning")
-                    .font(.caption).foregroundStyle(TTTheme.muted)
+                    .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
             }
             TVSettingsCard("settings.performanceControls") {
                 TVSettingsSwitchRow(
@@ -658,7 +664,7 @@ struct PreferencesView: View {
                     focus: $focusedControl, focusID: "device.animations"
                 )
                 Text("settings.navigationAnimationsHelp")
-                    .font(.caption).foregroundStyle(TTTheme.muted)
+                    .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
                 TVSettingsMenuRow(
                     "settings.imageCacheSize", selection: $thumbnailCacheMiB,
                     focus: $focusedControl, focusTarget: "device.imageCache"
@@ -668,7 +674,7 @@ struct PreferencesView: View {
                     }
                 }
                 Text("settings.imageCacheHelp")
-                    .font(.caption).foregroundStyle(TTTheme.muted)
+                    .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
             }
             TVSettingsCard("settings.hardware", summary: "settings.hardwareHelp") {
                 TVSettingsInfoRow(title: "settings.hardwareModel",
@@ -683,7 +689,7 @@ struct PreferencesView: View {
                                   value: hardware.outputSize)
                 Divider()
                 Text("settings.hardwareCodecProbe")
-                    .font(.headline)
+                    .font(TVSettingsTypography.option.weight(.semibold))
                 ForEach(hardware.probes) { result in
                     HStack {
                         Text(result.name)
@@ -731,7 +737,7 @@ struct PreferencesView: View {
                     )
                 } else {
                     Text("settings.hardwareNoStream")
-                        .font(.callout).foregroundStyle(TTTheme.muted)
+                        .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
                 }
                 TVSettingsReadableText(key: "settings.hardwareStreamNote")
             }
@@ -784,10 +790,12 @@ struct PreferencesView: View {
                            summary: "settings.savedAccountsHelp") {
                 if accountLoading {
                     ProgressView("login.accountChecking")
+                        .font(TVSettingsTypography.description)
                 }
 
                 if savedAccounts.isEmpty {
                     Label("settings.noSavedAccounts", systemImage: "person.crop.circle")
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(TTTheme.muted)
                         .padding(.vertical, 14)
                 } else {
@@ -799,11 +807,11 @@ struct PreferencesView: View {
                                 .frame(width: 44)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(profile.label)
-                                    .font(.title3.weight(.medium))
+                                    .font(TVSettingsTypography.option.weight(.medium))
                                     .lineLimit(1)
                                 if accountIdentity?.id == profile.id {
                                     Label("profiles.current", systemImage: "checkmark.circle.fill")
-                                        .font(.caption)
+                                        .font(TVSettingsTypography.description)
                                         .foregroundStyle(.green)
                                 }
                             }
@@ -903,6 +911,7 @@ struct PreferencesView: View {
 
                 if let accountError {
                     Text(accountError)
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(.orange)
                     Button("common.retry") {
                         Task { await refreshAccountIdentity() }
@@ -911,7 +920,9 @@ struct PreferencesView: View {
                     .focused($focusedControl, equals: "account.retry")
                 }
                 if !status.isEmpty {
-                    Text(status).foregroundStyle(TTTheme.muted)
+                    Text(status)
+                        .font(TVSettingsTypography.description)
+                        .foregroundStyle(TTTheme.muted)
                 }
             }
 
@@ -930,7 +941,9 @@ struct PreferencesView: View {
                     TVSettingsInfoRow(title: "settings.instanceVersion", value: info.version)
                 }
                 if let instanceError {
-                    Text(instanceError).foregroundStyle(.orange)
+                    Text(instanceError)
+                        .font(TVSettingsTypography.description)
+                        .foregroundStyle(.orange)
                 }
                 Button("common.refresh") { Task { await refreshInstance() } }
                     .buttonStyle(.bordered)
@@ -939,9 +952,10 @@ struct PreferencesView: View {
                 Divider()
                 if let fingerprint = TVServerTrust.shared.fingerprint(for: api.origin) {
                     Label("settings.certTrusted", systemImage: "checkmark.shield")
+                        .font(TVSettingsTypography.description)
                         .foregroundStyle(.green)
                     Text(fingerprint)
-                        .font(.caption.monospaced())
+                        .font(TVSettingsTypography.description.monospaced())
                         .lineLimit(4)
                     Button("settings.certForget") { confirmCertificateRemoval = true }
                         .buttonStyle(.bordered)
@@ -949,7 +963,11 @@ struct PreferencesView: View {
                 Button("settings.changeServer", action: onDisconnect)
                     .buttonStyle(.borderedProminent)
                     .tint(TTTheme.accent)
-                if !status.isEmpty { Text(status).foregroundStyle(TTTheme.muted) }
+                if !status.isEmpty {
+                    Text(status)
+                        .font(TVSettingsTypography.description)
+                        .foregroundStyle(TTTheme.muted)
+                }
             }
         }
     }
@@ -977,7 +995,7 @@ struct PreferencesView: View {
                 TVSettingsInfoRow(title: "settings.gitBranch", value: TVBuildInfo.gitBranch)
                 TVSettingsInfoRow(title: "settings.platform", value: "Apple TV 4K · tvOS 26+")
                 Text("settings.licenseInfo")
-                    .font(.callout).foregroundStyle(TTTheme.muted)
+                    .font(TVSettingsTypography.description).foregroundStyle(TTTheme.muted)
             }
         }
     }
