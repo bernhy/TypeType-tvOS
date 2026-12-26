@@ -14,8 +14,9 @@ The upstream BSD license and patent grant are bundled with the app.
   permits manual attempts with tvOS software codecs. Software AV1 is never
   an automatic candidate.
 - The resolution picker offers fixed caps, **Display** for the
-  highest mode reported by tvOS (1080p fallback without a screen), and **TT
-  account** (default) for the active account's initial preference, bounded by
+  highest mode reported by tvOS (1080p fallback without a screen), and
+  **Automatic** (default) for the active account's initial preference, shown
+  in parentheses and bounded by
   the display resolution (1080p fallback without a screen). Higher manual
   choices remain available up to that display limit. The picker preserves
   existing choices. Both the bootstrap quality hint and selection follow

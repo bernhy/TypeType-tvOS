@@ -757,7 +757,7 @@ final class TypeTypeTVUITests: XCTestCase {
         let software = app.buttons["device.software"]
         XCTAssertTrue(group.waitForExistence(timeout: 20))
         XCTAssertTrue(waitForFocus(group))
-        XCTAssertTrue(app.staticTexts["Diese Einstellungen gelten nur auf diesem Apple TV und werden nicht mit dem TypeType-Konto synchronisiert."].exists)
+        XCTAssertTrue(app.staticTexts["Gerätespezifische Optionen, diese Einstellungen gelten nur lokal und werden nicht mit dem TypeType-Konto synchronisiert."].exists)
         XCTAssertFalse(app.buttons["settings-group-playback"].exists)
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForLabel(focus, expected: "device.skip"))

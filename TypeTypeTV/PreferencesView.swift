@@ -100,11 +100,6 @@ struct PreferencesView: View {
                     Text(TVL10n.value(group.subtitleKey))
                         .font(.callout)
                         .foregroundStyle(TTTheme.muted)
-                    if group == .device {
-                        Text("settings.localDeviceScope")
-                            .font(.callout)
-                            .foregroundStyle(TTTheme.muted)
-                    }
                 }
                 .padding(.leading, 10)
                 #if DEBUG

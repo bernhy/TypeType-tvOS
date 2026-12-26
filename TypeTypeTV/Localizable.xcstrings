@@ -8042,53 +8042,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gerätespezifische Optionen für Fernbedienung, OSD, SABR-Puffer, Darstellung, Hardware und Videoqualität."
+            "value": "Gerätespezifische Optionen, diese Einstellungen gelten nur lokal und werden nicht mit dem TypeType-Konto synchronisiert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Device-specific options for the remote, OSD, SABR buffer, display, hardware and video quality."
+            "value": "Device-specific options. These settings apply locally only and are not synchronized with the TypeType account."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Options propres à l’appareil pour la télécommande, l’OSD, le tampon SABR, l’affichage, le matériel et la qualité vidéo."
+            "value": "Options propres à l’appareil. Ces réglages s’appliquent uniquement en local et ne sont pas synchronisés avec le compte TypeType."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opciones específicas del dispositivo para el mando, OSD, búfer SABR, visualización, hardware y calidad de vídeo."
-          }
-        }
-      }
-    },
-    "settings.localDeviceScope": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Einstellungen gelten nur auf diesem Apple TV und werden nicht mit dem TypeType-Konto synchronisiert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These settings apply to this Apple TV only and aren't synchronized with the TypeType account."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ces réglages ne concernent que cet Apple TV et ne sont pas synchronisés avec le compte TypeType."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estos ajustes solo se aplican a este Apple TV y no se sincronizan con la cuenta TypeType."
+            "value": "Opciones específicas del dispositivo. Estos ajustes solo se aplican localmente y no se sincronizan con la cuenta TypeType."
           }
         }
       }
@@ -16890,25 +16862,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Display begrenzt die Auswahl auf die höchste von tvOS gemeldete Auflösung. TT-Konto übernimmt die Startqualität des aktiven Kontos, höchstens bis zur Displayauflösung. Du kannst im Player auch eine höhere Qualität bis zur Displayauflösung wählen. Feste Werte begrenzen die gesamte Auswahl unabhängig vom Display."
+            "value": "Automatisch: Übernimmt die in Klammern angezeigte Startqualität aus dem TypeType-Konto, höchstens bis zur maximalen Displayauflösung. Display: Begrenzt die Auswahl auf die höchste von tvOS gemeldete Auflösung. Feste Auflösungen: Der gewählte Wert gilt als Obergrenze, unabhängig vom Display."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Display limits playback to the highest resolution reported by tvOS. TT account uses the active account’s start quality, capped at the display resolution. Higher manual quality choices are available up to the display resolution. Fixed values limit all choices independently of the display."
+            "value": "Automatic: Uses the TypeType account’s start quality shown in parentheses, up to the maximum display resolution. Display: Limits choices to the highest resolution reported by tvOS. Fixed resolutions: The selected value is the limit, regardless of the display."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Écran limite la lecture à la résolution maximale indiquée par tvOS. Compte TT utilise la qualité initiale du compte actif, limitée à la résolution de l’écran. Vous pouvez choisir une qualité supérieure dans le lecteur jusqu’à cette limite. Les valeurs fixes limitent tous les choix indépendamment de l’écran."
+            "value": "Automatique : utilise la qualité initiale du compte TypeType indiquée entre parenthèses, dans la limite de la résolution maximale de l’écran. Écran : limite le choix à la résolution maximale indiquée par tvOS. Résolutions fixes : la valeur choisie constitue la limite, indépendamment de l’écran."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pantalla limita la reproducción a la resolución máxima indicada por tvOS. Cuenta TT usa la calidad inicial de la cuenta activa, con el límite de la resolución de pantalla. Puedes elegir una calidad superior hasta ese límite. Los valores fijos limitan todas las opciones independientemente de la pantalla."
+            "value": "Automático: utiliza la calidad inicial de la cuenta TypeType indicada entre paréntesis, hasta la resolución máxima de la pantalla. Pantalla: limita la selección a la resolución máxima indicada por tvOS. Resoluciones fijas: el valor seleccionado es el límite, independientemente de la pantalla."
           }
         }
       }
@@ -18598,25 +18570,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "TT-Konto (%@)"
+            "value": "Automatisch (%@)"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "TT account (%@)"
+            "value": "Automatic (%@)"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Compte TT (%@)"
+            "value": "Automatique (%@)"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cuenta TT (%@)"
+            "value": "Automático (%@)"
           }
         }
       }
