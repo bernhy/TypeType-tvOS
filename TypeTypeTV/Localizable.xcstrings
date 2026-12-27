@@ -1,6 +1,146 @@
 {
   "sourceLanguage": "de",
   "strings": {
+    "videos.filterAll": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show all"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout afficher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar todo"
+          }
+        }
+      }
+    },
+    "videos.filterPartial": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur teilweise angesehene"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Partially watched only"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidéos partiellement vues uniquement"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo vistos parcialmente"
+          }
+        }
+      }
+    },
+    "videos.filterWatched": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiedergabefortschritt filtern"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter by watch progress"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrer par progression de lecture"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrar por progreso de reproducción"
+          }
+        }
+      }
+    },
+    "videos.filterPartialEmpty": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine teilweise angesehenen Videos gefunden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No partially watched videos found"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune vidéo partiellement vue trouvée"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se encontraron vídeos vistos parcialmente"
+          }
+        }
+      }
+    },
+    "player.currentQueue": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuelle Wiedergabeliste"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current playlist"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liste de lecture actuelle"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista de reproducción actual"
+          }
+        }
+      }
+    },
     "player.hlsStartupTimeout": {
       "localizations": {
         "de": {
@@ -482,25 +622,25 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Angesehene Videos können wieder eingeblendet werden."
+            "value": "Wähle einen anderen Filter oder lade weitere Videos, wenn verfügbar."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can show watched videos again."
+            "value": "Choose another filter or load more videos, if available."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Puedes volver a mostrar los vídeos vistos."
+            "value": "Elige otro filtro o carga más vídeos, si están disponibles."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vous pouvez réafficher les vidéos vues."
+            "value": "Choisissez un autre filtre ou chargez davantage de vidéos, si disponibles."
           }
         }
       }
@@ -1929,34 +2069,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ocultar vistos"
-          }
-        }
-      }
-    },
-    "subscriptions.feedShowWatched": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Angesehene anzeigen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show watched"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Afficher les vidéos vues"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrar vistos"
           }
         }
       }

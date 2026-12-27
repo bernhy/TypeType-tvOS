@@ -19,6 +19,8 @@ struct TVHLSPlaybackView: View {
     @StateObject private var playback = TVHLSPlaybackController()
     @State private var dismissedSponsorSegmentID: String?
     @State private var historyNotices = TVPlayerNoticeStack()
+    @State private var browsingQueue = false
+    @State private var pendingQueueIndex: Int?
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -70,12 +72,30 @@ struct TVHLSPlaybackView: View {
         .onChange(of: scenePhase) { _, next in
             if next != .active { playback.checkpoint(force: true) }
         }
+        .sheet(isPresented: $browsingQueue, onDismiss: {
+            if let target = pendingQueueIndex { playlist?.onSelect?(target) }
+            pendingQueueIndex = nil
+        }) {
+            if let playlist, playlist.canBrowseQueue {
+                GeometryReader { geometry in
+                    TVPlayerQueueBrowser(api: api, playlist: playlist,
+                        maxRowsHeight: max(150, geometry.size.height - 200),
+                        onSelect: { target in
+                            pendingQueueIndex = target
+                            browsingQueue = false
+                        },
+                        onBack: { browsingQueue = false })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
         .onDisappear { playback.stop() }
     }
 
     private var playerContent: some View {
         ZStack {
-            SystemVideoPlayer(player: playback.player, playlist: playlist)
+            SystemVideoPlayer(player: playback.player, playlist: playlist,
+                onBrowseQueue: { browsingQueue = true })
             if !playback.hasStarted {
                 TVPlaybackStartupPoster(api: api, video: video)
                     .allowsHitTesting(false)

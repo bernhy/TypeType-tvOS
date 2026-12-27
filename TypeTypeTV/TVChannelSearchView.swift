@@ -44,12 +44,13 @@ struct TVChannelSearchView: View {
     @FocusState private var fieldFocused: Bool
     @FocusState private var focusedVideo: String?
     @FocusState private var focusedRefresh: Bool
+    @FocusState private var focusedPlayAll: Bool
     @FocusState private var focusedBack: Bool
     @FocusState private var focusedSubmit: Bool
     @State private var listHeaderFocus = TVListHeaderFocusMemory()
     private var headerReturnVideoID: String? { listHeaderFocus.target(in: visible.map(\.url)) }
     private var preferredVideoID: String? {
-        let headerFocused = focusedBack || fieldFocused || focusedSubmit || focusedRefresh
+        let headerFocused = focusedBack || fieldFocused || focusedSubmit || focusedRefresh || focusedPlayAll
         let saved = headerReturnVideoID ?? detailReturnVideoID ??
             (focusedVideo == nil && !headerFocused ? listHeaderFocus.lastCardID : nil)
         guard let saved, visible.contains(where: { $0.url == saved }) else { return nil }
@@ -76,6 +77,15 @@ struct TVChannelSearchView: View {
                         .buttonStyle(.borderedProminent)
                         .focused($focusedSubmit)
                         .disabled(term.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    NavigationLink {
+                        TVPlaylistPlaybackView(api: api, videos: visible)
+                    } label: {
+                        Label("playlist.playAll", systemImage: "play.fill")
+                    }
+                    .buttonStyle(.bordered)
+                    .focused($focusedPlayAll)
+                    .disabled(visible.isEmpty)
+                    .accessibilityIdentifier("channel-search-play-all")
                     Button {
                         guard !loading, !submitted.isEmpty else { return }
                         load(page: nil, retainResults: true)
@@ -129,7 +139,7 @@ struct TVChannelSearchView: View {
         .rememberListHeaderFocus($listHeaderFocus,
             context: api.metadataCacheScope + "|channel-search|" + channelURL + "|" + submitted,
             focusedID: focusedVideo,
-            headerFocused: focusedBack || fieldFocused || focusedSubmit || focusedRefresh,
+            headerFocused: focusedBack || fieldFocused || focusedSubmit || focusedRefresh || focusedPlayAll,
             visibleIDs: visible.map(\.url))
         .modifier(TVHomeMenuPresentation(model: menu))
         .onReceive(TVVideoMutationCenter.shared.$events) { events in

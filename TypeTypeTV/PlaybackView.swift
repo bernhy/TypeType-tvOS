@@ -176,10 +176,12 @@ struct PlaybackView: View {
 struct SystemVideoPlayer: UIViewControllerRepresentable {
     let player: AVPlayer
     var playlist: TVPlaylistPlayerContext? = nil
+    var onBrowseQueue: (() -> Void)? = nil
 
     final class Coordinator {
         var playlist: TVPlaylistPlayerContext?
         var menuKey: String?
+        var onBrowseQueue: (() -> Void)?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -188,6 +190,7 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
     // Avoid rebuilding its menu during periodic playback state updates.
     private func updatePlaylistMenu(_ controller: AVPlayerViewController, coordinator: Coordinator) {
         coordinator.playlist = playlist
+        coordinator.onBrowseQueue = onBrowseQueue
         let key = playlist.map { "\($0.index)|\($0.count)|\($0.onPrevious != nil)|\($0.onNext != nil)" }
         guard key != coordinator.menuKey else { return }
         coordinator.menuKey = key
@@ -206,6 +209,12 @@ struct SystemVideoPlayer: UIViewControllerRepresentable {
             actions.append(UIAction(title: TVL10n.value("playlist.next"),
                 image: UIImage(systemName: "forward.end.fill")) { [weak coordinator] _ in
                     coordinator?.playlist?.onNext?()
+                })
+        }
+        if playlist.canBrowseQueue && onBrowseQueue != nil {
+            actions.append(UIAction(title: TVL10n.value("player.currentQueue"),
+                image: UIImage(systemName: "list.bullet")) { [weak coordinator] _ in
+                    coordinator?.onBrowseQueue?()
                 })
         }
         controller.transportBarCustomMenuItems = [

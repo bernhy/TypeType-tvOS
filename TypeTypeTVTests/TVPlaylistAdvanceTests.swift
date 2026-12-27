@@ -43,6 +43,15 @@ final class TVPlaylistAdvanceTests: XCTestCase {
         XCTAssertNil(TVPlaylistAdvancePolicy.previousIndex(before: 1, count: 0))
     }
 
+    func testQueueJumpToAnyValidDifferentTitle() {
+        XCTAssertEqual(TVPlaylistAdvancePolicy.selectionIndex(4, current: 0, count: 5), 4)
+        XCTAssertEqual(TVPlaylistAdvancePolicy.selectionIndex(0, current: 4, count: 5), 0)
+        XCTAssertNil(TVPlaylistAdvancePolicy.selectionIndex(2, current: 2, count: 5))
+        XCTAssertNil(TVPlaylistAdvancePolicy.selectionIndex(-1, current: 0, count: 5))
+        XCTAssertNil(TVPlaylistAdvancePolicy.selectionIndex(5, current: 0, count: 5))
+        XCTAssertNil(TVPlaylistAdvancePolicy.selectionIndex(1, current: 0, count: 0))
+    }
+
     func testHUDSelectionUsesOnlyAvailableQueueActions() {
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
             hasPrevious: true, hasNext: true), .previous)
@@ -89,7 +98,7 @@ final class TVPlaylistAdvanceTests: XCTestCase {
     }
 
     func testHUDMenuBackReturnsToMenuBeforeReturningToPlayback() {
-        for panel in [TVSabrHUDPanel.duration, .skip, .noticeDuration, .playlist, .description, .chapters(fromMenu: true), .helpOSD, .helpControls, .helpDeArrow, .helpSponsorBlock] {
+        for panel in [TVSabrHUDPanel.duration, .skip, .noticeDuration, .playlist, .queue, .description, .chapters(fromMenu: true), .helpOSD, .helpControls, .helpDeArrow, .helpSponsorBlock] {
             XCTAssertEqual(panel.backTarget, .menu)
         }
         XCTAssertNil(TVSabrHUDPanel.menu.backTarget)

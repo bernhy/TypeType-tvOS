@@ -431,6 +431,7 @@ struct TVSabrHUDMenu: View {
     let video: VideoItem
     let panel: TVSabrHUDPanel
     let chapterCount: Int
+    let queueProgress: String?
     let originalTitle: String
     let deArrowTitle: String?
     let sponsorCategories: [String]
@@ -525,6 +526,7 @@ struct TVSabrHUDMenu: View {
                 if watchLater.menuStatus(for: video.url, api: api) == .loading { return "playlist" }
             }
             if mainFocus == "chapters" && chapterCount == 0 { return "track.quality" }
+            if mainFocus == "queue" && queueProgress == nil { return "track.quality" }
             if mainFocus == "help-dearrow" && deArrowTitle == nil { return "help-osd" }
             if mainFocus == "help-sponsorblock" && sponsorCategories.isEmpty { return "help-osd" }
             return mainFocus
@@ -587,6 +589,12 @@ struct TVSabrHUDMenu: View {
             onPanel(.chapters(fromMenu: true))
         }
         .opacity(chapterCount > 0 ? 1 : 0.45)
+        row(TVL10n.value("player.currentQueue"), symbol: "list.bullet",
+            id: "queue", enabled: queueProgress != nil, value: queueProgress) {
+            mainFocus = "queue"
+            onPanel(.queue)
+        }
+        .opacity(queueProgress == nil ? 0.45 : 1)
         ForEach(SabrPlayerOptionSection.allCases, id: \.self) { section in
             let id = "track.\(section.rawValue)"
             row(TVL10n.value(section.titleKey), symbol: section.symbol, id: id) {

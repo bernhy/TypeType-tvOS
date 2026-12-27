@@ -21,6 +21,11 @@ enum TVPlaylistAdvancePolicy {
     static func validIndex(_ index: Int, count: Int) -> Int? {
         (0..<count).contains(index) ? index : nil
     }
+
+    static func selectionIndex(_ target: Int, current: Int, count: Int) -> Int? {
+        guard target != current else { return nil }
+        return validIndex(target, count: count)
+    }
 }
 
 /// Shared track categories for icon and hamburger submenus.
@@ -99,7 +104,7 @@ enum TVPlayerHUDPreferences {
 }
 
 enum TVSabrHUDPanel: Hashable {
-    case menu, duration, skip, noticeDuration, playlist, description
+    case menu, duration, skip, noticeDuration, playlist, queue, description
     case helpOSD, helpControls, helpDeArrow, helpSponsorBlock
     case chapters(fromMenu: Bool)
     case tracks(SabrPlayerOptionSection, fromMenu: Bool)
@@ -214,6 +219,13 @@ struct TVPlaylistPlayerContext {
     let count: Int
     var onPrevious: (() -> Void)? = nil
     var onNext: (() -> Void)? = nil
+    // Copy-on-write snapshot of the existing queue, not a second list.
+    var videos: [VideoItem] = []
+    var onSelect: ((Int) -> Void)? = nil
+
+    var canBrowseQueue: Bool {
+        !videos.isEmpty && onSelect != nil && videos.indices.contains(index)
+    }
 
     var progressLabel: String {
         TVL10n.formatted("playlist.progress", index + 1, count)
@@ -226,7 +238,9 @@ struct TVPlaylistPlayerContext {
 /// the individual player's Retry action.
 struct TVPlaylistPlaybackView: View {
     let api: TypeTypeAPI
-    let videos: [VideoItem]
+    // Freeze the ordered selection at presentation. Progress/filter updates
+    // in the source grid must never shift the active queue index.
+    @State private var videos: [VideoItem]
     var startIndex = 0
     var onQueueState: ((Int, Bool) -> Void)? = nil
     var channelNeedsNavigationStack = false
@@ -242,7 +256,7 @@ struct TVPlaylistPlaybackView: View {
          onQueueState: ((Int, Bool) -> Void)? = nil,
          channelNeedsNavigationStack: Bool = false) {
         self.api = api
-        self.videos = videos
+        _videos = State(initialValue: videos)
         self.startIndex = startIndex
         self.onQueueState = onQueueState
         self.channelNeedsNavigationStack = channelNeedsNavigationStack
@@ -260,6 +274,14 @@ struct TVPlaylistPlaybackView: View {
             },
             onNext: next.map { target in
                 { if index == playingIndex && !finished { go(to: target) } }
+            },
+            videos: videos,
+            onSelect: { target in
+                guard index == playingIndex, !finished,
+                      let selected = TVPlaylistAdvancePolicy.selectionIndex(
+                        target, current: playingIndex, count: videos.count
+                      ) else { return }
+                go(to: selected)
             })
     }
 

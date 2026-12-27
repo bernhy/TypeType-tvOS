@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// The server exposes two stable cursor orders for the account's feed.
 /// Unlike grouping/ordering, date selection is intentionally local: changing
@@ -9,6 +10,70 @@ enum TVSubscriptionFeedOrder: String, CaseIterable {
 
 enum TVSubscriptionFeedDateRange: String, CaseIterable {
     case all, today, week, month
+}
+
+/// Shared display semantics for the channel and subscription feed. Partial
+/// means started but not complete at the account's existing watched threshold.
+enum TVWatchedDisplayMode: String, CaseIterable {
+    case all, hideWatched, partial
+
+    var titleKey: String {
+        switch self {
+        case .all: return "videos.filterAll"
+        case .hideWatched: return "subscriptions.feedHideWatched"
+        case .partial: return "videos.filterPartial"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .all: return "eye"
+        case .hideWatched: return "eye.slash"
+        case .partial: return "eye.circle"
+        }
+    }
+
+    var emptyTitleKey: String {
+        self == .partial ? "videos.filterPartialEmpty" : "channels.unwatchedEmpty"
+    }
+
+    func includes(_ video: VideoItem, positionMs: Int64?, thresholdPercent: Int) -> Bool {
+        guard self != .all else { return true }
+        if self == .partial {
+            guard !TVLiveStreamDisplayPolicy.isOngoing(video),
+                  (video.duration ?? 0) > 0, let positionMs, positionMs > 0 else {
+                return false
+            }
+        }
+        return !TVWatchedState.isWatched(video, positionMs: positionMs,
+                                         thresholdPercent: thresholdPercent)
+    }
+}
+
+/// A single native, icon-only Liquid Glass menu on both screens. Selection
+/// is passed to the owner rather than automatically changing a server setting.
+struct TVWatchedFilterMenu: View {
+    let selection: TVWatchedDisplayMode
+    let onSelect: (TVWatchedDisplayMode) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(TVWatchedDisplayMode.allCases, id: \.self) { mode in
+                Button {
+                    if selection != mode { onSelect(mode) }
+                } label: {
+                    Label(TVL10n.value(mode.titleKey),
+                          systemImage: selection == mode ? "checkmark" : mode.symbol)
+                }
+                .accessibilityIdentifier("watched-filter-" + mode.rawValue)
+            }
+        } label: {
+            Image(systemName: selection.symbol)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityLabel(Text("videos.filterWatched"))
+        .accessibilityValue(Text(TVL10n.value(selection.titleKey)))
+    }
 }
 
 enum TVSubscriptionFeedFilter {
@@ -36,7 +101,7 @@ enum TVSubscriptionFeedFilter {
     }
 
     static func visible(_ videos: [VideoItem],
-                        hideWatched: Bool,
+                        mode: TVWatchedDisplayMode,
                         dateRange: TVSubscriptionFeedDateRange,
                         thresholdPercent: Int,
                         now: Date = Date(),
@@ -51,9 +116,8 @@ enum TVSubscriptionFeedFilter {
                       let published = TVVideoMetadata.publicationDate(for: item),
                       window.contains(published) else { return false }
             }
-            return !hideWatched || !TVWatchedState.isWatched(
-                item, positionMs: position(item),
-                thresholdPercent: thresholdPercent
+            return mode == .all || mode.includes(
+                item, positionMs: position(item), thresholdPercent: thresholdPercent
             )
         }
     }
@@ -80,25 +144,31 @@ enum TVSubscriptionAutoLoadPolicy {
 /// another channel clears the filter itself.
 struct TVChannelWatchedFilter: Equatable {
     private(set) var channelURL: String?
+    private var selection: TVWatchedDisplayMode = .all
     private(set) var emptyPageStreak = 0
     private(set) var revision = 0
 
-    func isEnabled(for channel: String?) -> Bool {
-        channelURL != nil && channelURL == channel
+    func mode(for channel: String?) -> TVWatchedDisplayMode {
+        channelURL != nil && channelURL == channel ? selection : .all
     }
+
+    func isEnabled(for channel: String?) -> Bool { mode(for: channel) != .all }
 
     var mayAutoLoad: Bool {
         TVSubscriptionAutoLoadPolicy.mayAutoLoad(emptyPageStreak)
     }
 
-    mutating func toggle(for channel: String) {
-        channelURL = isEnabled(for: channel) ? nil : channel
+    mutating func select(_ mode: TVWatchedDisplayMode, for channel: String) {
+        guard self.mode(for: channel) != mode else { return }
+        channelURL = mode == .all ? nil : channel
+        selection = mode
         restartPagination()
     }
 
     mutating func resetForChannelChange() {
         guard channelURL != nil || emptyPageStreak != 0 else { return }
         channelURL = nil
+        selection = .all
         restartPagination()
     }
 
@@ -113,10 +183,17 @@ struct TVChannelWatchedFilter: Equatable {
         )
     }
 
-    static func visible(_ videos: [VideoItem], thresholdPercent: Int) -> [VideoItem] {
-        videos.filter {
-            !TVWatchedState.isWatched($0, positionMs: $0.watchPositionMs,
-                                      thresholdPercent: thresholdPercent)
+}
+
+/// Shared local filtering/progress reconciliation. Neither view issues extra
+/// history requests or subscribes each tile to playback progress.
+enum TVWatchedDisplayFilter {
+    static func visible(_ videos: [VideoItem], mode: TVWatchedDisplayMode,
+                        thresholdPercent: Int) -> [VideoItem] {
+        guard mode != .all else { return videos }
+        return videos.filter {
+            mode.includes($0, positionMs: $0.watchPositionMs,
+                          thresholdPercent: thresholdPercent)
         }
     }
 
@@ -124,7 +201,8 @@ struct TVChannelWatchedFilter: Equatable {
     /// filter. A full synchronization is reserved for enabling the filter,
     /// newly fetched pages and a changed account threshold.
     static func applyingProgress(
-        _ videos: [VideoItem], thresholdPercent: Int, synchronizeAll: Bool = false,
+        _ videos: [VideoItem], mode: TVWatchedDisplayMode, thresholdPercent: Int,
+        synchronizeAll: Bool = false,
         position: (VideoItem) -> Int64?
     ) -> [VideoItem]? {
         var changed: [VideoItem]?
@@ -132,10 +210,10 @@ struct TVChannelWatchedFilter: Equatable {
             let video = videos[index]
             guard let local = position(video), video.watchPositionMs != local else { continue }
             if !synchronizeAll &&
-                TVWatchedState.isWatched(video, positionMs: video.watchPositionMs,
-                                         thresholdPercent: thresholdPercent) ==
-                TVWatchedState.isWatched(video, positionMs: local,
-                                         thresholdPercent: thresholdPercent) {
+                mode.includes(video, positionMs: video.watchPositionMs,
+                              thresholdPercent: thresholdPercent) ==
+                mode.includes(video, positionMs: local,
+                              thresholdPercent: thresholdPercent) {
                 continue
             }
             if changed == nil { changed = videos }

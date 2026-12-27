@@ -1081,6 +1081,33 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertFalse(subscribe.hasFocus, "Down must enter the action row")
     }
 
+    /// SwiftUI's native tvOS Menu may expose its action as a button or
+    /// menu item. Navigate through the real remote focus environment.
+    private func selectWatchedMode(_ mode: String, label: String,
+                                   menu: XCUIElement, app: XCUIApplication) {
+        XCTAssertTrue(waitForFocus(menu))
+        XCUIRemote.shared.press(.select)
+        let candidates = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ OR label == %@",
+            "watched-filter-" + mode, label))
+        XCTAssertTrue(candidates.firstMatch.waitForExistence(timeout: 5))
+        // The system can initially focus either the first or the current
+        // option. Search the three entries in both directions without
+        // assuming an OS-specific presentation order.
+        for direction in [XCUIRemote.Button.up, .down] {
+            for _ in 0..<4 {
+                if candidates.allElementsBoundByIndex.contains(where: { $0.hasFocus }) {
+                    XCUIRemote.shared.press(.select)
+                    XCTAssertTrue(waitForFocus(menu), "The menu must restore its native origin")
+                    return
+                }
+                XCUIRemote.shared.press(direction)
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
+        XCTFail("Could not focus watched filter option: " + label)
+    }
+
     func testChannelWatchedFilterIsLocalToOpenChannel() throws {
         let app = XCUIApplication()
         app.launchArguments = [
@@ -1092,13 +1119,16 @@ final class TypeTypeTVUITests: XCTestCase {
         let first = app.buttons["subscription-video-0"]
         let third = app.buttons["subscription-video-2"]
         let fourth = app.buttons["subscription-video-3"]
+        let fifth = app.buttons["subscription-video-4"]
         let toggle = app.buttons["channel-hide-watched"]
+        let playAll = app.buttons["channel-play-all"]
         XCTAssertTrue(waitForFocus(channelA, timeout: 20))
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForFocus(first, timeout: 10))
-        XCTAssertTrue(third.exists && fourth.exists)
+        XCTAssertTrue(third.exists && fourth.exists && fifth.exists)
         let watchedLabel = third.label
         let successorLabel = fourth.label
+        let partialLabel = fifth.label
         XCTAssertTrue(watchedLabel.contains("Abonniertes Video 3"))
         XCUIRemote.shared.press(.up)
         XCTAssertTrue(waitForFocus(app.buttons["Videos"]))
@@ -1106,17 +1136,18 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForFocus(app.buttons["Shorts"]))
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForFocus(toggle))
-        XCTAssertTrue(waitForLabel(toggle, expected: "Angesehene ausblenden"))
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(waitForLabel(toggle, expected: "Angesehene anzeigen"))
+        XCTAssertTrue(playAll.exists && playAll.isEnabled)
+        selectWatchedMode("hideWatched", label: "Angesehene ausblenden", menu: toggle, app: app)
         XCTAssertTrue(waitForLabel(third, expected: successorLabel),
                       "The known watched tile must be excluded from the grid")
-        XCTAssertTrue(toggle.hasFocus, "Filtering must not redirect the remote")
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(waitForLabel(toggle, expected: "Angesehene ausblenden"))
+        selectWatchedMode("partial", label: "Nur teilweise angesehene", menu: toggle, app: app)
+        XCTAssertTrue(waitForLabel(first, expected: partialLabel),
+                      "Only the started unfinished video should remain")
+        XCTAssertFalse(third.exists)
+        selectWatchedMode("all", label: "Alles anzeigen", menu: toggle, app: app)
         XCTAssertTrue(waitForLabel(third, expected: watchedLabel),
                       "Showing watched must immediately restore the cached tile")
-        XCUIRemote.shared.press(.select)
+        selectWatchedMode("hideWatched", label: "Angesehene ausblenden", menu: toggle, app: app)
         XCTAssertTrue(waitForLabel(third, expected: successorLabel))
         XCUIRemote.shared.press(.left)
         XCTAssertTrue(waitForFocus(app.buttons["Shorts"]))
@@ -1130,9 +1161,8 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForFocus(channelB))
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForFocus(first, timeout: 10))
-        XCTAssertTrue(waitForLabel(toggle, expected: "Angesehene ausblenden"),
+        XCTAssertTrue(waitForLabel(third, expected: watchedLabel),
                       "A newly opened channel must not inherit the previous filter")
-        XCTAssertTrue(waitForLabel(third, expected: watchedLabel))
     }
 
     func testChannelVideoFocusReturnsToSavedTileFromBothRails() throws {
@@ -1229,9 +1259,11 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(status.waitForExistence(timeout: 10))
         XCTAssertTrue(status.label.contains("8 geladene Treffer"))
         XCTAssertTrue(status.label.contains("Video"))
+        let playAll = app.buttons["channel-search-play-all"]
         let first = app.buttons["channel-search-result-0"]
         let origin = app.buttons["channel-search-result-1"]
         XCTAssertTrue(waitForFocus(first, timeout: 10))
+        XCTAssertTrue(playAll.exists && playAll.isEnabled)
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForFocus(origin))
         XCTAssertTrue(waitForSettledFocus(origin))

@@ -254,6 +254,7 @@ struct SabrPlayerView: View {
         if case .chapters(let fromMenu) = panel {
             openChapterBrowser(availableChapters, fromMenu: fromMenu)
         } else {
+            guard panel != .queue || playlist?.canBrowseQueue == true else { return }
             hudPanel = panel
         }
     }
@@ -1121,6 +1122,7 @@ struct SabrPlayerView: View {
             } ?? []
             TVSabrHUDMenu(api: api, video: video, panel: panel,
                 chapterCount: playableChapters.count,
+                queueProgress: playlist.flatMap { $0.canBrowseQueue ? $0.progressLabel : nil },
                 originalTitle: originalTitle,
                 deArrowTitle: displayedTitle == originalTitle ? nil : displayedTitle,
                 sponsorCategories: sponsorCategories,
@@ -1166,6 +1168,24 @@ struct SabrPlayerView: View {
             .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
             .padding(.bottom, 174)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+        case .queue:
+            if let playlist, playlist.canBrowseQueue {
+                TVPlayerQueueBrowser(api: api, playlist: playlist,
+                    maxRowsHeight: max(150, geometry.size.height - 174 - 68 - 140),
+                    onSelect: { target in
+                        guard hudPanel == .queue else { return }
+                        hudPanel = nil
+                        hudSelection = nil
+                        timelineTargetMs = nil
+                        if target == playlist.index { reveal() }
+                        else { playlist.onSelect?(target) }
+                    },
+                    onBack: backFromHUDPanel)
+                .transition(TVStableMotion.hudMenuTransition(reduceMotion: reduceMotion))
+                .padding(.leading, 80)
+                .padding(.bottom, 174)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
         case .playlist:
             TVPlaylistPickerView(api: api, video: video,
                 onSaved: { message in

@@ -38,7 +38,7 @@ final class TVSubscriptionFeedFilterTests: XCTestCase {
         ]
         func filtered(_ range: TVSubscriptionFeedDateRange) -> [String] {
             TVSubscriptionFeedFilter.visible(
-                videos, hideWatched: false, dateRange: range,
+                videos, mode: .all, dateRange: range,
                 thresholdPercent: 0, now: now, calendar: calendar,
                 position: { $0.watchPositionMs }
             ).map(\.id)
@@ -57,18 +57,18 @@ final class TVSubscriptionFeedFilterTests: XCTestCase {
             item("live", date: nil, position: 600_000, live: true)
         ]
         let hidden = TVSubscriptionFeedFilter.visible(
-            videos, hideWatched: true, dateRange: .all,
+            videos, mode: .hideWatched, dateRange: .all,
             thresholdPercent: 0, position: { $0.watchPositionMs }
         )
         XCTAssertEqual(hidden.map(\.id), ["unwatched", "live"])
         let strict = TVSubscriptionFeedFilter.visible(
-            videos, hideWatched: true, dateRange: .all,
+            videos, mode: .hideWatched, dateRange: .all,
             thresholdPercent: 100, position: { $0.watchPositionMs }
         )
         XCTAssertEqual(strict.map(\.id),
                        ["watched", "unwatched", "live"])
         let displayed = TVSubscriptionFeedFilter.visible(
-            videos, hideWatched: false, dateRange: .all,
+            videos, mode: .all, dateRange: .all,
             thresholdPercent: 0, position: { $0.watchPositionMs }
         )
         XCTAssertEqual(displayed.count, 3)
@@ -77,7 +77,7 @@ final class TVSubscriptionFeedFilterTests: XCTestCase {
     func testLocalProgressOverridesStaleServerCompletionForUnwatch() {
         let video = item("watched", date: nil, watched: true, position: 600_000)
         let filtered = TVSubscriptionFeedFilter.visible(
-            [video], hideWatched: true, dateRange: .all, thresholdPercent: 0,
+            [video], mode: .hideWatched, dateRange: .all, thresholdPercent: 0,
             position: { _ in 0 }
         )
         XCTAssertEqual(filtered.count, 1,
@@ -103,7 +103,7 @@ final class TVSubscriptionFeedFilterTests: XCTestCase {
     func testChannelFilterSessionResetsOnChannelChangeNotOnTabOrManualPaging() {
         var filter = TVChannelWatchedFilter()
         XCTAssertFalse(filter.isEnabled(for: "channel-a"))
-        filter.toggle(for: "channel-a")
+        filter.select(.hideWatched, for: "channel-a")
         XCTAssertTrue(filter.isEnabled(for: "channel-a"))
         XCTAssertFalse(filter.isEnabled(for: "channel-b"))
         let revision = filter.revision
@@ -115,14 +115,16 @@ final class TVSubscriptionFeedFilterTests: XCTestCase {
         filter.resetForChannelChange()
         XCTAssertFalse(filter.isEnabled(for: "channel-b"))
         XCTAssertFalse(filter.isEnabled(for: "channel-a"), "Reopening an old channel starts unfiltered")
-        filter.toggle(for: "channel-a")
-        filter.toggle(for: "channel-a")
+        filter.select(.partial, for: "channel-a")
+        XCTAssertEqual(filter.mode(for: "channel-a"), .partial)
+        XCTAssertEqual(filter.mode(for: "channel-b"), .all)
+        filter.select(.all, for: "channel-a")
         XCTAssertFalse(filter.isEnabled(for: "channel-a"))
     }
 
     func testChannelFilterTailSkipsThreeEmptyPagesThenManualResumes() {
         var filter = TVChannelWatchedFilter()
-        filter.toggle(for: "channel-a")
+        filter.select(.hideWatched, for: "channel-a")
         // The existing grid may already contain visible cards. Only new
         // visible videos count as a hit, not the total number of old cards.
         for _ in 0..<3 {
@@ -144,13 +146,13 @@ final class TVSubscriptionFeedFilterTests: XCTestCase {
             item("unknown", date: nil),
             item("live", date: nil, position: 600_000, live: true)
         ]
-        XCTAssertEqual(TVChannelWatchedFilter.visible(videos, thresholdPercent: 0).map(\.id),
+        XCTAssertEqual(TVWatchedDisplayFilter.visible(videos, mode: .hideWatched, thresholdPercent: 0).map(\.id),
                        ["partial", "unknown", "live"])
-        XCTAssertNil(TVChannelWatchedFilter.applyingProgress(videos, thresholdPercent: 0,
+        XCTAssertNil(TVWatchedDisplayFilter.applyingProgress(videos, mode: .hideWatched, thresholdPercent: 0,
             position: { $0.id == "partial" ? 110_000 : nil }),
             "Do not replace a grid when the watched state has not changed")
-        let updated = try XCTUnwrap(TVChannelWatchedFilter.applyingProgress(
-            videos, thresholdPercent: 0, position: {
+        let updated = try XCTUnwrap(TVWatchedDisplayFilter.applyingProgress(
+            videos, mode: .hideWatched, thresholdPercent: 0, position: {
                 switch $0.id {
                 case "watched": return 0
                 case "partial": return 550_000
@@ -158,9 +160,41 @@ final class TVSubscriptionFeedFilterTests: XCTestCase {
                 }
             }))
         XCTAssertEqual(updated.count, videos.count, "Keep hidden originals for immediate show")
-        XCTAssertEqual(TVChannelWatchedFilter.visible(updated, thresholdPercent: 0).map(\.id),
+        XCTAssertEqual(TVWatchedDisplayFilter.visible(updated, mode: .hideWatched, thresholdPercent: 0).map(\.id),
                        ["watched", "unknown", "live"])
-        XCTAssertEqual(TVChannelWatchedFilter.visible(updated, thresholdPercent: 100).count, 4)
+        XCTAssertEqual(TVWatchedDisplayFilter.visible(updated, mode: .hideWatched, thresholdPercent: 100).count, 4)
+    }
+
+    func testPartialModeUsesAccountThresholdAndExcludesUnknownAndLive() throws {
+        var unknown = item("unknown", date: nil, position: 100_000)
+        unknown.duration = nil
+        let videos = [
+            item("never", date: nil, position: 0),
+            item("partial", date: nil, position: 100_000),
+            item("completed", date: nil, position: 550_000),
+            item("live", date: nil, position: 100_000, live: true),
+            unknown
+        ]
+        for threshold in [0, 100] {
+            let expected = threshold == 0 ? ["partial"] : ["partial", "completed"]
+            XCTAssertEqual(TVWatchedDisplayFilter.visible(videos, mode: .partial,
+                thresholdPercent: threshold).map(\.id), expected)
+            XCTAssertEqual(TVSubscriptionFeedFilter.visible(videos, mode: .partial,
+                dateRange: .all, thresholdPercent: threshold,
+                position: { $0.watchPositionMs }).map(\.id), expected)
+        }
+        let updated = try XCTUnwrap(TVWatchedDisplayFilter.applyingProgress(
+            videos, mode: .partial, thresholdPercent: 0, position: {
+                switch $0.id {
+                case "never": return 10_000
+                case "partial": return 0
+                default: return nil
+                }
+            }))
+        XCTAssertEqual(TVWatchedDisplayFilter.visible(updated, mode: .partial,
+            thresholdPercent: 0).map(\.id), ["never"])
+        XCTAssertNil(TVWatchedDisplayFilter.applyingProgress(updated, mode: .partial,
+            thresholdPercent: 0, position: { $0.id == "never" ? 11_000 : nil }))
     }
 
     func testServerWatchedPreferenceDefaultsToShowAndDecodesTrue() throws {

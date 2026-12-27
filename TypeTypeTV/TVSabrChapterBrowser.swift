@@ -136,3 +136,100 @@ private struct TVSabrChapterCard: View {
         .modifier(TVFocusedTileDepth())
     }
 }
+
+
+/// The queue is a snapshot of the videos already selected for playback.
+/// Only the open popup owns rows, artwork requests, or focus state.
+struct TVPlayerQueueBrowser: View {
+    let api: TypeTypeAPI
+    let playlist: TVPlaylistPlayerContext
+    let maxRowsHeight: CGFloat
+    let onSelect: (Int) -> Void
+    let onBack: () -> Void
+    @FocusState private var focusedIndex: Int?
+    @FocusState private var backFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 16) {
+                Text("player.currentQueue").font(.title3.bold())
+                Spacer()
+                Text(playlist.progressLabel)
+                    .font(.callout)
+                    .monospacedDigit()
+                Button("common.back", action: onBack)
+                    .buttonStyle(.bordered)
+                    .font(.caption)
+                    .focused($backFocused)
+            }
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(playlist.videos.indices, id: \.self) { index in
+                            let video = playlist.videos[index]
+                            Button { onSelect(index) } label: {
+                                queueRow(video, index: index)
+                            }
+                            .buttonStyle(.bordered)
+                            .focused($focusedIndex, equals: index)
+                            .id(index)
+                            .accessibilityLabel(Text(TTTheme.accessibilityText(for: video)))
+                            .accessibilityAddTraits(index == playlist.index ? .isSelected : [])
+                            .accessibilityIdentifier("player-queue-item-\(index)")
+                        }
+                    }
+                    .padding(10)
+                }
+                .scrollIndicators(.visible)
+                // Bound the viewport; do not measure or instantiate the whole list.
+                .frame(height: min(maxRowsHeight, CGFloat(playlist.videos.count) * 148 + 20))
+                .defaultFocus($focusedIndex, playlist.index, priority: .userInitiated)
+                .task(id: playlist.index) {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        scroll.scrollTo(playlist.index, anchor: .center)
+                    }
+                    // Materialize the current row before requesting native focus.
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    focusedIndex = playlist.index
+                }
+            }
+            .focusSection()
+        }
+        .padding(28)
+        .frame(width: 940)
+        .tvGlassPopup()
+        .focusSection()
+        .onExitCommand(perform: onBack)
+        .accessibilityIdentifier("player-queue-browser")
+    }
+
+    private func queueRow(_ video: VideoItem, index: Int) -> some View {
+        HStack(spacing: 18) {
+            Image(systemName: index == playlist.index ? "play.fill" : "circle")
+                .foregroundStyle(index == playlist.index ? TTTheme.accent : TTTheme.muted)
+                .font(.caption.weight(.semibold))
+                .frame(width: 28)
+            TVThumbnail(url: api.relativeMediaURL(video.thumbnailUrl), origin: api.origin,
+                contentMode: .fit, maximumPixelDimension: 384, videoURL: video.url)
+                .frame(width: 172, height: 97)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(video.title)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(2)
+                if let duration = video.duration, duration > 0,
+                   !TVLiveStreamDisplayPolicy.isOngoing(video) {
+                    Text(TTTheme.time(duration))
+                        .font(.caption)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

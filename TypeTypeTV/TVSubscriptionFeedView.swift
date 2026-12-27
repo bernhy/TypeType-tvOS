@@ -54,13 +54,17 @@ struct TVSubscriptionFeedView: View {
     @State private var watchedSettingSaving = false
     @State private var watchedSettingError: String?
     @State private var emptyPageStreak = 0
-    private var hideWatched: Bool {
+    @State private var partialOnly = false
+    private var serverHidesWatched: Bool {
         contentPreferences.settings?.hideWatchedSubscriptionVideos == true
+    }
+    private var watchDisplayMode: TVWatchedDisplayMode {
+        partialOnly ? .partial : (serverHidesWatched ? .hideWatched : .all)
     }
     private var visibleVideos: [VideoItem] {
         TVSubscriptionFeedFilter.visible(
             contentPreferences.displayed(videos.filter { $0.hiddenFromSubscriptions != true }),
-            hideWatched: hideWatched,
+            mode: watchDisplayMode,
             dateRange: dateRange,
             thresholdPercent: contentPreferences.watchedThresholdPercent,
             position: { item in
@@ -119,17 +123,9 @@ struct TVSubscriptionFeedView: View {
                 // full-width section also covers any gap between controls.
                 HStack(spacing: 18) {
                     if groups != nil { groupMenu }
-                    Button {
-                        Task { await saveWatchedPreference(!hideWatched) }
-                    } label: {
-                        Label(
-                            TVL10n.value(hideWatched
-                                ? "subscriptions.feedShowWatched"
-                                : "subscriptions.feedHideWatched"),
-                            systemImage: hideWatched ? "eye.slash" : "eye"
-                        )
+                    TVWatchedFilterMenu(selection: watchDisplayMode) { mode in
+                        Task { await selectWatchedPreference(mode) }
                     }
-                    .buttonStyle(.bordered)
                     .disabled(watchedSettingSaving)
                     .focused($focusedHeader, equals: .watched)
                     .onMoveCommand { direction in
@@ -212,8 +208,10 @@ struct TVSubscriptionFeedView: View {
                 } else if !loading && !preparing && visibleVideos.isEmpty {
                     TVContentMessage(
                         symbol: "play.rectangle",
-                        title: TVL10n.value("subscriptions.feedEmpty"),
-                        detail: TVL10n.value("subscriptions.chooseChannel")
+                        title: TVL10n.value(watchDisplayMode == .all
+                            ? "subscriptions.feedEmpty" : watchDisplayMode.emptyTitleKey),
+                        detail: TVL10n.value(watchDisplayMode == .all
+                            ? "subscriptions.chooseChannel" : "channels.unwatchedEmptyHint")
                     )
                     // Without any visible tiles the lazy-grid sentinel
                     // cannot trigger. Keep manual pagination reachable.
@@ -298,13 +296,18 @@ struct TVSubscriptionFeedView: View {
             visibleIDs: visibleVideos.map(\.url))
         .modifier(TVHomeMenuPresentation(model: videoMenu))
         .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
-        .onReceive(TVLocalProgress.shared.$positions) { _ in
+        .onReceive(TVLocalProgress.shared.$positions) { positions in
             // Only one screen-level observer, not one per video tile.
             // When a context action changes watched state, update the
             // affected values once. No HTTP request and no focus timer.
-            if hideWatched { reconcileRecordedProgress() }
+            if watchDisplayMode != .all, !TVPlaybackVisibility.shared.isVisible {
+                reconcileRecordedProgress(positions)
+            }
         }
-        .onAppear { reconcileMutations(TVVideoMutationCenter.shared.events) }
+        .onAppear {
+            reconcileMutations(TVVideoMutationCenter.shared.events)
+            reconcileRecordedProgress(TVLocalProgress.shared.positions)
+        }
         .sheet(isPresented: $managingGroups, onDismiss: {
             guard groupsChanged else { return }
             groupsChanged = false
@@ -342,7 +345,14 @@ struct TVSubscriptionFeedView: View {
             emptyPageStreak = 0
             Task { await autoLoadFilteredEmptyPages() }
         }
-        .onChange(of: contentPreferences.settings?.hideWatchedSubscriptionVideos) { _, _ in
+        .onChange(of: watchDisplayMode) { _, _ in
+            reconcileRecordedProgress(TVLocalProgress.shared.positions, synchronizeAll: true)
+            emptyPageStreak = 0
+            Task { await autoLoadFilteredEmptyPages() }
+        }
+        .onChange(of: contentPreferences.watchedThresholdPercent) { _, _ in
+            guard watchDisplayMode != .all else { return }
+            reconcileRecordedProgress(TVLocalProgress.shared.positions, synchronizeAll: true)
             emptyPageStreak = 0
             Task { await autoLoadFilteredEmptyPages() }
         }
@@ -467,35 +477,32 @@ struct TVSubscriptionFeedView: View {
     }
 
     @MainActor
-    private func reconcileRecordedProgress() {
-        guard hideWatched else { return }
-        let threshold = contentPreferences.watchedThresholdPercent
-        var changed: [VideoItem]?
-        for index in videos.indices {
-            let video = videos[index]
-            guard let position = TVLocalProgress.shared.position(for: video.url) else {
-                continue
-            }
-            let oldState = TVWatchedState.isWatched(
-                video, positionMs: video.watchPositionMs,
-                thresholdPercent: threshold
-            )
-            let newState = TVWatchedState.isWatched(
-                video, positionMs: position,
-                thresholdPercent: threshold
-            )
-            guard oldState != newState else { continue }
-            if changed == nil { changed = videos }
-            changed?[index] = video.withProgress(
-                position, thresholdPercent: threshold
-            )
-        }
-        if let changed { videos = changed }
+    private func reconcileRecordedProgress(_ positions: [String: Int64], synchronizeAll: Bool = false) {
+        guard watchDisplayMode != .all, !positions.isEmpty,
+              let changed = TVWatchedDisplayFilter.applyingProgress(
+                videos, mode: watchDisplayMode,
+                thresholdPercent: contentPreferences.watchedThresholdPercent,
+                synchronizeAll: synchronizeAll,
+                position: { TVLocalProgress.position(for: $0.url, in: positions) }
+              ) else { return }
+        videos = changed
     }
 
     @MainActor
-    private func saveWatchedPreference(_ hidden: Bool) async {
-        guard !watchedSettingSaving else { return }
+    private func selectWatchedPreference(_ mode: TVWatchedDisplayMode) async {
+        guard !watchedSettingSaving, watchDisplayMode != mode else { return }
+        watchedSettingError = nil
+        // Partial is a local view of the existing feed. Do not silently
+        // change the account's persisted hide-watched setting.
+        if mode == .partial {
+            partialOnly = true
+            return
+        }
+        let hidden = mode == .hideWatched
+        if hidden == serverHidesWatched {
+            partialOnly = false
+            return
+        }
         watchedSettingSaving = true
         watchedSettingError = nil
         defer { watchedSettingSaving = false }
@@ -511,6 +518,7 @@ struct TVSubscriptionFeedView: View {
                 return
             }
             contentPreferences.apply(result, api: api)
+            partialOnly = false
             emptyPageStreak = 0
         } catch {
             if let code = TVServerErrorMapping.httpStatus(error) {
@@ -554,19 +562,9 @@ struct TVSubscriptionFeedView: View {
         // When every item on the first page is filtered out, no tile exists
         // to fire the lazy grid's end sentinel. Fetch at most three more
         // consecutive empty-result pages, then leave manual Load More.
-        guard hideWatched || dateRange != .all else { return }
-        var attempts = 0
-        while !Task.isCancelled, visibleVideos.isEmpty, !loading, !loadingMore,
-              nextCursor != nil, pageError == nil,
-              attempts < TVSubscriptionAutoLoadPolicy.maximumEmptyPages,
-              TVSubscriptionAutoLoadPolicy.mayAutoLoad(emptyPageStreak) {
-            let beforeCursor = nextCursor
-            attempts += 1
-            await loadMore()
-            // A stale cursor (409) may trigger one reload. Never spin
-            // indefinitely if the replacement cursor is itself invalid.
-            if nextCursor == beforeCursor { break }
-        }
+        guard (watchDisplayMode != .all || dateRange != .all), visibleVideos.isEmpty,
+              !TVPlaybackVisibility.shared.isVisible else { return }
+        await loadMore()
     }
 
     @MainActor
@@ -658,15 +656,34 @@ struct TVSubscriptionFeedView: View {
 
     @MainActor
     private func loadMore(manual: Bool = false) async {
-        guard !loading, !loadingMore, let cursor = nextCursor,
-              manual || TVSubscriptionAutoLoadPolicy.mayAutoLoad(emptyPageStreak)
-        else { return }
+        let mode = watchDisplayMode
+        let date = dateRange
+        let id = requestID
+        var attempted = Set<String>()
+        var first = true
+        // Unlike a lazy-grid sentinel, this loop also continues when an
+        // appended page changes no visible rows. Never cross the shared cap.
+        while !Task.isCancelled, !TVPlaybackVisibility.shared.isVisible,
+              requestID == id, watchDisplayMode == mode, dateRange == date,
+              !loading, !loadingMore, let cursor = nextCursor,
+              (first && manual) || (pageError == nil && TVSubscriptionAutoLoadPolicy.mayAutoLoad(emptyPageStreak)),
+              attempted.insert(cursor).inserted {
+            let before = visibleVideos.count
+            await loadMorePage(manual: first && manual)
+            first = false
+            guard nextCursor != cursor, visibleVideos.count == before,
+                  mode != .all || date != .all else { return }
+        }
+    }
+
+    @MainActor
+    private func loadMorePage(manual: Bool) async {
+        guard !loading, !loadingMore, let cursor = nextCursor else { return }
         loadingMore = true
         pageError = nil
         let id = requestID
         let requestedOrder = feedOrder
         let requestedGroup = groupFilter
-        let before = visibleVideos.count
         defer { if requestID == id { loadingMore = false } }
         do {
             let response = try await api.subscriptionFeed(
@@ -683,6 +700,7 @@ struct TVSubscriptionFeedView: View {
             let enriched = await api.withProgress(added)
             guard !Task.isCancelled, requestID == id,
                   feedOrder == requestedOrder, groupFilter == requestedGroup, nextCursor == cursor else { return }
+            let before = visibleVideos.count
             videos.append(contentsOf: enriched)
             let next = response.nextpage?.isEmpty == false ? response.nextpage : nil
             nextCursor = next == cursor ? nil : next
