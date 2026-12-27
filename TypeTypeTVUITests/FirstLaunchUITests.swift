@@ -2053,6 +2053,67 @@ final class TypeTypeTVUITests: XCTestCase {
                       "Back from Library rail must go to Library icon")
     }
 
+    func testLibraryRightEntryUsesFirstTileAcrossDestinations() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "library", "-TypeTypeTVPreviewHistory",
+            "-TypeTypeTVPreviewHistoryUnfiltered", "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        let first = app.buttons["library-video-0"]
+        let destinations = [
+            ("watch-later", "Später ansehen", "Später ansehen – Video 1"),
+            ("history", "Verlauf", "Video 1"),
+            ("favorites", "Videos, die ich mag", "Videos, die ich mag – Video 1"),
+            ("dislikes", "Videos, die ich nicht mag", "Videos, die ich nicht mag – Video 1"),
+            ("playlist-focus-preview", "Testplaylist", "Testplaylist – Video 1")
+        ]
+        for (index, destination) in destinations.enumerated() {
+            let rail = app.buttons["library-nav-" + destination.0]
+            XCTAssertTrue(waitForSettledFocus(rail, timeout: 20))
+            XCUIRemote.shared.press(.right)
+            guard waitForSettledFocus(first, timeout: 10) else {
+                attachAccessibilityHierarchy(app, name: "Library Right entry " + destination.0)
+                XCTFail("One Right must select the first tile of " + destination.0)
+                return
+            }
+            XCTAssertTrue(first.label.contains(destination.2))
+            XCTAssertTrue(app.staticTexts[destination.1].exists)
+            if destination.0 == "history" {
+                XCTAssertFalse(app.staticTexts["history-search-status"].exists,
+                               "Exercise the normal, unfiltered history grid")
+            }
+            // Leave a scrolled Watch Later list. History has a different
+            // vertical layout and must not inherit that list's geometry.
+            if index == 0 {
+                for row in 1...2 {
+                    XCUIRemote.shared.press(.down)
+                    XCTAssertTrue(waitForSettledFocus(app.buttons["library-video-\(row * 4)"]))
+                }
+            }
+            XCUIRemote.shared.press(.left)
+            XCTAssertTrue(waitForSettledFocus(rail))
+            if index < destinations.count - 1 {
+                XCUIRemote.shared.press(.down)
+            }
+        }
+        // Compare OK entry with the Right entry above, then re-enter the
+        // same populated History list from its own rail.
+        for destination in destinations.dropFirst().dropLast().reversed() {
+            XCUIRemote.shared.press(.up)
+            XCTAssertTrue(waitForSettledFocus(app.buttons["library-nav-" + destination.0]))
+        }
+        let history = app.buttons["library-nav-history"]
+        XCTAssertTrue(waitForSettledFocus(history))
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(waitForSettledFocus(first, timeout: 10))
+        XCTAssertTrue(app.staticTexts["Verlauf"].exists)
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForSettledFocus(history))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForSettledFocus(first))
+    }
+
     func testLibraryHistorySearchDirectPlaybackKeepsExactFocus() throws {
         let app = XCUIApplication()
         app.launchArguments = [

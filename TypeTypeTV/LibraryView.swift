@@ -158,6 +158,14 @@ struct LibraryView: View {
               visibleIDs.contains(saved) else { return nil }
         return saved
     }
+    // A rail entry has its own native target, independent of the last
+    // focused search/header control or a detail presentation.
+    @State private var railEntryVideoID: String?
+    private var contentDefaultVideoID: String? {
+        guard !loading, lastLoadedDestination == selected else { return nil }
+        return railEntryVideoID ?? preferredVideoID ??
+            (focusedDestination == nil ? nil : visibleVideos.first.map { removalFocus.id(for: $0.url) })
+    }
     @State private var statusMessage: String?
     @State private var railError: String?
     @State private var loading = false
@@ -346,7 +354,7 @@ struct LibraryView: View {
                                     ? historySearch : nil
                             ),
                             api: api, focus: $focusedVideoURL, menu: videoMenu,
-                            headerReturnID: preferredVideoID,
+                            headerReturnID: contentDefaultVideoID,
                             focusIDsByURL: removalFocus.focusIDsByURL,
                             onReturnToList: { id in
                                 // Reconcile before the detail dismisses, including
@@ -365,6 +373,18 @@ struct LibraryView: View {
                             onRemoveFromPlaylist: { removalAction(for: $0) }
                         )
                         .equatable()
+                        // The newly selected list may not have had any
+                        // focusable tiles when Right/OK was pressed. Assign
+                        // FocusState once, at the mounted native grid.
+                        .onChange(of: railEntryVideoID, initial: true) { _, target in
+                            guard let target else { return }
+                            defer { railEntryVideoID = nil }
+                            guard lastLoadedDestination == selected,
+                                  visibleIDs.contains(target) else { return }
+                            focusedRefresh = false
+                            focusedDestination = nil
+                            focusedVideoURL = target
+                        }
                     }
                     if !loading, statusMessage == nil, selected == .standard(.history), historyPagination.hasMore {
                         HStack(spacing: 16) {
@@ -399,6 +419,13 @@ struct LibraryView: View {
                 // Let the native focus lift extend across the secondary rail gap.
                 .scrollClipDisabled(true)
                 .frame(width: viewport.size.width, height: viewport.size.height)
+                // Each destination owns its scroll position and native
+                // focus geometry. History's extra search row must not
+                // inherit another list's scrolled content offset.
+                .id(selected)
+                // No actionable content exists during a rail-triggered
+                // load, including the History search controls.
+                .disabled(loading && focusContentAfterLoad)
                 .focusScope(contentFocusScope)
                 .task(id: contentFocusRevision) {
                     guard contentFocusRevision != handledContentFocusRevision, !loading,
@@ -412,11 +439,11 @@ struct LibraryView: View {
                     resetFocus(in: contentFocusScope)
                     focusedVideoURL = target
                 }
-                // The user explicitly returned from this detail tile. Give
-                // its current position first priority during the pop.
+                // Native directional entry prefers the registered tile
+                // over geometrically nearer header/search controls.
                 .defaultFocus(
-                    $focusedVideoURL, preferredVideoID,
-                    priority: preferredVideoID == nil
+                    $focusedVideoURL, contentDefaultVideoID,
+                    priority: contentDefaultVideoID == nil
                         ? .automatic : .userInitiated
                 )
                 // ScrollViewProxy is scoped to this existing reader. Back
@@ -872,8 +899,12 @@ struct LibraryView: View {
         railBrowsingVertically = false
         if destination != selected {
             listHeaderFocus = TVListHeaderFocusMemory()
+            railEntryVideoID = nil
             railReturnVideoID = nil
             detailReturnVideoID = nil
+            // A removal in the previous list must never replay its
+            // restoration request in the newly selected focus scope.
+            handledContentFocusRevision = contentFocusRevision
             focusContentAfterLoad = true
             loading = true
             selected = destination
@@ -890,15 +921,16 @@ struct LibraryView: View {
             focusContentAfterLoad = true
             return
         }
-        if let target = preferredVideoID ?? visibleIDs.first {
-            // OK and Right use the same mounted native content scope.
-            // Set the preferred tile before releasing the secondary rail.
+        let ids = visibleIDs
+        // A fresh destination always starts at its first tile. Only a
+        // genuine return from this list's rail may restore a previous tile.
+        let saved = railReturnVideoID.flatMap { ids.contains($0) ? $0 : nil }
+        if let target = saved ?? ids.first {
+            listHeaderFocus = TVListHeaderFocusMemory()
             detailReturnVideoID = target
-            focusedDestination = nil
-            focusedRefresh = false
-            focusedVideoURL = target
-            contentFocusRevision &+= 1
+            railEntryVideoID = target
         } else {
+            railEntryVideoID = nil
             focusedDestination = nil
             focusedVideoURL = nil
             focusedRefresh = true
@@ -909,6 +941,8 @@ struct LibraryView: View {
     private func refresh() async {
         #if DEBUG
         if historyFocusPreview {
+            playlists = [TVPlaylistDTO(id: "focus-preview", name: "Testplaylist",
+                description: nil, videos: nil, videoCount: 20)]
             await loadSelected()
             return
         }
@@ -1048,26 +1082,35 @@ struct LibraryView: View {
         historyPageError = nil
         defer { finishSelectedLoad(requested, requestID: identifier) }
         #if DEBUG
-        // Opt-in deterministic fixture for the actual Library -> History
-        // result grid and root player routing. Never compiled into Release.
-        if historyFocusPreview, case .standard(let section) = requested {
-            title = section.title
-            if section == .history {
-                if lastLoadedDestination != requested {
-                    historySearchInput = "Video"
-                    historySearch = "Video"
-                }
-                videos = (0..<8).map { index in
-                    VideoItem(id: "history-focus-preview-\(index)",
-                        title: "Video \(index + 1)",
-                        url: "https://youtu.be/history-focus-preview-\(index)",
-                        thumbnailUrl: nil, uploaderName: "Beispielkanal",
-                        duration: 500, isLive: false)
-                }
+        // Opt-in deterministic fixture for populated library destinations,
+        // History search and root player routing. Never compiled into Release.
+        if historyFocusPreview {
+            let prefix: String
+            switch requested {
+            case .standard(let section):
+                title = section.title
+                prefix = section.rawValue
+            case .playlist:
+                title = "Testplaylist"
+                prefix = "playlist"
+            }
+            let isHistory = requested == .standard(.history)
+            if isHistory, lastLoadedDestination != requested,
+               !ProcessInfo.processInfo.arguments.contains("-TypeTypeTVPreviewHistoryUnfiltered") {
+                historySearchInput = "Video"
+                historySearch = "Video"
+            }
+            videos = (0..<20).map { index in
+                let id = "\(prefix)-focus-preview-\(index)"
+                return VideoItem(id: id,
+                    title: isHistory ? "Video \(index + 1)" : "\(title) – Video \(index + 1)",
+                    url: "https://youtu.be/\(id)",
+                    thumbnailUrl: nil, uploaderName: "Beispielkanal",
+                    duration: 500, isLive: false)
+            }
+            if isHistory {
                 historyPagination.receive(TVHistoryPage(items: videos, totalCount: videos.count),
                                           limit: historyPageSize)
-            } else {
-                videos = []
             }
             lastLoadedDestination = requested
             return
