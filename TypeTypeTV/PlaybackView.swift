@@ -21,6 +21,7 @@ struct PlaybackView: View {
     let api: TypeTypeAPI
     let video: VideoItem
     var playlist: TVPlaylistPlayerContext? = nil
+    var initialPositionMs: Int64? = nil
     var onOpenChannel: ((TVPlayerChannelRoute) -> Void)? = nil
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
@@ -49,7 +50,8 @@ struct PlaybackView: View {
         Group {
             if VideoAddress.youtubeID(video.url) != nil && !TVYouTubeStreamRouting.isLiveHLS(video) {
                 SabrPlayerView(api: api, video: video, playlist: playlist,
-                               onPlaybackEvent: onPlaybackEvent, onOpenChannel: openChannel)
+                               onPlaybackEvent: onPlaybackEvent,
+                               initialPositionMs: initialPositionMs, onOpenChannel: openChannel)
             } else if let liveBootstrap {
                 SabrPlayerView(api: api, video: video, playlist: playlist,
                                onPlaybackEvent: onPlaybackEvent, initialBootstrap: liveBootstrap,
@@ -57,7 +59,7 @@ struct PlaybackView: View {
             } else if let hlsURL {
                 TVHLSPlaybackView(api: api, video: video, url: hlsURL,
                                   streamMetadata: hlsMetadata, playlist: playlist,
-                                  onPlaybackEvent: onPlaybackEvent)
+                                  initialPositionMs: initialPositionMs, onPlaybackEvent: onPlaybackEvent)
                     .ignoresSafeArea()
             } else if let errorMessage {
                 SabrPlaybackErrorDialog(

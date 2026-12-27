@@ -9,6 +9,17 @@ final class TVHLSResumePolicyTests: XCTestCase {
         ), 97.25)
     }
 
+    func testExplicitWebHandoffTakesPriorityOverSavedResumeForVODOnly() {
+        XCTAssertEqual(TVHLSResumePolicy.startSeconds(savedPositionMs: 30_000,
+            durationSeconds: 300, isLive: false, explicitPositionMs: 250_000), 250)
+        XCTAssertEqual(TVHLSResumePolicy.startSeconds(savedPositionMs: 30_000,
+            durationSeconds: 300, isLive: false, explicitPositionMs: 0), 0)
+        XCTAssertEqual(TVHLSResumePolicy.startSeconds(savedPositionMs: 30_000,
+            durationSeconds: 300, isLive: true, explicitPositionMs: 250_000), 0)
+        XCTAssertEqual(TVHLSResumePolicy.startSeconds(savedPositionMs: 30_000,
+            durationSeconds: 300, isLive: false, explicitPositionMs: 310_000), 0)
+    }
+
     func testStallRecoveryDoesNotRestartIntentionallyPausedPlayback() {
         XCTAssertFalse(TVHLSStallPolicy.shouldRecover(
             progressed: false, status: .paused, hasFailure: false

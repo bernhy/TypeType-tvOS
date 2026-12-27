@@ -23,6 +23,7 @@ struct SabrPlayerView: View {
     var playlist: TVPlaylistPlayerContext? = nil
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     var initialBootstrap: SabrBootstrap? = nil
+    var initialPositionMs: Int64? = nil
     let onOpenChannel: (TVPlayerChannelRoute) -> Void
     @StateObject private var engine = SabrPlayerController()
     @ObservedObject private var contentPreferences = TVContentPreferences.shared
@@ -219,7 +220,8 @@ struct SabrPlayerView: View {
         self.hudPanel = hudPanel.backTarget
         if hudPanel.isChapterBrowser { chapterBrowserChapters = [] }
         if self.hudPanel == nil {
-            hudSelection = hudPanel.returnSelection
+            let target = hudPanel.returnSelection
+            hudSelection = availableHUDActions.contains(target) ? target : nil
             reveal()
         }
     }
@@ -254,7 +256,7 @@ struct SabrPlayerView: View {
         if case .chapters(let fromMenu) = panel {
             openChapterBrowser(availableChapters, fromMenu: fromMenu)
         } else {
-            guard panel != .queue || playlist?.canBrowseQueue == true else { return }
+            guard !panel.isQueueBrowser || playlist?.canBrowseQueue == true else { return }
             hudPanel = panel
         }
     }
@@ -302,24 +304,45 @@ struct SabrPlayerView: View {
         onOpenChannel(channel)
     }
 
+    private var availableHUDActions: [TVPlayerHUDSelection] {
+        let tracks = SabrPlayerOptionSection.allCases.filter { section in
+            switch section {
+            case .quality: return !engine.availableVideos.isEmpty
+            case .audio: return !engine.availableAudios.isEmpty
+            case .subtitles: return !engine.availableSubtitles.isEmpty
+            }
+        }
+        return TVPlayerHUDSelection.actions(
+            hasPrevious: playlist?.onPrevious != nil, hasNext: playlist?.onNext != nil,
+            hasReactions: showsReactions, hasChapters: !playableChapters.isEmpty,
+            hasQueue: playlist?.canBrowseQueue == true, tracks: tracks)
+    }
+
     private func selectHUDAction(_ direction: TVRemoteSwipeDirection) {
         guard controlsVisible, hudPanel == nil, timelineTargetMs == nil,
               engine.failure == nil, visibleEndScreens.isEmpty else { return }
         hudSelection = TVPlayerHUDSelection.moved(from: hudSelection,
-            swipe: direction, hasPrevious: playlist?.onPrevious != nil,
-            hasNext: playlist?.onNext != nil, hasReactions: showsReactions,
-            hasChapters: !playableChapters.isEmpty)
+            swipe: direction, available: availableHUDActions)
         reveal()
     }
 
     private func confirmHUDAction() -> Bool {
         guard controlsVisible, let selection = hudSelection else { return false }
+        // Inventory can change while the overlay is visible (bootstrap,
+        // new tracks or a queue command). Never open a now-hidden action.
+        guard availableHUDActions.contains(selection) else {
+            hudSelection = nil
+            return true
+        }
         switch selection {
         case .menu:
             hudPanel = .menu
             reveal()
         case .chapters:
             openChaptersDirectly()
+        case .queue:
+            hudPanel = .queue(fromMenu: false)
+            reveal()
         case .track(let section):
             hudPanel = .tracks(section, fromMenu: false)
             reveal()
@@ -716,8 +739,8 @@ struct SabrPlayerView: View {
         .accessibilityHidden(true)
     }
 
-    private func hudAction(_ action: TVPlayerHUDSelection, enabled: Bool = true) -> some View {
-        let selected = enabled && hudSelection == action
+    private func hudAction(_ action: TVPlayerHUDSelection) -> some View {
+        let selected = hudSelection == action
         let reacted = reactionsReady && (action == .like ?
             reactionMembership.contains(video.url) : action == .dislike &&
             reactionMembership.dislikes(video.url))
@@ -730,6 +753,9 @@ struct SabrPlayerView: View {
         case .chapters:
             symbol = "list.bullet.rectangle"
             label = TVL10n.value("player.chapters")
+        case .queue:
+            symbol = "list.bullet"
+            label = TVL10n.value("player.currentQueue")
         case .track(let section):
             symbol = section.symbol
             label = TVL10n.value(section.titleKey)
@@ -780,7 +806,6 @@ struct SabrPlayerView: View {
         .background(selected ? Color.white : Color.clear,
                     in: RoundedRectangle(cornerRadius: 8))
         .scaleEffect(selected ? 1.06 : 1)
-        .opacity(enabled ? 1 : 0.35)
         .anchorPreference(key: TVPlayerHUDActionAnchorKey.self, value: .bounds) {
             if controlsVisible, case .track = action { return [action: $0] }
             return [:]
@@ -797,24 +822,16 @@ struct SabrPlayerView: View {
 
     private var hudActionRow: some View {
         HStack(spacing: 20) {
-            hudAction(.menu)
-            if showsReactions {
-                hudAction(.like)
-                hudAction(.dislike)
-            }
-            hudAction(.chapters, enabled: !playableChapters.isEmpty)
-            ForEach(SabrPlayerOptionSection.allCases, id: \.self) { section in
-                hudAction(.track(section))
+            let actions = availableHUDActions
+            ForEach(actions.filter { $0 != .previous && $0 != .next }, id: \.self) { action in
+                hudAction(action)
             }
             Spacer(minLength: 0)
             if let playlist {
                 Text(playlist.progressLabel)
                     .font(.system(size: 20, weight: .medium))
-                if playlist.onPrevious != nil {
-                    hudAction(.previous)
-                }
-                if playlist.onNext != nil {
-                    hudAction(.next)
+                ForEach(actions.filter { $0 == .previous || $0 == .next }, id: \.self) { action in
+                    hudAction(action)
                 }
             }
             if hudVisibility.phase != .hidden {
@@ -857,10 +874,6 @@ struct SabrPlayerView: View {
                     }
                 }
                 Spacer()
-                if hudShowDiagnostics {
-                    Text(engine.selectionDescription)
-                        .font(.caption).foregroundStyle(.white.opacity(0.8))
-                }
             }
             Spacer()
             TimelineView(.periodic(from: .now, by: 1)) { _ in
@@ -868,6 +881,13 @@ struct SabrPlayerView: View {
                     VStack(alignment: .trailing, spacing: 6) {
                         let clockSeconds = hudShowDiagnostics ? engine.playbackSeconds() : 0
                         if hudShowDiagnostics {
+                            if !engine.selectionDescription.isEmpty {
+                                Text(engine.selectionDescription)
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.8))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                            }
                             let snapshot = engine.rendererHUDSnapshot(playbackSeconds: clockSeconds)
                             HStack(spacing: 18) {
                                 Spacer(minLength: 0)
@@ -1173,7 +1193,7 @@ struct SabrPlayerView: View {
                 TVPlayerQueueBrowser(api: api, playlist: playlist,
                     maxRowsHeight: max(150, geometry.size.height - 174 - 68 - 140),
                     onSelect: { target in
-                        guard hudPanel == .queue else { return }
+                        guard hudPanel?.isQueueBrowser == true else { return }
                         hudPanel = nil
                         hudSelection = nil
                         timelineTargetMs = nil
@@ -1265,7 +1285,8 @@ struct SabrPlayerView: View {
         }
         .task {
             engine.collectRendererHUDDiagnostics = hudShowDiagnostics
-            engine.start(api: api, video: video, initialBootstrap: initialBootstrap)
+            engine.start(api: api, video: video, positionMs: initialPositionMs,
+                         initialBootstrap: initialBootstrap)
             TVSabrNowPlayingCenter.shared.activate(for: engine, video: video)
             reveal()
         }

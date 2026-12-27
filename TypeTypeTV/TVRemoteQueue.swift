@@ -32,6 +32,14 @@ struct TVRemoteCommand: Decodable {
     let video: TVRemoteVideo?
     let positionMs: Int64?
 
+    /// The official web player sends an optional absolute VOD position
+    /// with open. It is not a seek command for the currently playing video.
+    var openPositionMs: Int64? {
+        guard kind == "open", let positionMs,
+              (0...7_776_000_000).contains(positionMs) else { return nil }
+        return positionMs
+    }
+
     var transport: TVRemoteTransportAction? {
         switch kind {
         case "play": return .play
@@ -455,21 +463,27 @@ final class TVRemoteQueueSession: ObservableObject, Identifiable {
     @Published private(set) var videos: [VideoItem]
     @Published private(set) var revision = UUID()
     private(set) var startIndex = 0
+    private(set) var initialPositionMs: Int64?
     private var currentIndex = 0
     private var finished = false
     private var insertionLimit = 200
 
-    init(video: VideoItem) { videos = [video] }
+    init(video: VideoItem, positionMs: Int64? = nil) {
+        videos = [video]
+        initialPositionMs = positionMs
+    }
 
-    init(selection: TVRemotePlaylistSelection) {
+    init(selection: TVRemotePlaylistSelection, positionMs: Int64? = nil) {
         videos = selection.videos
+        initialPositionMs = positionMs
         startIndex = selection.startIndex
         currentIndex = selection.startIndex
         insertionLimit = max(200, videos.count + 200)
     }
 
-    func replace(with selection: TVRemotePlaylistSelection) {
+    func replace(with selection: TVRemotePlaylistSelection, positionMs: Int64? = nil) {
         videos = selection.videos
+        initialPositionMs = positionMs
         startIndex = selection.startIndex
         currentIndex = selection.startIndex
         insertionLimit = max(200, videos.count + 200)
@@ -477,9 +491,10 @@ final class TVRemoteQueueSession: ObservableObject, Identifiable {
         revision = UUID()
     }
 
-    func accept(_ video: VideoItem, kind: String) {
+    func accept(_ video: VideoItem, kind: String, positionMs: Int64? = nil) {
         if kind == "open" {
             videos = [video]
+            initialPositionMs = positionMs
             startIndex = 0
             currentIndex = 0
             insertionLimit = 200
@@ -487,6 +502,7 @@ final class TVRemoteQueueSession: ObservableObject, Identifiable {
             revision = UUID()
         } else if videos.count < insertionLimit {
             if finished {
+                initialPositionMs = nil
                 startIndex = videos.count
                 currentIndex = startIndex
                 videos.append(video)
@@ -513,6 +529,7 @@ struct TVRemoteQueueView: View {
     var body: some View {
         let revision = queue.revision
         TVPlaylistPlaybackView(api: api, videos: queue.videos, startIndex: queue.startIndex,
+            initialPositionMs: queue.initialPositionMs, followsQueueUpdates: true,
             onQueueState: { index, finished in
                 guard queue.revision == revision else { return }
                 queue.update(index: index, finished: finished)

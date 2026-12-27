@@ -11,6 +11,7 @@ struct TVHLSPlaybackView: View {
     let url: URL
     var streamMetadata: StreamInfo? = nil
     var playlist: TVPlaylistPlayerContext? = nil
+    var initialPositionMs: Int64? = nil
     var onPlaybackEvent: ((TVPlaybackEvent) -> Void)? = nil
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
@@ -56,7 +57,7 @@ struct TVHLSPlaybackView: View {
         .task(id: url.absoluteString) {
             dismissedSponsorSegmentID = nil
             await playback.prepare(api: api, video: video, url: url,
-                                   streamMetadata: streamMetadata)
+                                   streamMetadata: streamMetadata, initialPositionMs: initialPositionMs)
         }
         .onChange(of: playback.sponsorCurrent?.id) { _, currentID in
             if dismissedSponsorSegmentID != currentID {
@@ -203,7 +204,7 @@ final class TVHLSPlaybackController: ObservableObject {
     private var lastSponsorSeek = Date.distantPast
 
     func prepare(api: TypeTypeAPI, video: VideoItem, url: URL,
-                 streamMetadata: StreamInfo? = nil) async {
+                 streamMetadata: StreamInfo? = nil, initialPositionMs: Int64? = nil) async {
         tearDown(save: true)
         self.api = api.boundToCurrentAccount()
         self.video = video
@@ -246,12 +247,12 @@ final class TVHLSPlaybackController: ObservableObject {
         await lastProgressSubmission?.value
         guard !Task.isCancelled, !isStopped,
               playbackGeneration == generation else { return }
-        await progressWriter.flush()
+        if initialPositionMs == nil { await progressWriter.flush() }
         await progressWriter.enable(allowed)
         guard !Task.isCancelled, !isStopped,
               playbackGeneration == generation else { return }
         // Shorts are replayed from the beginning, even without a known duration.
-        let saved = !video.isShort
+        let saved = !video.isShort && initialPositionMs == nil
             ? (try? await api.savedPosition(videoURL: video.url)) : nil
         guard !Task.isCancelled, !isStopped,
               playbackGeneration == generation else { return }
@@ -260,7 +261,7 @@ final class TVHLSPlaybackController: ObservableObject {
             isLive: TVLiveStreamDisplayPolicy.isOngoing(video),
             thresholdPercent: TVWatchedThresholdPolicy.resolved(
                 settings?.watchedThresholdPercent
-            )
+            ), explicitPositionMs: initialPositionMs
         )
         startItem(url: url, positionSeconds: seconds)
     }
@@ -745,9 +746,17 @@ enum TVHLSStallPolicy {
 enum TVHLSResumePolicy {
     static func startSeconds(
         savedPositionMs: Int64?, durationSeconds: Int?, isLive: Bool,
-        thresholdPercent: Int = TVWatchedThresholdPolicy.defaultPercent
+        thresholdPercent: Int = TVWatchedThresholdPolicy.defaultPercent,
+        explicitPositionMs: Int64? = nil
     ) -> Double {
-        guard !isLive, let saved = savedPositionMs, saved > 0 else { return 0 }
+        guard !isLive else { return 0 }
+        if let explicitPositionMs {
+            let seconds = Double(max(0, explicitPositionMs)) / 1_000
+            // A stale browser position must not seek past the known end.
+            if let durationSeconds, durationSeconds > 0, seconds >= Double(durationSeconds) { return 0 }
+            return seconds
+        }
+        guard let saved = savedPositionMs, saved > 0 else { return 0 }
         if let durationSeconds, TVWatchedThresholdPolicy.isComplete(
             durationSeconds: durationSeconds, positionMs: saved,
             thresholdPercent: thresholdPercent

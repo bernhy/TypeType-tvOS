@@ -2084,23 +2084,38 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForFocus(first, timeout: 15),
                       "The subscriptions feed must start in its first video")
         XCTAssertTrue(watched.exists)
-        XCTAssertTrue(app.descendants(matching: .any)
-            .matching(identifier: "subscriptions-feed-order").firstMatch.exists)
+        let order = app.descendants(matching: .any)
+            .matching(identifier: "subscriptions-feed-order").firstMatch
+        XCTAssertTrue(order.exists)
         XCTAssertTrue(app.descendants(matching: .any)
             .matching(identifier: "subscriptions-feed-date").firstMatch.exists)
         let refresh = app.buttons["subscriptions-feed-refresh"]
         XCTAssertTrue(refresh.exists)
 
-        XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(watched),
-                      "Up from the first video should choose the nearby filter")
+        // The compact eye menu changes the native focus geometry: the
+        // first tile can reach Order instead of the narrower watched filter.
+        func moveToWatchedFromFirstVideo() {
+            XCUIRemote.shared.press(.up)
+            let reachedFilter = waitForAnyFocus({ [watched, order] })
+            if !reachedFilter {
+                attachAccessibilityHierarchy(app, name: "SubscriptionHeaderFocus")
+            }
+            XCTAssertTrue(reachedFilter,
+                          "Up from the first video must choose a nearby filter")
+            if order.exists && order.hasFocus {
+                XCUIRemote.shared.press(.left)
+            }
+            XCTAssertTrue(waitForFocus(watched),
+                          "Watched must remain reachable through native focus")
+        }
+
+        moveToWatchedFromFirstVideo()
         Thread.sleep(forTimeInterval: 0.35)
         XCTAssertTrue(watched.hasFocus, "Native selection must not bounce to refresh")
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForFocus(first),
                       "Down must return into the grid using native focus")
-        XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(watched))
+        moveToWatchedFromFirstVideo()
         XCUIRemote.shared.press(.left)
         let main = app.buttons["main-nav-subscriptions"]
         XCTAssertTrue(waitForFocus(main),

@@ -567,11 +567,12 @@ struct BrowseView: View {
                 switch result {
                 case .success(let selection):
                     let queue: TVRemoteQueueSession
+                    let position = request.selectedURL != nil ? command.openPositionMs : nil
                     if let existing = remoteQueue ?? pendingRemoteQueue {
-                        existing.replace(with: selection)
+                        existing.replace(with: selection, positionMs: position)
                         queue = existing
                     } else {
-                        queue = TVRemoteQueueSession(selection: selection)
+                        queue = TVRemoteQueueSession(selection: selection, positionMs: position)
                         placeRemoteQueue(queue)
                     }
                     for insertion in insertions {
@@ -593,9 +594,9 @@ struct BrowseView: View {
             return
         }
         if let queue = remoteQueue ?? pendingRemoteQueue {
-            queue.accept(video, kind: command.kind)
+            queue.accept(video, kind: command.kind, positionMs: command.openPositionMs)
         } else {
-            placeRemoteQueue(TVRemoteQueueSession(video: video))
+            placeRemoteQueue(TVRemoteQueueSession(video: video, positionMs: command.openPositionMs))
         }
     }
 

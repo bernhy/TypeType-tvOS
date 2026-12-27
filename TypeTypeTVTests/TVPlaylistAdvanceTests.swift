@@ -98,7 +98,7 @@ final class TVPlaylistAdvanceTests: XCTestCase {
     }
 
     func testHUDMenuBackReturnsToMenuBeforeReturningToPlayback() {
-        for panel in [TVSabrHUDPanel.duration, .skip, .noticeDuration, .playlist, .queue, .description, .chapters(fromMenu: true), .helpOSD, .helpControls, .helpDeArrow, .helpSponsorBlock] {
+        for panel in [TVSabrHUDPanel.duration, .skip, .noticeDuration, .playlist, .queue(fromMenu: true), .description, .chapters(fromMenu: true), .helpOSD, .helpControls, .helpDeArrow, .helpSponsorBlock] {
             XCTAssertEqual(panel.backTarget, .menu)
         }
         XCTAssertNil(TVSabrHUDPanel.menu.backTarget)
@@ -161,6 +161,32 @@ final class TVPlaylistAdvanceTests: XCTestCase {
             hasPrevious: false, hasNext: false, hasChapters: true), .chapters)
         XCTAssertEqual(TVPlayerHUDSelection.moved(from: .menu, swipe: .right,
             hasPrevious: false, hasNext: false, hasChapters: false), .track(.quality))
+    }
+
+    func testHUDRowOnlyContainsAvailableActionsAndQueueUsesItsOwnIcon() {
+        let actions = TVPlayerHUDSelection.actions(
+            hasPrevious: false, hasNext: false, hasQueue: true, tracks: [.quality, .audio])
+        XCTAssertEqual(actions, [.menu, .track(.quality), .track(.audio), .queue])
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .track(.audio), swipe: .right,
+            available: actions), .queue)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: nil, swipe: .up,
+            available: actions), .queue)
+        XCTAssertEqual(TVPlayerHUDSelection.moved(from: .queue, swipe: .left,
+            available: actions), .track(.audio))
+        XCTAssertEqual(TVPlayerHUDSelection.actions(hasPrevious: false, hasNext: false,
+            tracks: []), [.menu])
+        XCTAssertEqual(TVPlayerHUDSelection.actions(hasPrevious: true, hasNext: false,
+            hasReactions: true, hasChapters: true, hasQueue: true, tracks: [.audio]),
+            [.menu, .like, .dislike, .chapters, .track(.audio), .queue, .previous])
+        let direct = TVSabrHUDPanel.queue(fromMenu: false)
+        XCTAssertTrue(direct.isQueueBrowser)
+        XCTAssertNil(direct.backTarget)
+        XCTAssertEqual(direct.returnSelection, .queue)
+        XCTAssertTrue(direct.returnSelection.iconOnly)
+        let menu = TVSabrHUDPanel.queue(fromMenu: true)
+        XCTAssertTrue(menu.isQueueBrowser)
+        XCTAssertEqual(menu.backTarget, .menu)
+        XCTAssertEqual(menu.returnSelection, .menu)
     }
 
     func testChapterPanelBackFollowsItsEntryPoint() {

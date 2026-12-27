@@ -592,7 +592,7 @@ struct TVSabrHUDMenu: View {
         row(TVL10n.value("player.currentQueue"), symbol: "list.bullet",
             id: "queue", enabled: queueProgress != nil, value: queueProgress) {
             mainFocus = "queue"
-            onPanel(.queue)
+            onPanel(.queue(fromMenu: true))
         }
         .opacity(queueProgress == nil ? 0.45 : 1)
         ForEach(SabrPlayerOptionSection.allCases, id: \.self) { section in

@@ -116,6 +116,39 @@ final class TV124PolicyTests: XCTestCase {
         XCTAssertNil(try decode(#"{"kind":"wake"}"#).transport)
     }
 
+    func testWebPlayOnTVOpenCarriesOptionalPosition() throws {
+        func decode(_ json: String) throws -> TVRemoteCommand {
+            try JSONDecoder().decode(TVRemoteCommand.self, from: Data(json.utf8))
+        }
+        let command = try decode(#"{"kind":"open","url":"https://www.youtube.com/watch?v=abc123def45","positionMs":150000}"#)
+        XCTAssertEqual(command.playableVideo(origin: origin)?.id, "abc123def45")
+        XCTAssertNil(command.transport)
+        XCTAssertEqual(command.openPositionMs, 150_000)
+        XCTAssertNil(try decode(#"{"kind":"open"}"#).openPositionMs)
+        XCTAssertEqual(try decode(#"{"kind":"open","positionMs":0}"#).openPositionMs, 0)
+        XCTAssertNil(try decode(#"{"kind":"open","positionMs":-1}"#).openPositionMs)
+        XCTAssertNil(try decode(#"{"kind":"open","positionMs":9223372036854775807}"#).openPositionMs)
+        XCTAssertNil(try decode(#"{"kind":"seek","positionMs":150000}"#).openPositionMs)
+    }
+
+    @MainActor
+    func testRemoteHandoffPositionDoesNotLeakIntoNextQueueOpen() throws {
+        let first = TVSearchLink.seedVideo("https://www.youtube.com/watch?v=abc123def45")
+        let second = TVSearchLink.seedVideo("https://www.youtube.com/watch?v=0123456789A")
+        let queue = TVRemoteQueueSession(video: first, positionMs: 150_000)
+        XCTAssertEqual(queue.initialPositionMs, 150_000)
+        queue.accept(second, kind: "queue_next")
+        XCTAssertEqual(queue.initialPositionMs, 150_000)
+        queue.replace(with: try TVRemotePlaylistSelection(videos: [first, second], selectedURL: second.url))
+        XCTAssertNil(queue.initialPositionMs)
+        queue.accept(first, kind: "open", positionMs: 0)
+        XCTAssertEqual(queue.initialPositionMs, 0)
+        queue.update(index: 0, finished: true)
+        queue.accept(second, kind: "queue")
+        XCTAssertEqual(queue.startIndex, 1)
+        XCTAssertNil(queue.initialPositionMs)
+    }
+
     func testRemotePlaylistURLsKeepSelectedVideoAndRestrictOrigins() {
         let id = "7de22dbb-c918-4e49-b23f-664d9f7b244d"
         let selected = "https://www.youtube.com/watch?v=69KAz0puy7Y"

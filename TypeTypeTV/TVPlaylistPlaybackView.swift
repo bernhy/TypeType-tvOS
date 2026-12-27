@@ -52,35 +52,56 @@ enum SabrPlayerOptionSection: String, CaseIterable, Hashable {
 /// Selection within the passive HUD is owned by the remote capture,
 /// not a second focus environment. Direction clicks keep their semantics.
 enum TVPlayerHUDSelection: Hashable {
-    case menu, like, dislike, chapters, previous, next
+    case menu, like, dislike, chapters, queue, previous, next
     case track(SabrPlayerOptionSection)
 
     var iconOnly: Bool {
         switch self {
-        case .menu, .chapters, .track: return true
+        case .menu, .chapters, .queue, .track: return true
         default: return false
         }
     }
 
-    static func moved(from selection: Self?, swipe: TVRemoteSwipeDirection,
-                      hasPrevious: Bool, hasNext: Bool, hasReactions: Bool = false,
-                      hasChapters: Bool = false) -> Self? {
+    /// The rendered row and the remote-navigation policy share this exact order.
+    static func actions(hasPrevious: Bool, hasNext: Bool, hasReactions: Bool = false,
+                        hasChapters: Bool = false, hasQueue: Bool = false,
+                        tracks: [SabrPlayerOptionSection] = SabrPlayerOptionSection.allCases) -> [Self] {
         var available: [Self] = [.menu]
         if hasReactions { available += [.like, .dislike] }
         if hasChapters { available.append(.chapters) }
-        available += SabrPlayerOptionSection.allCases.map(Self.track)
+        available += tracks.map(Self.track)
+        if hasQueue { available.append(.queue) }
         if hasPrevious { available.append(.previous) }
         if hasNext { available.append(.next) }
+        return available
+    }
+
+    static func moved(from selection: Self?, swipe: TVRemoteSwipeDirection,
+                      hasPrevious: Bool, hasNext: Bool, hasReactions: Bool = false,
+                      hasChapters: Bool = false, hasQueue: Bool = false,
+                      tracks: [SabrPlayerOptionSection] = SabrPlayerOptionSection.allCases) -> Self? {
+        moved(from: selection, swipe: swipe, available: actions(
+            hasPrevious: hasPrevious, hasNext: hasNext, hasReactions: hasReactions,
+            hasChapters: hasChapters, hasQueue: hasQueue, tracks: tracks))
+    }
+
+    static func moved(from selection: Self?, swipe: TVRemoteSwipeDirection,
+                      available: [Self]) -> Self? {
+        guard !available.isEmpty else { return nil }
         let current = selection.flatMap { available.firstIndex(of: $0) }
+        let hasPrevious = available.contains(.previous)
+        let hasNext = available.contains(.next)
+        let hasReactions = available.contains(.like)
+        let hasQueue = available.contains(.queue)
         switch swipe {
         case .down: return nil
         case .up:
             if let current { return available[current] }
             // Preserve the established entry into the playlist controls.
-            return hasPrevious ? .previous : (hasNext ? .next : (hasReactions ? .like : .menu))
+            return hasPrevious ? .previous : (hasNext ? .next : (hasQueue ? .queue : (hasReactions ? .like : .menu)))
         case .left:
             if let current { return available[max(0, current - 1)] }
-            return hasReactions ? .dislike : (hasPrevious ? .previous : (hasNext ? .next : .menu))
+            return hasReactions ? .dislike : (hasPrevious ? .previous : (hasNext ? .next : (hasQueue ? .queue : .menu)))
         case .right:
             if let current { return available[min(available.count - 1, current + 1)] }
             return available.last
@@ -104,7 +125,8 @@ enum TVPlayerHUDPreferences {
 }
 
 enum TVSabrHUDPanel: Hashable {
-    case menu, duration, skip, noticeDuration, playlist, queue, description
+    case menu, duration, skip, noticeDuration, playlist, description
+    case queue(fromMenu: Bool)
     case helpOSD, helpControls, helpDeArrow, helpSponsorBlock
     case chapters(fromMenu: Bool)
     case tracks(SabrPlayerOptionSection, fromMenu: Bool)
@@ -121,10 +143,15 @@ enum TVSabrHUDPanel: Hashable {
         return false
     }
 
+    var isQueueBrowser: Bool {
+        if case .queue = self { return true }
+        return false
+    }
+
     var backTarget: Self? {
         switch self {
         case .menu: return nil
-        case .chapters(let fromMenu), .tracks(_, let fromMenu):
+        case .chapters(let fromMenu), .tracks(_, let fromMenu), .queue(let fromMenu):
             return fromMenu ? .menu : nil
         default: return .menu
         }
@@ -133,6 +160,7 @@ enum TVSabrHUDPanel: Hashable {
     var returnSelection: TVPlayerHUDSelection {
         switch self {
         case .chapters(fromMenu: false): return .chapters
+        case .queue(fromMenu: false): return .queue
         case .tracks(let section, fromMenu: false): return .track(section)
         default: return .menu
         }
@@ -240,7 +268,11 @@ struct TVPlaylistPlaybackView: View {
     let api: TypeTypeAPI
     // Freeze the ordered selection at presentation. Progress/filter updates
     // in the source grid must never shift the active queue index.
-    @State private var videos: [VideoItem]
+    @State private var frozenVideos: [VideoItem]
+    private let sourceVideos: [VideoItem]
+    private let followsQueueUpdates: Bool
+    private var videos: [VideoItem] { followsQueueUpdates ? sourceVideos : frozenVideos }
+    @State private var initialPositionMs: Int64?
     var startIndex = 0
     var onQueueState: ((Int, Bool) -> Void)? = nil
     var channelNeedsNavigationStack = false
@@ -253,10 +285,14 @@ struct TVPlaylistPlaybackView: View {
     @State private var skipTask: Task<Void, Never>?
 
     init(api: TypeTypeAPI, videos: [VideoItem], startIndex: Int = 0,
+         initialPositionMs: Int64? = nil, followsQueueUpdates: Bool = false,
          onQueueState: ((Int, Bool) -> Void)? = nil,
          channelNeedsNavigationStack: Bool = false) {
         self.api = api
-        _videos = State(initialValue: videos)
+        sourceVideos = videos
+        self.followsQueueUpdates = followsQueueUpdates
+        _frozenVideos = State(initialValue: followsQueueUpdates ? [] : videos)
+        _initialPositionMs = State(initialValue: initialPositionMs)
         self.startIndex = startIndex
         self.onQueueState = onQueueState
         self.channelNeedsNavigationStack = channelNeedsNavigationStack
@@ -316,6 +352,7 @@ struct TVPlaylistPlaybackView: View {
                 let playingIndex = index
                 PlaybackView(api: api, video: active,
                              playlist: playlistContext(for: playingIndex),
+                             initialPositionMs: initialPositionMs,
                              onOpenChannel: { channel in
                                  openChannel(channel, from: playingIndex)
                              },
@@ -411,6 +448,9 @@ struct TVPlaylistPlaybackView: View {
         skipTask = nil
         skipNotice = false
         finished = false
+        // Explicit handoff position belongs only to the initial video.
+        // Previous/Next and selecting other queue entries use normal resume.
+        initialPositionMs = nil
         index = validated
     }
 }
