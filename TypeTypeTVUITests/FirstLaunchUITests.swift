@@ -1081,30 +1081,81 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertFalse(subscribe.hasFocus, "Down must enter the action row")
     }
 
+    /// tvOS 26.2 may expose a focused native menu row as a CollectionView
+    /// Cell containing a labelled Other, rather than a labelled Button.
+    /// Verify the actual focus owner, not merely a visible menu label.
+    private func nativeMenuActionCandidates(_ label: String, identifier: String? = nil,
+                                            app: XCUIApplication) -> [XCUIElement] {
+        let predicate: NSPredicate
+        if let identifier {
+            predicate = NSPredicate(format: "identifier == %@ OR label == %@", identifier, label)
+        } else {
+            predicate = NSPredicate(format: "label == %@", label)
+        }
+        let direct = app.descendants(matching: .any).matching(predicate)
+        let rows = app.cells.containing(predicate)
+        return rows.allElementsBoundByIndex + direct.allElementsBoundByIndex
+    }
+
+    /// The native Menu button can report focus on its hosting descendant.
+    /// Keep the check scoped to this exact accessibility control.
+    private func waitForNativeMenuFocus(_ menu: XCUIElement,
+                                        timeout: TimeInterval = 10) -> Bool {
+        waitForAnyFocus({
+            guard menu.exists else { return [] }
+            return [menu] + menu.descendants(matching: .any).allElementsBoundByIndex
+        }, timeout: timeout)
+    }
+
     /// SwiftUI's native tvOS Menu may expose its action as a button or
-    /// menu item. Navigate through the real remote focus environment.
+    /// a focused cell. Navigate through the real remote focus environment.
     private func selectWatchedMode(_ mode: String, label: String,
                                    menu: XCUIElement, app: XCUIApplication) {
-        XCTAssertTrue(waitForFocus(menu))
+        // A native Menu's AX button may report hasFocus=false even while
+        // visibly focused (as in CI #1286). Try the native focus query for
+        // synchronization, then require that ONE Select actually opens
+        // this exact menu. Do not send a corrective directional input.
+        XCTAssertTrue(menu.exists)
+        _ = waitForNativeMenuFocus(menu, timeout: 2)
         XCUIRemote.shared.press(.select)
-        let candidates = app.descendants(matching: .any).matching(NSPredicate(
-            format: "identifier == %@ OR label == %@",
-            "watched-filter-" + mode, label))
-        XCTAssertTrue(candidates.firstMatch.waitForExistence(timeout: 5))
+        let candidates = {
+            self.nativeMenuActionCandidates(label, identifier: "watched-filter-" + mode, app: app)
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while candidates().isEmpty && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        guard !candidates().isEmpty else {
+            attachAccessibilityHierarchy(app, name: "Watched filter entry")
+            XCTFail("A single Select from the filter origin must open its native menu")
+            return
+        }
         // The system can initially focus either the first or the current
         // option. Search the three entries in both directions without
         // assuming an OS-specific presentation order.
         for direction in [XCUIRemote.Button.up, .down] {
             for _ in 0..<4 {
-                if candidates.allElementsBoundByIndex.contains(where: { $0.hasFocus }) {
+                if waitForAnyFocus(candidates, timeout: 1) {
                     XCUIRemote.shared.press(.select)
-                    XCTAssertTrue(waitForFocus(menu), "The menu must restore its native origin")
+                    // Verify dismissal and the selected value on this
+                    // control. The subsequent single Select must reopen
+                    // the very same menu (or the final Left must reach
+                    // Shorts), proving native return without depending on
+                    // the unreliable focus flag on a Menu's AX wrapper.
+                    let closeDeadline = Date().addingTimeInterval(8)
+                    repeat {
+                        if candidates().isEmpty, menu.exists,
+                           menu.value as? String == label { return }
+                        Thread.sleep(forTimeInterval: 0.15)
+                    } while Date() < closeDeadline
+                    attachAccessibilityHierarchy(app, name: "Watched filter return")
+                    XCTFail("The native menu must dismiss and expose the selected value")
                     return
                 }
                 XCUIRemote.shared.press(direction)
-                Thread.sleep(forTimeInterval: 0.25)
             }
         }
+        attachAccessibilityHierarchy(app, name: "Watched filter option")
         XCTFail("Could not focus watched filter option: " + label)
     }
 
@@ -1131,11 +1182,13 @@ final class TypeTypeTVUITests: XCTestCase {
         let partialLabel = fifth.label
         XCTAssertTrue(watchedLabel.contains("Abonniertes Video 3"))
         XCUIRemote.shared.press(.up)
-        XCTAssertTrue(waitForFocus(app.buttons["Videos"]))
+        XCTAssertTrue(waitForSettledFocus(app.buttons["Videos"]))
         XCUIRemote.shared.press(.right)
-        XCTAssertTrue(waitForFocus(app.buttons["Shorts"]))
+        XCTAssertTrue(waitForSettledFocus(app.buttons["Shorts"]))
         XCUIRemote.shared.press(.right)
-        XCTAssertTrue(waitForFocus(toggle))
+        // selectWatchedMode verifies that one Select at the destination
+        // opens the filter menu, including runtimes with a misleading AX
+        // focus flag on its Menu button.
         XCTAssertTrue(playAll.exists && playAll.isEnabled)
         selectWatchedMode("hideWatched", label: "Angesehene ausblenden", menu: toggle, app: app)
         XCTAssertTrue(waitForLabel(third, expected: successorLabel),
@@ -1317,8 +1370,9 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForSettledFocus(origin),
                       "The source tile must remain focused as the grid scrolls")
         XCUIRemote.shared.press(.select, forDuration: 1.5)
-        let markWatched = app.buttons["Als angesehen markieren"]
-        guard waitForFocus(markWatched, timeout: 8) else {
+        guard waitForAnyFocus({
+            self.nativeMenuActionCandidates("Als angesehen markieren", app: app)
+        }, timeout: 8) else {
             attachAccessibilityHierarchy(app, name: "Channel first context menu")
             XCTFail("A single long Select on the settled tile must open and focus Mark Watched")
             return
@@ -1330,8 +1384,14 @@ final class TypeTypeTVUITests: XCTestCase {
         // dismissal transition. The original exact-focus assertion stays.
         XCTAssertTrue(waitForSettledFocus(origin))
         XCUIRemote.shared.press(.select, forDuration: 1.5)
-        let markUnwatched = app.buttons["Als ungesehen markieren"]
-        guard markUnwatched.waitForExistence(timeout: 8) else {
+        let markUnwatched = {
+            self.nativeMenuActionCandidates("Als ungesehen markieren", app: app)
+        }
+        let menuDeadline = Date().addingTimeInterval(8)
+        while markUnwatched().isEmpty && Date() < menuDeadline {
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        guard !markUnwatched().isEmpty else {
             attachAccessibilityHierarchy(app, name: "Channel second context menu")
             XCTFail("The actual watched mutation must have completed")
             return
@@ -2007,7 +2067,11 @@ final class TypeTypeTVUITests: XCTestCase {
         let first = app.buttons["library-video-0"]
         let target = app.buttons["library-video-1"]
         let status = app.staticTexts["history-search-status"]
-        XCTAssertTrue(waitForFocus(first, timeout: 10))
+        guard waitForFocus(first, timeout: 10) else {
+            attachAccessibilityHierarchy(app, name: "Library history entry")
+            XCTFail("One Right from History must load the search and focus its first result")
+            return
+        }
         XCTAssertTrue(status.exists)
         XCTAssertTrue(status.label.contains("Video"))
         XCUIRemote.shared.press(.right)

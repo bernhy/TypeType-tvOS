@@ -15,6 +15,11 @@ private enum TVLibraryDestination: Hashable {
     }
 }
 
+private struct TVLibraryLoadKey: Equatable {
+    let destination: TVLibraryDestination
+    let initialLoadFinished: Bool
+}
+
 struct TVLibraryRemovalFocus: Equatable {
     private(set) var focusIDsByURL: [String: String] = [:]
     private var removedTargets: [String: String] = [:]
@@ -467,7 +472,8 @@ struct LibraryView: View {
                 initialLoadStarted = false
                 return
             }
-            lastLoadedDestination = selected
+            // loadSelected records only the destination actually published.
+            // Selection may have changed while refresh was suspended.
             initialLoadFinished = true
         }
         .onChange(of: focusedDestination) { previous, next in
@@ -479,13 +485,6 @@ struct LibraryView: View {
                 (selected == .standard(.history) ? "|" + historySearch : ""),
             focusedID: focusedVideoURL, headerFocused: headerHasFocus,
             visibleIDs: visibleIDs)
-        .onChange(of: loading) { _, isLoading in
-            guard !isLoading, focusContentAfterLoad else { return }
-            // Only transfer focus after the placeholder has been replaced
-            // by the native grid. Never address a hidden or unloaded tile.
-            focusContentAfterLoad = false
-            focusFirstContent()
-        }
         .task(id: focusRequest) {
             guard focusRequest >= 0, handledFocusRequest != focusRequest else { return }
             handledFocusRequest = focusRequest
@@ -500,15 +499,13 @@ struct LibraryView: View {
         .onChange(of: selected) { _, _ in
             removalFocus = TVLibraryRemovalFocus()
         }
-        .task(id: selected) {
-            // Initial refresh owns the first load. Later only an actual tab
-            // change may fetch and replace this grid.
+        .task(id: TVLibraryLoadKey(destination: selected, initialLoadFinished: initialLoadFinished)) {
+            // If selection changes during the initial refresh, run again
+            // when it finishes rather than marking an unloaded tab as ready.
+            // Returning from playback still uses the mounted data snapshot.
             guard initialLoadFinished,
-                  lastLoadedDestination != selected else { return }
-            let requested = selected
+                  lastLoadedDestination != selected || loading else { return }
             await loadSelected()
-            guard !Task.isCancelled, requested == selected else { return }
-            lastLoadedDestination = requested
         }
         .onExitCommand {
             if focusedDestination != nil || focusedLayout {
@@ -878,8 +875,9 @@ struct LibraryView: View {
             railReturnVideoID = nil
             detailReturnVideoID = nil
             focusContentAfterLoad = true
+            loading = true
             selected = destination
-        } else if initialLoadFinished && lastLoadedDestination != destination {
+        } else if lastLoadedDestination != destination || loading {
             focusContentAfterLoad = true
         } else {
             focusFirstContent()
@@ -1023,6 +1021,20 @@ struct LibraryView: View {
         }
     }
 
+    /// Complete the exact request, including synchronous fixture/cache loads.
+    /// SwiftUI can coalesce loading=true/false into one render, so a change
+    /// observer on the Boolean is not a reliable signal to hand off focus.
+    @MainActor
+    private func finishSelectedLoad(_ destination: TVLibraryDestination, requestID: UUID) {
+        guard libraryRequestID == requestID else { return }
+        loading = false
+        guard !Task.isCancelled, destination == selected,
+              lastLoadedDestination == destination, focusContentAfterLoad else { return }
+        focusContentAfterLoad = false
+        guard focusRequest >= 0 else { return }
+        focusFirstContent()
+    }
+
     @MainActor
     private func loadSelected() async {
         let requested = selected
@@ -1034,9 +1046,7 @@ struct LibraryView: View {
         historyPagination.rebase()
         historyLoadingMore = false
         historyPageError = nil
-        defer {
-            if libraryRequestID == identifier { loading = false }
-        }
+        defer { finishSelectedLoad(requested, requestID: identifier) }
         #if DEBUG
         // Opt-in deterministic fixture for the actual Library -> History
         // result grid and root player routing. Never compiled into Release.
@@ -1093,7 +1103,7 @@ struct LibraryView: View {
             lastLoadedDestination = requested
             // Publish the loaded grid immediately; progress enrichment
             // must not postpone focus or leave the placeholder in its place.
-            loading = false
+            finishSelectedLoad(requested, requestID: identifier)
             let enriched = await scoped.withProgress(loaded)
             guard !Task.isCancelled, scoped.isCurrentAccount, requested == selected,
                   libraryRequestID == identifier else { return }
