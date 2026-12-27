@@ -50,7 +50,14 @@ For physical devices, configure a unique bundle identifier for each target, a sh
 
 ## Build and verification
 
-[GitHub Actions](https://github.com/bernhy/TypeType-tvOS/actions) checks the localization catalog, builds the simulator app and unsigned Debug/Release Apple TV device targets, and runs native contract, unit and tvOS UI tests, including isolated native-focus regressions. A release is published only after those checks succeed. The CI status is not a substitute for real-device playback or integration testing.
+[GitHub Actions](https://github.com/bernhy/TypeType-tvOS/actions) has two verification tiers:
+
+- **Standard** (pushes, pull requests and default manual runs): localization and revision checks, an unsigned simulator build, the unsigned Apple TV Release build, all native unit/contract tests, and 16 representative UI regressions (four on independent fresh simulators).
+- **Full**: includes the Apple TV Debug build and every UI test, including all seven isolated focus regressions, additional navigation and layout checks, and language previews. In Actions, select the tvOS workflow, **Run workflow**, enable `full_tests`, and leave `publish_release` unchecked to run the full suite without publishing.
+
+The simulator app and tests are compiled once using `build-for-testing`; all XCTest sessions reuse these products using `test-without-building`. The native device build runs in parallel. The test selections are defined in [`scripts/test-tvos-ci.sh`](scripts/test-tvos-ci.sh); full mode includes new UI tests automatically unless explicitly assigned to an isolated session. Failed UI runs retain their diagnostics, and full runs also export their visual-review attachments.
+
+An explicitly requested release always forces full verification, regardless of the `full_tests` checkbox. Publication requires both the simulator/test job and native device job to pass on the same commit. A full test run on its own does not create a release or tag. CI is not a substitute for real-device playback or integration testing.
 
 - [Signing and installation](docs/SIGNING.md)
 - [Server compatibility and capabilities](docs/CAPABILITIES.md)

@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# Run prebuilt XCTest bundles. The standard tier always runs every native
+# unit/contract test; the full tier additionally runs all remaining UI tests.
+set -euo pipefail
+
+suite=${1:-standard}
+phase=${2:-plan}
+case "$suite" in standard|full) ;; *) echo "Unknown test suite: $suite" >&2; exit 2 ;; esac
+case "$phase" in plan|shared|isolated) ;; *) echo "Unknown test phase: $phase" >&2; exit 2 ;; esac
+
+cd "$(dirname "$0")/.."
+ui_prefix=TypeTypeTVUITests/TypeTypeTVUITests
+
+# Representative first-press, state restoration and playback regressions
+# exercised on every push/PR. The other UI tests still run in full mode.
+standard_shared=(
+  testFirstLaunchShowsAccessibleServerSetup
+  testOfflineHomeKeepsNativeRefreshAndGlobalStatus
+  testHomeFocusFollowsRepeatedRemoteMovesRatherThanReturningToFirstCard
+  testMarkResumeWatchedThenSelectSuccessorWithoutAnotherMove
+  testBackFromDeepHomeRecommendationRestoresTileAndThenTopRecommendation
+  testGlobalMenuRightEntersSearchWithoutFocusBounce
+  testSubscriptionsFeedNativeFiltersStartWithVideoFocus
+  testLibraryRightEntryUsesFirstTileAcrossDestinations
+  testLibraryDetailChannelDirectPlaybackPreservesNavigationPath
+  testSettingsSelectEntersControlsAndLeftReturnsToSelectedGroup
+  testAccountTopShelfSwitchUsesNativeTwoColumnFocus
+  testSabrFailureDialogAllowsRetryAndBackWithRemote
+)
+# These regressions were sensitive to previous XCTest sessions. Keep fresh
+# simulators rather than weakening first-press assertions or retrying failures.
+standard_isolated=(
+  testChannelTileRestoresFocusAfterContextActionAndDirectPlayback
+  testChannelSearchDirectPlaybackKeepsResultsAndExactFocus
+  testChannelWatchedFilterIsLocalToOpenChannel
+  testLibraryHistorySearchDirectPlaybackKeepsExactFocus
+)
+full_only_isolated=(
+  testChannelVideoFocusReturnsToSavedTileFromBothRails
+  testContentSettingsLeftFromSubnavigationRevealsMainSettings
+  testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash
+)
+all_named=("${standard_shared[@]}" "${standard_isolated[@]}" "${full_only_isolated[@]}")
+
+# Fail on stale names instead of silently running fewer tests after a rename.
+# Full mode includes all other (including newly added) UI tests by default.
+duplicates="$(printf '%s\n' "${all_named[@]}" | sort | uniq -d)"
+if [ -n "$duplicates" ]; then
+  echo "Duplicate CI test selection: $duplicates" >&2
+  exit 1
+fi
+for test_name in "${all_named[@]}"; do
+  if ! grep -Eq "^[[:space:]]*func ${test_name}\\(" TypeTypeTVUITests/FirstLaunchUITests.swift; then
+    echo "Missing UI test: $test_name" >&2
+    exit 1
+  fi
+done
+
+isolated=("${standard_isolated[@]}")
+shared_args=()
+if [ "$suite" = full ]; then
+  isolated+=("${full_only_isolated[@]}")
+  for test_name in "${isolated[@]}"; do
+    shared_args+=("-skip-testing:$ui_prefix/$test_name")
+  done
+else
+  shared_args+=("-only-testing:TypeTypeTVTests")
+  for test_name in "${standard_shared[@]}"; do
+    shared_args+=("-only-testing:$ui_prefix/$test_name")
+  done
+fi
+
+if [ "$phase" = plan ]; then
+  echo "Suite: $suite"
+  echo "Shared test selection (unit/contract tests included):"
+  printf '  %s\n' "${shared_args[@]}"
+  echo "Independent fresh simulators:"
+  printf '  %s\n' "${isolated[@]}"
+  exit 0
+fi
+
+: "${RUNNER_TEMP:?RUNNER_TEMP must point to the CI temporary directory}"
+# build-for-testing generates the manifest and all its relative test products
+# in the same Products directory. Do not select an arbitrary stale manifest.
+shopt -s nullglob
+manifests=("$RUNNER_TEMP"/typetype-build/Build/Products/*.xctestrun)
+if [ "${#manifests[@]}" -ne 1 ]; then
+  echo "Expected exactly one prebuilt XCTest manifest; found ${#manifests[@]}" >&2
+  exit 1
+fi
+manifest="${manifests[0]}"
+device_name="Apple TV 4K (3rd generation)"
+runtime_name="tvOS 26.2"
+
+if [ "$phase" = shared ]; then
+  xcodebuild \
+    -xctestrun "$manifest" \
+    -destination "platform=tvOS Simulator,name=$device_name,OS=26.2" \
+    -resultBundlePath "$RUNNER_TEMP/typetype-tests.xcresult" \
+    "${shared_args[@]}" \
+    test-without-building
+  exit 0
+fi
+
+device_type="$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if d["name"] == sys.argv[1]))' "$device_name")"
+runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["name"] == sys.argv[1] and r["isAvailable"]))' "$runtime_name")"
+udid=""
+cleanup() {
+  if [ -n "$udid" ]; then
+    xcrun simctl shutdown "$udid" || true
+    xcrun simctl delete "$udid" || true
+    udid=""
+  fi
+}
+trap cleanup EXIT
+failed=0
+for test_name in "${isolated[@]}"; do
+  echo "::group::Fresh simulator: $test_name"
+  if udid="$(xcrun simctl create "TypeType-$test_name" "$device_type" "$runtime")" &&
+     xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b; then
+    bundle="$RUNNER_TEMP/typetype-focus-$test_name.xcresult"
+    if xcodebuild \
+      -xctestrun "$manifest" \
+      -destination "platform=tvOS Simulator,id=$udid" \
+      -parallel-testing-enabled NO \
+      -resultBundlePath "$bundle" \
+      "-only-testing:$ui_prefix/$test_name" \
+      test-without-building; then
+      echo "PASS: $test_name"
+    else
+      echo "::error::Focus regression failed: $test_name"
+      failed=1
+      if [ -d "$bundle" ]; then
+        mkdir -p "$RUNNER_TEMP/typetype-focus-failures"
+        ditto -c -k --sequesterRsrc --keepParent "$bundle" \
+          "$RUNNER_TEMP/typetype-focus-failures/$test_name.xcresult.zip" ||
+          echo "::warning::Could not archive result bundle for $test_name"
+      fi
+    fi
+  else
+    echo "::error::Fresh simulator creation/boot failed: $test_name"
+    failed=1
+  fi
+  cleanup
+  echo "::endgroup::"
+done
+exit "$failed"

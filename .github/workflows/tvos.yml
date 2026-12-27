@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      full_tests:
+        description: Run the complete UI suite and device Debug build without publishing
+        type: boolean
+        default: false
       publish_release:
         description: Publish a new unsigned IPA release after all checks pass (main only)
         type: boolean
@@ -17,8 +21,12 @@ concurrency:
   group: tvos-${{ github.ref }}
   cancel-in-progress: true
 
+# Release requests always upgrade the test tier, even when full_tests is false.
+env:
+  CI_TEST_SUITE: ${{ ((github.event_name == 'workflow_dispatch' && (inputs.full_tests || inputs.publish_release)) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[release]'))) && 'full' || 'standard' }}
+
 jobs:
-  build:
+  simulator:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -40,7 +48,9 @@ jobs:
         run: |
           test -f TypeTypeTV/TVBuildInfo.generated.swift
           grep -Fq "static let gitRevision = \"$(git rev-parse HEAD)\"" TypeTypeTV/TVBuildInfo.generated.swift
-      - name: Build tvOS simulator app (no Apple identity needed)
+      - name: Validate selected CI test plan
+        run: bash scripts/test-tvos-ci.sh "$CI_TEST_SUITE" plan
+      - name: Build simulator app and XCTest bundles once (unsigned)
         run: |
           set -euo pipefail
           xcodebuild \
@@ -51,10 +61,75 @@ jobs:
             -destination 'generic/platform=tvOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/typetype-build" \
             CODE_SIGNING_ALLOWED=NO \
-            build
+            build-for-testing
           cd "$RUNNER_TEMP/typetype-build/Build/Products/Debug-appletvsimulator"
           zip -qry "$GITHUB_WORKSPACE/TypeTypeTV-simulator.app.zip" TypeTypeTV.app
-      - name: Compile native Apple TV device target without signing
+      - name: Upload unsigned simulator build
+        uses: actions/upload-artifact@v6
+        with:
+          name: TypeTypeTV-tvos-simulator-unsigned
+          path: TypeTypeTV-simulator.app.zip
+          if-no-files-found: error
+          retention-days: 7
+      - name: Run native contract/unit and selected tvOS UI tests
+        id: contract_ui
+        run: bash scripts/test-tvos-ci.sh "$CI_TEST_SUITE" shared
+      - name: Verify focus regressions in independent tvOS XCTest sessions
+        id: focus_regressions
+        # Still collect independent focus results after shared test failures.
+        # Never start fresh sessions after earlier build failures/cancellation.
+        if: ${{ !cancelled() && (steps.contract_ui.outcome == 'success' || steps.contract_ui.outcome == 'failure') }}
+        run: bash scripts/test-tvos-ci.sh "$CI_TEST_SUITE" isolated
+      - name: Upload failed focus XCTest results
+        if: ${{ !cancelled() && steps.focus_regressions.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: TypeTypeTV-focus-failures
+          path: ${{ runner.temp }}/typetype-focus-failures/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+      - name: Export UI screenshots and failure diagnostics
+        if: ${{ !cancelled() && (failure() || env.CI_TEST_SUITE == 'full') }}
+        run: |
+          if [ -d "$RUNNER_TEMP/typetype-tests.xcresult" ]; then
+            xcrun xcresulttool export attachments \
+              --path "$RUNNER_TEMP/typetype-tests.xcresult" \
+              --output-path "$GITHUB_WORKSPACE/tvos-ui-screenshots" || true
+          fi
+          for bundle in "$RUNNER_TEMP"/typetype-focus-*.xcresult; do
+            [ -d "$bundle" ] || continue
+            name="$(basename "$bundle" .xcresult)"
+            xcrun xcresulttool export attachments \
+              --path "$bundle" \
+              --output-path "$GITHUB_WORKSPACE/tvos-ui-screenshots/$name" || true
+          done
+      - name: Upload UI screenshot artifacts
+        if: ${{ !cancelled() && (failure() || env.CI_TEST_SUITE == 'full') }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: TypeTypeTV-ui-screenshots
+          path: tvos-ui-screenshots
+          if-no-files-found: warn
+          retention-days: 7
+
+  device:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+      - name: Select Xcode 26.2
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          xcodebuild -version
+          xcrun --sdk appletvos --show-sdk-version
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate
+      - name: Compile native Apple TV Debug target without signing
+        if: env.CI_TEST_SUITE == 'full'
         run: |
           set -euo pipefail
           # Catch arm64/tvOS-only SDK or linker failures before the user
@@ -82,116 +157,10 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/typetype-release-build" \
             CODE_SIGNING_ALLOWED=NO \
             build
-      - name: Upload unsigned simulator build
-        uses: actions/upload-artifact@v6
-        with:
-          name: TypeTypeTV-tvos-simulator-unsigned
-          path: TypeTypeTV-simulator.app.zip
-          if-no-files-found: error
-          retention-days: 7
-      - name: Run native contract/unit and tvOS UI tests
-        id: contract_ui
-        run: |
-          set -euo pipefail
-          # Native-focus tests with simulator-session sensitivity run once on
-          # fresh devices below. All remain mandatory; no retries or skipped checks.
-          xcodebuild \
-            -project TypeTypeTV.xcodeproj \
-            -scheme TypeTypeTV \
-            -configuration Debug \
-            -sdk appletvsimulator \
-            -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation),OS=26.2' \
-            -derivedDataPath "$RUNNER_TEMP/typetype-build" \
-            CODE_SIGNING_ALLOWED=NO \
-            -resultBundlePath "$RUNNER_TEMP/typetype-tests.xcresult" \
-            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelVideoFocusReturnsToSavedTileFromBothRails \
-            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelTileRestoresFocusAfterContextActionAndDirectPlayback \
-            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelSearchDirectPlaybackKeepsResultsAndExactFocus \
-            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelWatchedFilterIsLocalToOpenChannel \
-            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testLibraryHistorySearchDirectPlaybackKeepsExactFocus \
-            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testContentSettingsLeftFromSubnavigationRevealsMainSettings \
-            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash \
-            test
-      - name: Verify focus regressions in independent tvOS XCTest sessions
-        id: focus_regressions
-        # Still collect the independent focus results if the shared suite failed.
-        # Earlier build failures or cancellation must not start new simulators.
-        if: ${{ !cancelled() && (steps.contract_ui.outcome == 'success' || steps.contract_ui.outcome == 'failure') }}
-        run: |
-          set -euo pipefail
-          # Separate XCTest processes on the same simulator still exhibited
-          # intermittent focus failures. Use a fresh device for each test,
-          # preserving the exact first-press assertions and reporting every
-          # failure instead of retrying or skipping the remaining cases.
-          device_type="$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if d["name"] == "Apple TV 4K (3rd generation)"))')"
-          runtime="$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; print(next(r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["name"] == "tvOS 26.2" and r["isAvailable"]))')"
-          udid=""
-          cleanup() {
-            if [ -n "$udid" ]; then
-              xcrun simctl shutdown "$udid" || true
-              xcrun simctl delete "$udid" || true
-              udid=""
-            fi
-          }
-          trap cleanup EXIT
-          failed=0
-          for test_name in \
-            testChannelVideoFocusReturnsToSavedTileFromBothRails \
-            testChannelTileRestoresFocusAfterContextActionAndDirectPlayback \
-            testChannelSearchDirectPlaybackKeepsResultsAndExactFocus \
-            testChannelWatchedFilterIsLocalToOpenChannel \
-            testLibraryHistorySearchDirectPlaybackKeepsExactFocus \
-            testContentSettingsLeftFromSubnavigationRevealsMainSettings \
-            testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash
-          do
-            echo "::group::Fresh simulator: $test_name"
-            udid="$(xcrun simctl create "TypeType-$test_name" "$device_type" "$runtime")"
-            if xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b; then
-              if xcodebuild \
-                -project TypeTypeTV.xcodeproj \
-                -scheme TypeTypeTV \
-                -configuration Debug \
-                -sdk appletvsimulator \
-                -destination "platform=tvOS Simulator,id=$udid" \
-                -parallel-testing-enabled NO \
-                -derivedDataPath "$RUNNER_TEMP/typetype-build" \
-                CODE_SIGNING_ALLOWED=NO \
-                -resultBundlePath "$RUNNER_TEMP/typetype-focus-$test_name.xcresult" \
-                "-only-testing:TypeTypeTVUITests/TypeTypeTVUITests/$test_name" \
-                test
-              then
-                echo "PASS: $test_name"
-              else
-                echo "::error::Focus regression failed: $test_name"
-                failed=1
-                bundle="$RUNNER_TEMP/typetype-focus-$test_name.xcresult"
-                if [ -d "$bundle" ]; then
-                  mkdir -p "$RUNNER_TEMP/typetype-focus-failures"
-                  ditto -c -k --sequesterRsrc --keepParent "$bundle" \
-                    "$RUNNER_TEMP/typetype-focus-failures/$test_name.xcresult.zip" ||
-                    echo "::warning::Could not archive result bundle for $test_name"
-                fi
-              fi
-            else
-              echo "::error::Fresh simulator boot failed: $test_name"
-              failed=1
-            fi
-            cleanup
-            echo "::endgroup::"
-          done
-          exit "$failed"
-      - name: Upload failed focus XCTest results
-        if: ${{ !cancelled() && steps.focus_regressions.outcome == 'failure' }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: TypeTypeTV-focus-failures
-          path: ${{ runner.temp }}/typetype-focus-failures/
-          if-no-files-found: warn
-          retention-days: 7
-          compression-level: 0
-      - name: Package verified unsigned Apple TV Release IPA
+      - name: Package unsigned Apple TV Release IPA (publication gated on all checks)
         if: github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
         run: |
+          test "$CI_TEST_SUITE" = full
           bash scripts/package-unsigned-ipa.sh \
             "$RUNNER_TEMP/typetype-release-build/Build/Products/Release-appletvos/TypeTypeTV.app" \
             "$GITHUB_WORKSPACE/release-assets"
@@ -203,29 +172,25 @@ jobs:
           path: release-assets/
           if-no-files-found: error
           retention-days: 7
-      - name: Export first-run UI screenshots
-        if: always()
+
+  # Preserve the existing overall "build" status check. It cannot pass if
+  # either the simulator/test job or the native Apple TV job failed or skipped.
+  build:
+    needs: [simulator, device]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all required checks
+        env:
+          SIMULATOR_RESULT: ${{ needs.simulator.result }}
+          DEVICE_RESULT: ${{ needs.device.result }}
         run: |
-          if [ -d "$RUNNER_TEMP/typetype-tests.xcresult" ]; then
-            xcrun xcresulttool export attachments \
-              --path "$RUNNER_TEMP/typetype-tests.xcresult" \
-              --output-path "$GITHUB_WORKSPACE/tvos-ui-screenshots" || true
-          fi
-          for bundle in "$RUNNER_TEMP"/typetype-focus-*.xcresult; do
-            [ -d "$bundle" ] || continue
-            name="$(basename "$bundle" .xcresult)"
-            xcrun xcresulttool export attachments \
-              --path "$bundle" \
-              --output-path "$GITHUB_WORKSPACE/tvos-ui-screenshots/$name" || true
-          done
-      - name: Upload UI screenshot artifacts
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: TypeTypeTV-ui-screenshots
-          path: tvos-ui-screenshots
-          if-no-files-found: warn
-          retention-days: 7
+          set -euo pipefail
+          echo "CI suite: $CI_TEST_SUITE"
+          echo "Simulator: $SIMULATOR_RESULT"
+          echo "Apple TV: $DEVICE_RESULT"
+          test "$SIMULATOR_RESULT" = success
+          test "$DEVICE_RESULT" = success
 
 
   publish:
@@ -247,6 +212,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test "$CI_TEST_SUITE" = full
           cd release-assets
           shasum -a 256 -c SHA256SUMS.txt
           files=(TypeType-tvOS-*-unsigned.ipa)

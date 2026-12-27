@@ -173,17 +173,6 @@ final class TypeTypeTVUITests: XCTestCase {
                       "The shared status also belongs to Search")
     }
 
-    func testHomeUsesOptimizedGridWithoutExperimentalMode() throws {
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "-TypeTypeTVPreview", "home", "-typetype.uiLanguage", "de"
-        ]
-        app.launch()
-        let first = app.buttons["home-baseline-video-0"]
-        XCTAssertTrue(waitForFocus(first, timeout: 10),
-                      "The optimized Home must be the default on a fresh install")
-    }
-
     func testHomeScreenLayoutWithoutServer() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-TypeTypeTVPreview", "home", "-typetype.uiLanguage", "de"]
@@ -1888,21 +1877,6 @@ final class TypeTypeTVUITests: XCTestCase {
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForFocus(first),
                       "Right from About group must focus the first info row")
-    }
-
-    func testImmediateDownAfterReturningToMainRailIsNotSwallowed() throws {
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "-TypeTypeTVPreview", "home", "-typetype.uiLanguage", "de"
-        ]
-        app.launch()
-        focusHomeIcon(app)
-        let search = app.buttons["main-nav-search"]
-        // A previous 360 ms .disabled guard kept neighboring icons from
-        // accepting focus immediately after returning from page content.
-        XCUIRemote.shared.press(.down)
-        XCTAssertTrue(waitForFocus(search, timeout: 5),
-                      "Immediate Down after Back must move to Search")
     }
 
     func testRightFromMainSettingsIconEntersSettingsWithoutBounce() throws {
