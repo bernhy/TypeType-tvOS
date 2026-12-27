@@ -2114,6 +2114,66 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertTrue(waitForSettledFocus(first))
     }
 
+    func testLibraryDetailChannelDirectPlaybackPreservesNavigationPath() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "library", "-TypeTypeTVPreviewHistory",
+            "-TypeTypeTVPreviewHistoryUnfiltered", "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        XCTAssertTrue(waitForFocus(app.buttons["library-nav-watch-later"], timeout: 20))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(app.buttons["library-nav-history"]))
+        XCUIRemote.shared.press(.right)
+        let historyTile = app.buttons["library-video-0"]
+        XCTAssertTrue(waitForSettledFocus(historyTile, timeout: 10))
+        XCUIRemote.shared.press(.select)
+        let play = app.buttons["video-play"]
+        XCTAssertTrue(waitForSettledFocus(play, timeout: 10))
+        XCUIRemote.shared.press(.up)
+        let openChannel = app.buttons["video-open-channel"]
+        XCTAssertTrue(waitForSettledFocus(openChannel))
+        XCUIRemote.shared.press(.select)
+
+        let first = app.buttons["subscription-video-0"]
+        let origin = app.buttons["subscription-video-1"]
+        XCTAssertTrue(waitForSettledFocus(first, timeout: 10))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForSettledFocus(origin))
+        XCUIRemote.shared.press(.playPause)
+        XCTAssertTrue(app.staticTexts["Preview playback"].waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.menu)
+        guard waitForSettledFocus(origin, timeout: 10) else {
+            attachAccessibilityHierarchy(app, name: "Direct channel playback return")
+            XCTFail("Back must return to the exact channel tile, not the root library")
+            return
+        }
+
+        // The ordinary detail -> Play route must still pop to details and
+        // then to the very same channel, without discarding its parent.
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(waitForSettledFocus(play, timeout: 10))
+        XCTAssertTrue(app.staticTexts["Abonniertes Video 2"].exists)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Preview playback"].waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForSettledFocus(play, timeout: 10))
+        XCTAssertTrue(app.staticTexts["Abonniertes Video 2"].exists)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForSettledFocus(origin, timeout: 10))
+
+        // Back from the channel must still return to the original detail,
+        // and only the original detail's Back should return to History.
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForSettledFocus(first))
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Video 1"].exists)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForSettledFocus(historyTile, timeout: 10))
+        XCTAssertTrue(app.staticTexts["Verlauf"].exists)
+    }
+
     func testLibraryHistorySearchDirectPlaybackKeepsExactFocus() throws {
         let app = XCUIApplication()
         app.launchArguments = [

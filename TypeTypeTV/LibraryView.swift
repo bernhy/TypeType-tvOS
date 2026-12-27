@@ -1102,11 +1102,13 @@ struct LibraryView: View {
             }
             videos = (0..<20).map { index in
                 let id = "\(prefix)-focus-preview-\(index)"
-                return VideoItem(id: id,
+                var video = VideoItem(id: id,
                     title: isHistory ? "Video \(index + 1)" : "\(title) – Video \(index + 1)",
                     url: "https://youtu.be/\(id)",
                     thumbnailUrl: nil, uploaderName: "Beispielkanal",
                     duration: 500, isLive: false)
+                video.uploaderUrl = "https://preview.invalid/channel/a"
+                return video
             }
             if isHistory {
                 historyPagination.receive(TVHistoryPage(items: videos, totalCount: videos.count),

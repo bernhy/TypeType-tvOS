@@ -135,7 +135,7 @@ struct TVChannelSearchView: View {
         .defaultFocus($fieldFocused, preferredVideoID == nil)
         .defaultFocus($focusedVideo, preferredVideoID,
             priority: preferredVideoID == nil ? .automatic : .userInitiated)
-        .modifier(TVScopedDirectPlayback(api: api))
+        .modifier(TVScopedDirectPlayback<TVChannelSearchView>(api: api))
         .rememberListHeaderFocus($listHeaderFocus,
             context: api.metadataCacheScope + "|channel-search|" + channelURL + "|" + submitted,
             focusedID: focusedVideo,

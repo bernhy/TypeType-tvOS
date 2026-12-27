@@ -143,6 +143,18 @@ struct TVSubscriptionsView: View {
     }
 
     var body: some View {
+        if directChannelURL != nil {
+            // A channel opened from details, search or playback is a
+            // nested destination, not the browser's main Channels section.
+            // Push playback above this screen without replacing its parents.
+            channelContent.modifier(TVScopedDirectPlayback<TVSubscriptionsView>(api: api))
+        } else {
+            channelContent
+        }
+    }
+
+    @ViewBuilder
+    private var channelContent: some View {
         // Reuse the same filtered snapshot for the grid, status and footer.
         let displayedVideos = visibleVideos
         let entryVideoID = preferredVideoID
@@ -381,6 +393,7 @@ struct TVSubscriptionsView: View {
                             api: api, focus: $focusedVideo, menu: videoMenu,
                             headerReturnID: entryVideoID,
                             onReturnToList: restoreDestinationFocus,
+                            onPrepareDirectPlayback: directChannelURL == nil ? nil : rememberDirectPlaybackFocus,
                             // Keep the normal return path, including a
                             // neighboring tile if playback completes a video.
                             onReturnedVideo: { restoreDestinationFocus($0.url) },
@@ -969,6 +982,13 @@ struct TVSubscriptionsView: View {
                 videos[index] = row
             }
         }
+    }
+
+    @MainActor
+    private func rememberDirectPlaybackFocus(_ id: String) {
+        // Register the exact native return preference before the local push.
+        // Do not change the currently focused tile or redirect focus on pop.
+        detailReturnVideoID = id
     }
 
     @MainActor

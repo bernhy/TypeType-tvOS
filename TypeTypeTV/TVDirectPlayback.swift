@@ -62,10 +62,11 @@ extension EnvironmentValues {
 /// A pushed screen must own its Play/Pause destination. Toggling the
 /// browser's root navigation binding from a nested screen can replace
 /// the intervening navigation history instead of pushing onto that screen.
-struct TVScopedDirectPlayback: ViewModifier {
+struct TVScopedDirectPlayback<Owner>: ViewModifier {
     let api: TypeTypeAPI
-    // Distinct route type avoids overlapping root/nested destination
-    // registrations while both carry the same immutable playback request.
+    // Distinct route types for different screen owners avoid overlapping
+    // destination registrations when a pushed channel opens channel search.
+    // Every owner carries the same immutable playback request.
     private struct ScopedRoute: Hashable {
         let playback: TVDirectPlaybackRequest
     }
