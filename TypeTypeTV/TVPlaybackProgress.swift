@@ -22,6 +22,12 @@ final class TVLocalProgress: ObservableObject {
     /// A YouTube video may enter the app through youtube.com or youtu.be.
     /// Preserve the exact URL and a canonical ID for instant cross-view updates.
     func position(for url: String) -> Int64? {
+        Self.position(for: url, in: positions)
+    }
+
+    // @Published delivers its new dictionary before the property changes.
+    // List observers must consult that snapshot, not read the previous value.
+    nonisolated static func position(for url: String, in positions: [String: Int64]) -> Int64? {
         if let id = VideoAddress.youtubeID(url),
            let shared = positions["youtube:" + id] { return shared }
         return positions[url]

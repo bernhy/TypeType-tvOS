@@ -31,6 +31,18 @@ struct TVSubscriptionsView: View {
     @State private var channelTitle = ""
     @State private var channelDescription = ""
     @State private var nextPage: String?
+    @State private var watchedFilter = TVChannelWatchedFilter()
+    @State private var firstPageProgressPending = false
+
+    private struct PageContext: Equatable {
+        let channelURL: String
+        let shorts: Bool
+        let sort: String
+    }
+    @State private var loadedPageContext: PageContext?
+    private var pageContext: PageContext? {
+        selectedChannelURL.map { PageContext(channelURL: $0, shorts: showingShorts, sort: videoSort) }
+    }
     @State private var loadingSubscriptions = false
     @State private var loadingVideos = false
     @State private var channelRequestID = UUID()
@@ -76,7 +88,21 @@ struct TVSubscriptionsView: View {
     }
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 22), count: 3)
-    private var visibleVideos: [VideoItem] { contentPreferences.displayed(videos) }
+    private var hideWatched: Bool { watchedFilter.isEnabled(for: selectedChannelURL) }
+
+    private func visibleRows(_ rows: [VideoItem]) -> [VideoItem] {
+        let displayed = contentPreferences.displayed(rows)
+        guard hideWatched else { return displayed }
+        return TVChannelWatchedFilter.visible(displayed,
+            thresholdPercent: contentPreferences.watchedThresholdPercent)
+    }
+
+    private var visibleVideos: [VideoItem] { visibleRows(videos) }
+    private var canAutomaticallyLoad: Bool {
+        nextPage != nil && !loadingMore && !loadingVideos && error == nil && pageError == nil &&
+            loadedPageContext != nil && loadedPageContext == pageContext &&
+            (!hideWatched || (!firstPageProgressPending && watchedFilter.mayAutoLoad))
+    }
     private var savedRailVideoID: String? {
         guard error == nil, let target = railReturnVideoID,
               visibleVideos.contains(where: { $0.url == target }) else { return nil }
@@ -116,6 +142,8 @@ struct TVSubscriptionsView: View {
     }
 
     var body: some View {
+        // Reuse the same filtered snapshot for the grid, status and footer.
+        let displayedVideos = visibleVideos
         let entryVideoID = preferredVideoID
         // Always advertise the current card to the native page/content
         // scopes, even before a modal or direct-play transition starts.
@@ -258,6 +286,7 @@ struct TVSubscriptionsView: View {
                                 .focused($focusedChannelTab, equals: .shorts)
                             }
                             Spacer(minLength: 0)
+                            watchedFilterButton(channelURL: selectedChannelURL)
                             if !showingShorts {
                                 Picker("channels.sort", selection: $videoSort) {
                                     Text("channels.sortLatest").tag("latest")
@@ -313,27 +342,28 @@ struct TVSubscriptionsView: View {
                                 }
                             }
                         )
-                    } else if !loadingVideos && visibleVideos.isEmpty {
+                    } else if !loadingVideos && displayedVideos.isEmpty {
                         TVContentMessage(
                             symbol: "play.rectangle",
-                            title: TVL10n.value("subscriptions.emptyVideos"),
-                            detail: TVL10n.value(
-                                directChannelURL == nil
-                                    ? "subscriptions.chooseChannel" : "subscriptions.emptyVideos"
+                            title: TVL10n.value(hideWatched
+                                ? "channels.unwatchedEmpty" : "subscriptions.emptyVideos"),
+                            detail: TVL10n.value(hideWatched
+                                ? "channels.unwatchedEmptyHint"
+                                : (directChannelURL == nil
+                                    ? "subscriptions.chooseChannel" : "subscriptions.emptyVideos")
                             )
                         )
                     } else {
                         TVSharedVideoGrid(
                             snapshot: TVSharedVideoGridSnapshot(
-                                videos: visibleVideos, scope: api.metadataCacheScope,
+                                videos: displayedVideos, scope: api.metadataCacheScope,
                                 destination: "channels-" + (selectedChannelURL ?? "") +
                                     (showingShorts ? "-shorts" : "-videos") + "-" + videoSort,
                                 focusPrefix: "",
                                 accessibilityPrefix: "subscription-video-",
                                 columns: columns.count, columnSpacing: 22,
                                 rowSpacing: 28,
-                                canLoadMore: nextPage != nil &&
-                                    !loadingMore && !loadingVideos && pageError == nil,
+                                canLoadMore: canAutomaticallyLoad,
                                 loadAhead: columns.count + 1,
                                 lookupMissingMetadata: false,
                                 isWatchLaterEntry: false,
@@ -341,10 +371,11 @@ struct TVSubscriptionsView: View {
                             ),
                             api: api, focus: $focusedVideo, menu: videoMenu,
                             headerReturnID: entryVideoID,
-                            onReturnToList: restoreVideoFocus,
-                            // Direct Play/Pause has no detail screen to
-                            // publish its return preference before popping.
-                            onReturnedVideo: { restoreVideoFocus($0.url) },
+                            onReturnToList: restoreDestinationFocus,
+                            // Keep the normal return path, including a
+                            // neighboring tile if playback completes a video.
+                            onReturnedVideo: { restoreDestinationFocus($0.url) },
+                            beforeWatchedProgress: prepareWatchedProgress,
                             onLeftEdge: { id in
                                 guard directChannelURL == nil else { return }
                                 returnToChannelRail(from: id)
@@ -352,16 +383,8 @@ struct TVSubscriptionsView: View {
                             onApproachEnd: { Task { await loadMore() } }
                         )
                         .equatable()
-                        if loadingMore {
-                            ProgressView("settings.remoteLoading")
-                        } else if let pageError {
-                            HStack(spacing: 18) {
-                                Text(pageError).foregroundStyle(.orange)
-                                Button("common.retry") { Task { await loadMore() } }
-                                    .buttonStyle(.bordered)
-                            }
-                        }
                     }
+                    paginationFooter(isEmpty: displayedVideos.isEmpty)
                 }
                 .padding(.top, 38)
                 .padding(.leading, directChannelURL == nil ? 0 : 72)
@@ -436,10 +459,32 @@ struct TVSubscriptionsView: View {
                 (showingShorts ? "|shorts" : "|videos"),
             focusedID: focusedVideo,
             headerFocused: headerHasFocus,
-            visibleIDs: visibleVideos.map(\.url))
+            visibleIDs: displayedVideos.map(\.url))
         .modifier(TVHomeMenuPresentation(model: videoMenu))
         .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
-        .onAppear { reconcileMutations(TVVideoMutationCenter.shared.events) }
+        .onReceive(TVLocalProgress.shared.$positions) { positions in
+            // The player can publish progress while covering this screen.
+            // Reconcile on return rather than scanning the channel grid
+            // during playback on the weakest Apple TV.
+            guard hideWatched, !TVPlaybackVisibility.shared.isVisible else { return }
+            reconcileRecordedProgress(positions)
+        }
+        .onAppear {
+            reconcileMutations(TVVideoMutationCenter.shared.events)
+            if hideWatched {
+                reconcileRecordedProgress(TVLocalProgress.shared.positions)
+                autoLoadIfEmpty()
+            }
+        }
+        .onChange(of: contentPreferences.watchedThresholdPercent) { _, _ in
+            guard hideWatched else { return }
+            watchedFilter.restartPagination()
+            reconcileRecordedProgress(TVLocalProgress.shared.positions, synchronizeAll: true)
+            autoLoadIfEmpty()
+        }
+        .onChange(of: hideWatched && displayedVideos.isEmpty) { _, empty in
+            if empty { autoLoadIfEmpty() }
+        }
         .onChange(of: videoMenu.focusRestoreRequest) { _, _ in
             if let id = videoMenu.focusRestoreTarget {
                 restoreVideoFocus(id)
@@ -513,6 +558,7 @@ struct TVSubscriptionsView: View {
         }
         .onChange(of: selectedChannelURL) { _, _ in
             subscriptionErrorMessage = nil
+            watchedFilter.resetForChannelChange()
         }
         .onChange(of: videoSort) { _, _ in
             if let selectedChannelURL, !showingShorts {
@@ -525,6 +571,49 @@ struct TVSubscriptionsView: View {
         .onChange(of: showingShorts) { _, _ in
             guard let selectedChannelURL else { return }
             Task { await loadChannel(selectedChannelURL) }
+        }
+    }
+
+    private func watchedFilterButton(channelURL: String) -> some View {
+        Button {
+            toggleWatchedFilter(for: channelURL)
+        } label: {
+            Label(
+                TVL10n.value(hideWatched
+                    ? "subscriptions.feedShowWatched"
+                    : "subscriptions.feedHideWatched"),
+                systemImage: hideWatched ? "eye.slash" : "eye"
+            )
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+        }
+        .focused($focusedAction, equals: "watched")
+        .accessibilityIdentifier("channel-hide-watched")
+    }
+
+    /// Keep a manual continuation both below visible results and when
+    /// filtering removed every tile (there is no lazy-grid sentinel).
+    @ViewBuilder
+    private func paginationFooter(isEmpty: Bool) -> some View {
+        if error == nil && !loadingVideos {
+            if loadingMore || (hideWatched && firstPageProgressPending) {
+                ProgressView("settings.remoteLoading")
+            }
+            if let pageError {
+                Text(pageError).foregroundStyle(.orange)
+            }
+            if (nextPage != nil && (hideWatched || isEmpty)) || pageError != nil {
+                Button {
+                    guard !loadingMore else { return }
+                    Task { await loadMore(manual: true) }
+                } label: {
+                    Text(TVL10n.value(pageError == nil
+                        ? "subscriptions.feedLoadMore" : "common.retry"))
+                }
+                .buttonStyle(.bordered)
+                .focused($focusedAction, equals: "load-more")
+                .accessibilityIdentifier("channel-load-more")
+            }
         }
     }
 
@@ -795,6 +884,123 @@ struct TVSubscriptionsView: View {
     }
 
     @MainActor
+    private func toggleWatchedFilter(for channelURL: String) {
+        guard selectedChannelURL == channelURL else { return }
+        let previous = visibleVideos.map(\.url)
+        watchedFilter.toggle(for: channelURL)
+        if hideWatched, let updated = TVChannelWatchedFilter.applyingProgress(
+            videos, thresholdPercent: contentPreferences.watchedThresholdPercent,
+            synchronizeAll: true, position: { TVLocalProgress.shared.position(for: $0.url) }
+        ) {
+            videos = updated
+        }
+        repairSavedFocus(previous: previous, remaining: visibleVideos.map(\.url))
+        autoLoadIfEmpty()
+    }
+
+    @MainActor
+    private func repairSavedFocus(previous: [String], remaining: [String]) {
+        func replacement(_ id: String?) -> String? {
+            guard let id else { return nil }
+            if remaining.contains(id) { return id }
+            return TVHomeReturnFocusPolicy.afterRemoving(id, previous: previous, remaining: remaining)
+        }
+        if let id = detailReturnVideoID, !remaining.contains(id) {
+            detailReturnVideoID = replacement(id)
+        }
+        if let id = railReturnVideoID, !remaining.contains(id) {
+            railReturnVideoID = replacement(id)
+        }
+    }
+
+    @MainActor
+    private func applyWatchedUpdates(_ updated: [VideoItem]) {
+        let previous = visibleVideos.map(\.url)
+        let remaining = visibleRows(updated).map(\.url)
+        let origin = focusedVideo ?? (focusedSubscription == nil && !headerHasFocus
+            ? detailReturnVideoID ?? videoMenu.activeMutationFocusID : nil)
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            videos = updated
+            repairSavedFocus(previous: previous, remaining: remaining)
+            if let origin, previous.contains(origin), !remaining.contains(origin),
+               !TVPlaybackVisibility.shared.isVisible {
+                if let target = TVHomeReturnFocusPolicy.afterRemoving(
+                    origin, previous: previous, remaining: remaining
+                ) {
+                    restoreVideoFocus(target)
+                } else {
+                    focusedVideo = nil
+                    focusedAction = "watched"
+                }
+            }
+        }
+        autoLoadIfEmpty()
+    }
+
+    @MainActor
+    private func reconcileRecordedProgress(_ positions: [String: Int64], synchronizeAll: Bool = false) {
+        guard hideWatched, !positions.isEmpty,
+              let updated = TVChannelWatchedFilter.applyingProgress(
+            videos, thresholdPercent: contentPreferences.watchedThresholdPercent,
+            synchronizeAll: synchronizeAll,
+            position: { TVLocalProgress.position(for: $0.url, in: positions) }
+        ) else { return }
+        applyWatchedUpdates(updated)
+    }
+
+    @MainActor
+    private func prepareWatchedProgress(_ video: VideoItem, _ position: Int64) {
+        guard let index = videos.firstIndex(where: { $0.url == video.url }) else { return }
+        // Shorts may acquire their real duration only when the menu opens.
+        // Preserve that evidence even if the user enables the filter later.
+        var row = videos[index]
+        let neededDuration = (row.duration ?? 0) <= 0 && (video.duration ?? 0) > 0
+        guard hideWatched || neededDuration else { return }
+        if neededDuration { row.duration = video.duration }
+        row = row.withProgress(position, thresholdPercent: contentPreferences.watchedThresholdPercent)
+        if row != videos[index] {
+            if hideWatched {
+                var updated = videos
+                updated[index] = row
+                applyWatchedUpdates(updated)
+            } else {
+                videos[index] = row
+            }
+        }
+    }
+
+    @MainActor
+    private func restoreDestinationFocus(_ id: String) {
+        if hideWatched { reconcileRecordedProgress(TVLocalProgress.shared.positions) }
+        guard hideWatched else {
+            restoreVideoFocus(id)
+            return
+        }
+        if visibleVideos.contains(where: { $0.url == id }) {
+            restoreVideoFocus(id)
+        } else if videos.contains(where: { $0.url == id }) {
+            let remaining = visibleVideos.map(\.url)
+            if let target = TVHomeReturnFocusPolicy.afterRemoving(
+                id, previous: contentPreferences.displayed(videos).map(\.url), remaining: remaining
+            ) {
+                restoreVideoFocus(target)
+            } else {
+                focusedVideo = nil
+                focusedAction = "watched"
+            }
+        }
+    }
+
+    @MainActor
+    private func autoLoadIfEmpty() {
+        guard hideWatched, focusRequest >= 0, !TVPlaybackVisibility.shared.isVisible,
+              canAutomaticallyLoad, visibleVideos.isEmpty else { return }
+        Task { await loadMore(onlyIfEmpty: true) }
+    }
+
+    @MainActor
     private func restoreVideoFocus(_ id: String) {
         guard error == nil, visibleVideos.contains(where: { $0.url == id }) else { return }
         // Keep both native return paths tied to the exact action origin.
@@ -839,6 +1045,14 @@ struct TVSubscriptionsView: View {
             ? detailReturnVideoID ?? videoMenu.activeMutationFocusID : nil)
         if blockedSelectedChannel {
             videos.removeAll()
+            // No filtered-empty continuation for a deliberately blocked channel.
+            nextPage = nil
+            loadedPageContext = nil
+            channelRequestID = UUID()
+            pageRequestID = UUID()
+            firstPageProgressPending = false
+            loadingVideos = false
+            loadingMore = false
         } else {
             videos.removeAll { video in pending.contains { $0.removes(video) } }
         }
@@ -911,9 +1125,65 @@ struct TVSubscriptionsView: View {
     }
 
     @MainActor
+    private func withLocalWatchedProgress(_ rows: [VideoItem]) -> [VideoItem] {
+        guard hideWatched, !TVLocalProgress.shared.positions.isEmpty else { return rows }
+        return TVChannelWatchedFilter.applyingProgress(
+            rows, thresholdPercent: contentPreferences.watchedThresholdPercent,
+            synchronizeAll: true, position: { TVLocalProgress.shared.position(for: $0.url) }
+        ) ?? rows
+    }
+
+    private func continuation(_ candidate: String?, after cursor: String? = nil) -> String? {
+        guard let candidate, !candidate.isEmpty, candidate != cursor else { return nil }
+        return candidate
+    }
+
+    @MainActor
+    private func installChannelPage(_ rows: [VideoItem], next: String?, context: PageContext) {
+        displayedChannelURL = context.channelURL
+        loadedPageContext = context
+        videos = withLocalWatchedProgress(rows)
+        nextPage = continuation(next)
+        loadingVideos = false
+        if enterGridAfterLoad {
+            enterGridAfterLoad = false
+            if let first = visibleVideos.first {
+                focusedVideo = first.url
+            } else {
+                focusedAction = hideWatched ? "watched" : "refresh"
+            }
+        }
+    }
+
+    @MainActor
+    private func mergeProgress(_ enriched: [VideoItem]) {
+        let positions: [String: Int64] = Dictionary(enriched.compactMap { row in
+            row.watchPositionMs.map { (row.url, $0) }
+        }, uniquingKeysWith: { first, _ in first })
+        guard !positions.isEmpty else { return }
+        let threshold = contentPreferences.watchedThresholdPercent
+        // A late first-page enrichment must not discard a newly appended
+        // page, resurrect a removed card, or overwrite its newer metadata.
+        let updated = videos.map { row in
+            positions[row.url].map { row.withProgress($0, thresholdPercent: threshold) } ?? row
+        }
+        if updated != videos {
+            if hideWatched { applyWatchedUpdates(updated) }
+            else { videos = updated }
+        }
+    }
+
+    @MainActor
     private func loadChannel(_ channelURL: String) async {
-        let shorts = showingShorts
-        let sort = videoSort
+        let context = PageContext(channelURL: channelURL, shorts: showingShorts, sort: videoSort)
+        let identifier = UUID()
+        channelRequestID = identifier
+        pageRequestID = UUID()
+        loadingMore = false
+        if hideWatched { watchedFilter.restartPagination() }
+        loadedPageContext = nil
+        firstPageProgressPending = false
+
         #if DEBUG
         if api.origin.host == "preview.invalid" {
             channelTitle = subscriptions.first(where: { $0.channelUrl == channelURL })?.name
@@ -921,8 +1191,7 @@ struct TVSubscriptionsView: View {
             channelDescription = ""
             channelAvatarURL = ""
             channelBannerURL = ""
-            displayedChannelURL = channelURL
-            videos = (0..<9).map { index in
+            let rows = (0..<9).map { index in
                 var video = VideoItem(
                     id: "subscription-preview-\(index)",
                     title: "Abonniertes Video \(index + 1)",
@@ -933,21 +1202,22 @@ struct TVSubscriptionsView: View {
                 if index == 2 { video.watchPositionMs = 480_000 }
                 return video
             }
+            // Keep the preview's established native focus behavior while
+            // exercising the same filtered display and page context.
+            displayedChannelURL = channelURL
+            loadedPageContext = context
+            videos = withLocalWatchedProgress(rows)
             nextPage = nil
             loadingVideos = false
             if enterGridAfterLoad {
                 enterGridAfterLoad = false
                 await Task.yield()
-                if selectedChannelURL == channelURL { focusedVideo = videos.first?.url }
+                if selectedChannelURL == channelURL { focusedVideo = visibleVideos.first?.url }
             }
             return
         }
         #endif
-        let identifier = UUID()
-        channelRequestID = identifier
-        // A cancelled page of the previous channel must not block this one.
-        pageRequestID = UUID()
-        loadingMore = false
+
         loadingVideos = true
         nextPage = nil
         if displayedChannelURL != channelURL {
@@ -963,92 +1233,143 @@ struct TVSubscriptionsView: View {
         }
         error = nil
         pageError = nil
-        defer { if channelRequestID == identifier { loadingVideos = false } }
+        defer {
+            if channelRequestID == identifier {
+                loadingVideos = false
+                firstPageProgressPending = false
+                if !Task.isCancelled { autoLoadIfEmpty() }
+            }
+        }
         do {
-            let response = try await api.channel(channelURL, shorts: shorts,
-                                                 sort: sort)
+            let response = try await api.channel(channelURL, shorts: context.shorts,
+                                                 sort: context.sort)
             try Task.checkCancellation()
-            guard channelRequestID == identifier,
-                  selectedChannelURL == channelURL, showingShorts == shorts,
-                  videoSort == sort else { return }
+            guard channelRequestID == identifier, pageContext == context else { return }
+            await TVChannelArtworkCache.shared.remember(response, for: channelURL, api: api)
+            guard !Task.isCancelled, channelRequestID == identifier, pageContext == context else { return }
             channelTitle = response.name
             channelAvatarURL = response.avatarUrl ?? ""
             channelBannerURL = response.bannerUrl ?? ""
-            await TVChannelArtworkCache.shared.remember(response, for: channelURL, api: api)
             channelDescription = response.description ?? ""
             hasCourses = response.hasCourses == true
-            // Channel feeds can omit the uploader URL. Keep the known
-            // channel identity on each card so blocking that channel can
-            // remove the affected tiles locally without another GET.
             let channelVideos = response.videos.map { item in
                 var result = item
                 if result.uploaderUrl == nil { result.uploaderUrl = channelURL }
                 return result
             }
-            displayedChannelURL = channelURL
-            videos = channelVideos
-            nextPage = response.nextpage
-            loadingVideos = false
-            if enterGridAfterLoad {
-                enterGridAfterLoad = false
-                if let first = visibleVideos.first {
-                    focusedVideo = first.url
-                } else {
-                    focusedAction = "refresh"
-                }
+            // Preserve the existing fast initial display with the filter off.
+            // When on, use the very same progress batch BEFORE publishing
+            // rows so completed videos do not flash into the results.
+            let showImmediately = !hideWatched
+            firstPageProgressPending = true
+            if showImmediately {
+                installChannelPage(channelVideos, next: response.nextpage, context: context)
             }
-            // Channel feed has no watch-position metadata. Enrich both
-            // first page and pagination exactly like Home and Library.
             let enriched = await api.withProgress(channelVideos)
-            guard !Task.isCancelled, channelRequestID == identifier,
-                  selectedChannelURL == channelURL, showingShorts == shorts,
-                  videoSort == sort else { return }
-            videos = enriched
+            guard !Task.isCancelled, channelRequestID == identifier, pageContext == context else { return }
+            if showImmediately {
+                mergeProgress(withLocalWatchedProgress(enriched))
+            } else {
+                installChannelPage(enriched, next: response.nextpage, context: context)
+            }
         } catch is CancellationError {
             return
         } catch {
-            if channelRequestID == identifier && selectedChannelURL == channelURL && showingShorts == shorts {
+            if channelRequestID == identifier && pageContext == context {
                 self.error = error.localizedDescription
             }
         }
     }
 
     @MainActor
-    private func loadMore() async {
-        guard !loadingMore, !loadingVideos, let nextPage,
-              let selectedChannelURL else { return }
+    private func loadMore(manual: Bool = false, onlyIfEmpty: Bool = false) async {
+        guard !Task.isCancelled, !loadingMore, !loadingVideos, nextPage != nil,
+              !hideWatched || (focusRequest >= 0 && !TVPlaybackVisibility.shared.isVisible),
+              let context = pageContext, loadedPageContext == context, error == nil,
+              manual || pageError == nil,
+              !onlyIfEmpty || (hideWatched && visibleVideos.isEmpty),
+              !hideWatched || (!firstPageProgressPending && (manual || watchedFilter.mayAutoLoad))
+        else { return }
+
+        if manual && hideWatched { watchedFilter.restartPagination() }
+        let filterRevision = watchedFilter.revision
+        let channelID = channelRequestID
         let identifier = UUID()
-        let shorts = showingShorts
-        let sort = videoSort
         pageRequestID = identifier
         pageError = nil
         loadingMore = true
-        defer { if pageRequestID == identifier { loadingMore = false } }
-        do {
-            let response = try await api.channel(selectedChannelURL, nextpage: nextPage,
-                                                 shorts: shorts, sort: sort)
-            try Task.checkCancellation()
-            guard pageRequestID == identifier,
-                  self.selectedChannelURL == selectedChannelURL, showingShorts == shorts,
-                  videoSort == sort, self.nextPage == nextPage else { return }
-            var seen = Set(videos.map(\.url))
-            let fresh = response.videos.map { item in
-                var result = item
-                if result.uploaderUrl == nil { result.uploaderUrl = selectedChannelURL }
-                return result
-            }.filter { seen.insert($0.url).inserted }
-            videos += fresh
-            self.nextPage = response.nextpage == nextPage ? nil : response.nextpage
-            let enriched = await api.withProgress(fresh)
-            guard !Task.isCancelled, pageRequestID == identifier,
-                  self.selectedChannelURL == selectedChannelURL, showingShorts == shorts else { return }
-            // Reconcile by URL without replacing the already visible rows.
-            let progressByURL = Dictionary(uniqueKeysWithValues: enriched.map { ($0.url, $0) })
-            videos = videos.map { progressByURL[$0.url] ?? $0 }
-        } catch is CancellationError {
-            return
-        } catch {
-            if pageRequestID == identifier { pageError = error.localizedDescription }
+        func stillCurrent() -> Bool {
+            pageRequestID == identifier && channelRequestID == channelID &&
+                pageContext == context && loadedPageContext == context
+        }
+        defer {
+            if pageRequestID == identifier {
+                loadingMore = false
+                // A toggle during the request invalidates the old paging
+                // streak. Only an actually empty new filter may restart it.
+                if !Task.isCancelled, stillCurrent(), watchedFilter.revision != filterRevision {
+                    autoLoadIfEmpty()
+                }
+            }
+        }
+
+        // A visible tail can remain identical when every card on the next
+        // page is hidden. In that case onAppear will not fire again. Continue
+        // serially until a visible result, error, end, or three empty pages.
+        var attemptedCursors = Set<String>()
+        while let cursor = nextPage, stillCurrent(), !Task.isCancelled {
+            guard !hideWatched || attemptedCursors.insert(cursor).inserted else {
+                nextPage = nil
+                return
+            }
+            do {
+                let response = try await api.channel(context.channelURL, nextpage: cursor,
+                    shorts: context.shorts, sort: context.sort)
+                try Task.checkCancellation()
+                guard stillCurrent(), nextPage == cursor else { return }
+                var seen = Set(videos.map(\.url))
+                let fresh = response.videos.map { item in
+                    var result = item
+                    if result.uploaderUrl == nil { result.uploaderUrl = context.channelURL }
+                    return result
+                }.filter { seen.insert($0.url).inserted }
+                let next = continuation(response.nextpage, after: cursor)
+                let showImmediately = !hideWatched
+                if showImmediately {
+                    videos += fresh
+                    nextPage = next
+                }
+                let enriched = await api.withProgress(fresh)
+                guard !Task.isCancelled, stillCurrent() else { return }
+                let resolved = withLocalWatchedProgress(enriched)
+                if showImmediately {
+                    mergeProgress(resolved)
+                } else {
+                    videos += resolved
+                    nextPage = next
+                }
+                let visibleNew = hideWatched || focusedAction == "load-more" ? visibleRows(resolved) : []
+                if focusedAction == "load-more" {
+                    if let target = visibleNew.first {
+                        restoreVideoFocus(target.url)
+                    } else if nextPage == nil {
+                        if let target = visibleVideos.last { restoreVideoFocus(target.url) }
+                        else { focusedAction = hideWatched ? "watched" : "refresh" }
+                    }
+                }
+                // No automatic additional work when the filter is off, or
+                // after the active channel/filter changed during the fetch.
+                guard hideWatched, watchedFilter.revision == filterRevision else { return }
+                let visibleCount = visibleNew.count
+                watchedFilter.receivedPage(visibleCount: visibleCount)
+                guard visibleCount == 0, watchedFilter.mayAutoLoad, nextPage != nil,
+                      focusRequest >= 0, !TVPlaybackVisibility.shared.isVisible else { return }
+            } catch is CancellationError {
+                return
+            } catch {
+                if stillCurrent(), !Task.isCancelled { pageError = error.localizedDescription }
+                return
+            }
         }
     }
 }

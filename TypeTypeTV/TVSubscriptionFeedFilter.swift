@@ -59,8 +59,8 @@ enum TVSubscriptionFeedFilter {
     }
 }
 
-/// 1.20.0's auto-load fix: the end-of-list sentinel may fetch at most
-/// three consecutive pages that add no visible videos. A manual "Load more"
+/// Shared subscription/channel limit: the end-of-list sentinel may fetch
+/// at most three consecutive pages that add no visible videos. A manual "Load more"
 /// remains available, even when the entire current page is filtered out.
 enum TVSubscriptionAutoLoadPolicy {
     static let maximumEmptyPages = 3
@@ -72,5 +72,75 @@ enum TVSubscriptionAutoLoadPolicy {
 
     static func mayAutoLoad(_ streak: Int) -> Bool {
         streak < maximumEmptyPages
+    }
+}
+
+/// A filter session belongs to an open channel, not to the account or
+/// device preferences. Refresh/sort/tab changes reset only paging; opening
+/// another channel clears the filter itself.
+struct TVChannelWatchedFilter: Equatable {
+    private(set) var channelURL: String?
+    private(set) var emptyPageStreak = 0
+    private(set) var revision = 0
+
+    func isEnabled(for channel: String?) -> Bool {
+        channelURL != nil && channelURL == channel
+    }
+
+    var mayAutoLoad: Bool {
+        TVSubscriptionAutoLoadPolicy.mayAutoLoad(emptyPageStreak)
+    }
+
+    mutating func toggle(for channel: String) {
+        channelURL = isEnabled(for: channel) ? nil : channel
+        restartPagination()
+    }
+
+    mutating func resetForChannelChange() {
+        guard channelURL != nil || emptyPageStreak != 0 else { return }
+        channelURL = nil
+        restartPagination()
+    }
+
+    mutating func restartPagination() {
+        emptyPageStreak = 0
+        revision &+= 1
+    }
+
+    mutating func receivedPage(visibleCount: Int) {
+        emptyPageStreak = TVSubscriptionAutoLoadPolicy.nextStreak(
+            emptyPageStreak, visibleBefore: 0, visibleAfter: visibleCount
+        )
+    }
+
+    static func visible(_ videos: [VideoItem], thresholdPercent: Int) -> [VideoItem] {
+        videos.filter {
+            !TVWatchedState.isWatched($0, positionMs: $0.watchPositionMs,
+                                      thresholdPercent: thresholdPercent)
+        }
+    }
+
+    /// Copy on write only when a local watched-state change matters to the
+    /// filter. A full synchronization is reserved for enabling the filter,
+    /// newly fetched pages and a changed account threshold.
+    static func applyingProgress(
+        _ videos: [VideoItem], thresholdPercent: Int, synchronizeAll: Bool = false,
+        position: (VideoItem) -> Int64?
+    ) -> [VideoItem]? {
+        var changed: [VideoItem]?
+        for index in videos.indices {
+            let video = videos[index]
+            guard let local = position(video), video.watchPositionMs != local else { continue }
+            if !synchronizeAll &&
+                TVWatchedState.isWatched(video, positionMs: video.watchPositionMs,
+                                         thresholdPercent: thresholdPercent) ==
+                TVWatchedState.isWatched(video, positionMs: local,
+                                         thresholdPercent: thresholdPercent) {
+                continue
+            }
+            if changed == nil { changed = videos }
+            changed?[index] = video.withProgress(local, thresholdPercent: thresholdPercent)
+        }
+        return changed
     }
 }

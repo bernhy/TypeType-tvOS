@@ -107,6 +107,7 @@ jobs:
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelVideoFocusReturnsToSavedTileFromBothRails \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelTileRestoresFocusAfterContextActionAndDirectPlayback \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelSearchDirectPlaybackKeepsResultsAndExactFocus \
+            -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testChannelWatchedFilterIsLocalToOpenChannel \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testLibraryHistorySearchDirectPlaybackKeepsExactFocus \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testContentSettingsLeftFromSubnavigationRevealsMainSettings \
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash \
@@ -138,6 +139,7 @@ jobs:
             testChannelVideoFocusReturnsToSavedTileFromBothRails \
             testChannelTileRestoresFocusAfterContextActionAndDirectPlayback \
             testChannelSearchDirectPlaybackKeepsResultsAndExactFocus \
+            testChannelWatchedFilterIsLocalToOpenChannel \
             testLibraryHistorySearchDirectPlaybackKeepsExactFocus \
             testContentSettingsLeftFromSubnavigationRevealsMainSettings \
             testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash

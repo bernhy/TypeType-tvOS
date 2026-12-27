@@ -100,6 +100,69 @@ final class TVSubscriptionFeedFilterTests: XCTestCase {
         XCTAssertTrue(TVSubscriptionAutoLoadPolicy.mayAutoLoad(0))
     }
 
+    func testChannelFilterSessionResetsOnChannelChangeNotOnTabOrManualPaging() {
+        var filter = TVChannelWatchedFilter()
+        XCTAssertFalse(filter.isEnabled(for: "channel-a"))
+        filter.toggle(for: "channel-a")
+        XCTAssertTrue(filter.isEnabled(for: "channel-a"))
+        XCTAssertFalse(filter.isEnabled(for: "channel-b"))
+        let revision = filter.revision
+        filter.receivedPage(visibleCount: 0)
+        filter.restartPagination() // Refresh, sort, Shorts or manual continuation.
+        XCTAssertTrue(filter.isEnabled(for: "channel-a"))
+        XCTAssertEqual(filter.emptyPageStreak, 0)
+        XCTAssertNotEqual(filter.revision, revision)
+        filter.resetForChannelChange()
+        XCTAssertFalse(filter.isEnabled(for: "channel-b"))
+        XCTAssertFalse(filter.isEnabled(for: "channel-a"), "Reopening an old channel starts unfiltered")
+        filter.toggle(for: "channel-a")
+        filter.toggle(for: "channel-a")
+        XCTAssertFalse(filter.isEnabled(for: "channel-a"))
+    }
+
+    func testChannelFilterTailSkipsThreeEmptyPagesThenManualResumes() {
+        var filter = TVChannelWatchedFilter()
+        filter.toggle(for: "channel-a")
+        // The existing grid may already contain visible cards. Only new
+        // visible videos count as a hit, not the total number of old cards.
+        for _ in 0..<3 {
+            XCTAssertTrue(filter.mayAutoLoad)
+            filter.receivedPage(visibleCount: 0)
+        }
+        XCTAssertFalse(filter.mayAutoLoad)
+        filter.restartPagination() // A deliberate "Load more" starts another bounded batch.
+        for _ in 0..<2 { filter.receivedPage(visibleCount: 0) }
+        filter.receivedPage(visibleCount: 1)
+        XCTAssertEqual(filter.emptyPageStreak, 0)
+        XCTAssertTrue(filter.mayAutoLoad)
+    }
+
+    func testChannelFilterPreservesLoadedRowsAndSyncsOnlyMeaningfulProgress() throws {
+        let videos = [
+            item("watched", date: nil, position: 560_000),
+            item("partial", date: nil, position: 100_000),
+            item("unknown", date: nil),
+            item("live", date: nil, position: 600_000, live: true)
+        ]
+        XCTAssertEqual(TVChannelWatchedFilter.visible(videos, thresholdPercent: 0).map(\.id),
+                       ["partial", "unknown", "live"])
+        XCTAssertNil(TVChannelWatchedFilter.applyingProgress(videos, thresholdPercent: 0,
+            position: { $0.id == "partial" ? 110_000 : nil }),
+            "Do not replace a grid when the watched state has not changed")
+        let updated = try XCTUnwrap(TVChannelWatchedFilter.applyingProgress(
+            videos, thresholdPercent: 0, position: {
+                switch $0.id {
+                case "watched": return 0
+                case "partial": return 550_000
+                default: return nil
+                }
+            }))
+        XCTAssertEqual(updated.count, videos.count, "Keep hidden originals for immediate show")
+        XCTAssertEqual(TVChannelWatchedFilter.visible(updated, thresholdPercent: 0).map(\.id),
+                       ["watched", "unknown", "live"])
+        XCTAssertEqual(TVChannelWatchedFilter.visible(updated, thresholdPercent: 100).count, 4)
+    }
+
     func testServerWatchedPreferenceDefaultsToShowAndDecodesTrue() throws {
         let missing = try JSONDecoder().decode(
             TVServerSettings.self, from: Data("{}".utf8)

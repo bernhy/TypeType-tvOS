@@ -103,6 +103,7 @@ private struct TVSharedVideoGridTile: View {
     let onReturnToList: (String) -> Void
     let onReturnedVideo: ((VideoItem) -> Void)?
     let onPrepareDirectPlayback: ((String) -> Void)?
+    let beforeWatchedProgress: ((VideoItem, Int64) -> Void)?
     let onLeftEdge: (String) -> Void
     let onNavigation: () -> Void
     let onRemoveFromPlaylist: (() async throws -> Void)?
@@ -133,7 +134,8 @@ private struct TVSharedVideoGridTile: View {
             api: api, video: video, model: menu,
             focus: focus, focusID: focusID,
             isWatchLaterEntry: isWatchLaterEntry, isHistoryEntry: isHistoryEntry,
-            hiddenPlace: hiddenPlace, onRemoveFromPlaylist: onRemoveFromPlaylist
+            hiddenPlace: hiddenPlace, onRemoveFromPlaylist: onRemoveFromPlaylist,
+            beforeWatchedProgress: beforeWatchedProgress
         ))
         .onMoveCommand { direction in
             onNavigation()
@@ -172,6 +174,7 @@ struct TVSharedVideoGrid: View, Equatable {
     let onReturnToList: (String) -> Void
     var onReturnedVideo: ((VideoItem) -> Void)? = nil
     var onPrepareDirectPlayback: ((String) -> Void)? = nil
+    var beforeWatchedProgress: ((VideoItem, Int64) -> Void)? = nil
     let onLeftEdge: (String) -> Void
     let onApproachEnd: () -> Void
     var onNavigation: () -> Void = {}
@@ -212,6 +215,7 @@ struct TVSharedVideoGrid: View, Equatable {
                     onReturnToList: onReturnToList,
                     onReturnedVideo: onReturnedVideo,
                     onPrepareDirectPlayback: onPrepareDirectPlayback,
+                    beforeWatchedProgress: beforeWatchedProgress,
                     onLeftEdge: onLeftEdge,
                     onNavigation: onNavigation,
                     onRemoveFromPlaylist: onRemoveFromPlaylist?(entry.video)

@@ -1081,6 +1081,60 @@ final class TypeTypeTVUITests: XCTestCase {
         XCTAssertFalse(subscribe.hasFocus, "Down must enter the action row")
     }
 
+    func testChannelWatchedFilterIsLocalToOpenChannel() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "channels", "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        let channelA = app.buttons["subscription-https://preview.invalid/channel/a"]
+        let channelB = app.buttons["subscription-https://preview.invalid/channel/b"]
+        let first = app.buttons["subscription-video-0"]
+        let third = app.buttons["subscription-video-2"]
+        let fourth = app.buttons["subscription-video-3"]
+        let toggle = app.buttons["channel-hide-watched"]
+        XCTAssertTrue(waitForFocus(channelA, timeout: 20))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(first, timeout: 10))
+        XCTAssertTrue(third.exists && fourth.exists)
+        let watchedLabel = third.label
+        let successorLabel = fourth.label
+        XCTAssertTrue(watchedLabel.contains("Abonniertes Video 3"))
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(app.buttons["Videos"]))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(app.buttons["Shorts"]))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(toggle))
+        XCTAssertTrue(waitForLabel(toggle, expected: "Angesehene ausblenden"))
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(waitForLabel(toggle, expected: "Angesehene anzeigen"))
+        XCTAssertTrue(waitForLabel(third, expected: successorLabel),
+                      "The known watched tile must be excluded from the grid")
+        XCTAssertTrue(toggle.hasFocus, "Filtering must not redirect the remote")
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(waitForLabel(toggle, expected: "Angesehene ausblenden"))
+        XCTAssertTrue(waitForLabel(third, expected: watchedLabel),
+                      "Showing watched must immediately restore the cached tile")
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(waitForLabel(third, expected: successorLabel))
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(app.buttons["Shorts"]))
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(app.buttons["Videos"]))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(first))
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForFocus(channelA))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(channelB))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(first, timeout: 10))
+        XCTAssertTrue(waitForLabel(toggle, expected: "Angesehene ausblenden"),
+                      "A newly opened channel must not inherit the previous filter")
+        XCTAssertTrue(waitForLabel(third, expected: watchedLabel))
+    }
+
     func testChannelVideoFocusReturnsToSavedTileFromBothRails() throws {
         let app = XCUIApplication()
         app.launchArguments = [
