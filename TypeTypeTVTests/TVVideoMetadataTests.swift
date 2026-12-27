@@ -159,6 +159,63 @@ final class TVVideoMetadataTests: XCTestCase {
         XCTAssertNil(progress.position(for: "https://youtu.be/abc123def45"))
     }
 
+    func testURLOnlyRemoteOpenUsesBootstrapAndExistingStreamMetadata() throws {
+        let seed = TVSearchLink.seedVideo("https://www.youtube.com/watch?v=abc123def45")
+        let bootstrap = try JSONDecoder().decode(SabrBootstrap.self, from: Data(#"""
+        {"title":"Resolved title","uploaderName":"Example channel",
+         "uploaderUrl":"https://www.youtube.com/@creator",
+         "uploaderAvatarUrl":"https://example.invalid/avatar.jpg",
+         "thumbnailUrl":"https://example.invalid/thumb.jpg","duration":300,
+         "viewCount":1234}
+        """#.utf8))
+        let initial = TVPlaybackMetadata(video: seed).merging(bootstrap: bootstrap)
+        XCTAssertEqual(initial.video.id, seed.id)
+        XCTAssertEqual(initial.video.url, seed.url)
+        XCTAssertEqual(initial.video.title, "Resolved title")
+        XCTAssertEqual(initial.video.uploaderName, "Example channel")
+        XCTAssertEqual(initial.video.uploaderUrl, "https://www.youtube.com/@creator")
+        XCTAssertEqual(initial.video.thumbnailUrl, "https://example.invalid/thumb.jpg")
+        XCTAssertEqual(initial.avatarURL, "https://example.invalid/avatar.jpg")
+        XCTAssertEqual(initial.video.duration, 300)
+        XCTAssertEqual(initial.video.viewCount, 1234)
+        let stream = try JSONDecoder().decode(StreamInfo.self, from: Data(#"""
+        {"title":"Other title","uploaderName":"Other channel","publishedAt":1800000000000,
+         "uploaderAvatarUrl":"https://example.invalid/other.jpg"}
+        """#.utf8))
+        let enriched = initial.merging(stream: stream)
+        XCTAssertEqual(enriched.video.title, "Resolved title")
+        XCTAssertEqual(enriched.video.uploaderName, "Example channel")
+        XCTAssertEqual(enriched.video.publishedAt, 1_800_000_000_000)
+        XCTAssertEqual(enriched.avatarURL, initial.avatarURL)
+        let remote = TVRemotePlaybackSnapshot(video: enriched.video,
+            positionMs: 150_000, durationMs: 300_000, playing: true)
+        XCTAssertEqual(remote.video.title, "Resolved title")
+        XCTAssertEqual(remote.video.channel, "Example channel")
+        XCTAssertEqual(remote.video.thumbnail, "https://example.invalid/thumb.jpg")
+        XCTAssertEqual(remote.positionMs, 150_000)
+    }
+
+    func testPlaybackMetadataFillsOnlyMissingIdentityFieldsAndKeepsProgress() throws {
+        var video = TVSearchLink.seedVideo("https://youtu.be/abc123def45",
+            title: "Known title", channel: "Known channel", duration: 300)
+        video.watchPositionMs = 42_000
+        video.watched = false
+        let stream = try JSONDecoder().decode(StreamInfo.self, from: Data(#"""
+        {"title":"Server title","uploaderName":"Server channel","duration":600,
+         "thumbnailUrl":"https://example.invalid/thumb.jpg",
+         "uploaderUrl":"https://www.youtube.com/@creator"}
+        """#.utf8))
+        let merged = TVPlaybackMetadata(video: video).merging(stream: stream)
+        XCTAssertEqual(merged.video.title, "Known title")
+        XCTAssertEqual(merged.video.uploaderName, "Known channel")
+        XCTAssertEqual(merged.video.duration, 300)
+        XCTAssertEqual(merged.video.watchPositionMs, 42_000)
+        XCTAssertEqual(merged.video.watched, false)
+        XCTAssertEqual(merged.video.thumbnailUrl, "https://example.invalid/thumb.jpg")
+        XCTAssertEqual(merged.video.uploaderUrl, "https://www.youtube.com/@creator")
+        XCTAssertEqual(merged.video.url, video.url)
+    }
+
     func testStreamMetadataReplacesUnknownZeroFromLegacyLibraryEntries() throws {
         var video = VideoItem(
             id: "abc123def45", title: "Example",

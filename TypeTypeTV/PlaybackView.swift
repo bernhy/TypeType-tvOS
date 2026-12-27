@@ -57,7 +57,9 @@ struct PlaybackView: View {
                                onPlaybackEvent: onPlaybackEvent, initialBootstrap: liveBootstrap,
                                onOpenChannel: openChannel)
             } else if let hlsURL {
-                TVHLSPlaybackView(api: api, video: video, url: hlsURL,
+                TVHLSPlaybackView(api: api,
+                                  video: TVPlaybackMetadata(video: video).merging(stream: hlsMetadata).video,
+                                  url: hlsURL,
                                   streamMetadata: hlsMetadata, playlist: playlist,
                                   initialPositionMs: initialPositionMs, onPlaybackEvent: onPlaybackEvent)
                     .ignoresSafeArea()

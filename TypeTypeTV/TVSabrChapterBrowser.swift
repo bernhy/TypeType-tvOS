@@ -143,6 +143,7 @@ private struct TVSabrChapterCard: View {
 struct TVPlayerQueueBrowser: View {
     let api: TypeTypeAPI
     let playlist: TVPlaylistPlayerContext
+    var currentVideo: VideoItem? = nil
     let maxRowsHeight: CGFloat
     let onSelect: (Int) -> Void
     let onBack: () -> Void
@@ -166,7 +167,8 @@ struct TVPlayerQueueBrowser: View {
                 ScrollView {
                     LazyVStack(spacing: 10) {
                         ForEach(playlist.videos.indices, id: \.self) { index in
-                            let video = playlist.videos[index]
+                            let video = index == playlist.index
+                                ? currentVideo ?? playlist.videos[index] : playlist.videos[index]
                             Button { onSelect(index) } label: {
                                 queueRow(video, index: index)
                             }

@@ -156,7 +156,8 @@ final class TVSabrNowPlayingCenter {
     }
 
     func refresh(for player: SabrPlayerController) {
-        guard activeID == ObjectIdentifier(player), let video else { return }
+        guard activeID == ObjectIdentifier(player), let seed = video else { return }
+        let video = player.resolvedPlaybackMetadata?.video ?? seed
 
         for (command, _) in savedSeekCommands {
             if command.isEnabled != player.canSystemSeek {

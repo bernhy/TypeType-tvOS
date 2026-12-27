@@ -52,6 +52,18 @@ struct SabrBootstrap: Decodable {
     var endScreenElements: [TVEndScreenElement]? = nil
     var category: String? = nil
     var subtitles: [Subtitle]? = nil
+    // The Go bootstrap is already a stream response. Reuse its descriptive
+    // metadata for URL-only remote opens, without another startup request.
+    var title: String? = nil
+    var uploaderName: String? = nil
+    var uploaderUrl: String? = nil
+    var uploaderAvatarUrl: String? = nil
+    var thumbnailUrl: String? = nil
+    var duration: Int? = nil
+    var viewCount: Int64? = nil
+    var publishedAt: Int64? = nil
+    var uploaded: Int64? = nil
+    var uploadDate: String? = nil
 
     struct Subtitle: Decodable, Identifiable {
         let url: String

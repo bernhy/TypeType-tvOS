@@ -41,6 +41,8 @@ struct PreferencesView: View {
     @State private var lastFocusedControl: [TVSettingsGroup: String] = [:]
     @State private var remoteError: String?
     @State private var instanceInfo: InstanceInfo?
+    @State private var componentVersions: [TVVersionComponent: TVComponentVersion]?
+    @State private var instanceLoading = false
     @State private var instanceError: String?
     @State private var confirmCertificateRemoval = false
     @State private var confirmLogout = false
@@ -161,7 +163,7 @@ struct PreferencesView: View {
                 await contentPreferences.ensureLoaded(api: api)
             }
             if group == .content && remote == nil { await refreshRemote() }
-            if group == .instance && instanceInfo == nil { await refreshInstance() }
+            if group == .instance && componentVersions == nil { await refreshInstance() }
             if group == .account { await refreshAccountIdentity() }
         }
         .onChange(of: focusedGroup) { _, next in
@@ -942,7 +944,6 @@ struct PreferencesView: View {
                 TVSettingsInfoRow(title: "settings.instanceAddress", value: api.origin.absoluteString)
                 if let info = instanceInfo {
                     TVSettingsInfoRow(title: "settings.instanceName", value: info.name)
-                    TVSettingsInfoRow(title: "settings.instanceVersion", value: info.version)
                 }
                 if let instanceError {
                     Text(instanceError)
@@ -971,6 +972,18 @@ struct PreferencesView: View {
                     Text(status)
                         .font(TVSettingsTypography.description)
                         .foregroundStyle(TTTheme.muted)
+                }
+            }
+            TVSettingsCard("settings.componentVersions") {
+                ForEach(TVVersionComponent.allCases.filter { component in
+                    !component.isOptional || componentVersions?[component] != nil
+                }, id: \.self) { component in
+                    TVSettingsVersionRow(
+                        title: component.titleKey, version: componentVersions?[component],
+                        fallbackVersion: component == .server && instanceError == nil ? instanceInfo?.version : nil,
+                        isLoading: componentVersions == nil && instanceLoading
+                    )
+                    .accessibilityIdentifier("settings-version-" + component.rawValue)
                 }
             }
         }
@@ -1144,13 +1157,38 @@ struct PreferencesView: View {
 
     @MainActor
     private func refreshInstance() async {
-        if api.origin.host == "preview.invalid" { return }
-        do {
-            instanceInfo = try await api.instance()
+        guard !instanceLoading else { return }
+        #if DEBUG
+        if api.origin.host == "preview.invalid" {
+            instanceInfo = InstanceInfo(name: "TypeType", version: "1.25.0-rc.8",
+                                        apiVersion: 1, guestAllowed: true)
+            componentVersions = Dictionary(uniqueKeysWithValues:
+                TVVersionComponent.allCases.filter { $0 != .live }.map { component in
+                    let version = component == .server ? "1.25.0-rc.8" :
+                        (component == .frontend ? "1.25.0-rc.4" : "1.24.1")
+                    return (component, TVComponentVersion(service: component.rawValue,
+                        version: version, revision: "0123456789abcdef0123456789abcdef01234567",
+                        shortRevision: "0123456", buildTime: "2026-12-27T11:18:29Z"))
+                })
             instanceError = nil
+            return
+        }
+        #endif
+        instanceLoading = true
+        instanceError = nil
+        defer { instanceLoading = false }
+        async let versions = api.componentVersions()
+        do {
+            let info = try await api.instance(timeout: 5)
+            guard !Task.isCancelled else { return }
+            instanceInfo = info
         } catch {
+            guard !Task.isCancelled else { return }
             instanceError = error.localizedDescription
         }
+        let result = await versions
+        guard !Task.isCancelled else { return }
+        componentVersions = result
     }
 
     private func refreshTopShelfChoices() {

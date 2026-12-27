@@ -80,6 +80,55 @@ final class TVAPIWireTests: XCTestCase {
         )
     }
 
+    func testComponentVersionsUseOfficialProxyRoutesAndIsolateFailures() async throws {
+        let host = "component-versions-wire.invalid"
+        let api = try fixtureAPI(host: host)
+        final class Requests {
+            let lock = NSLock()
+            var paths: Set<String> = []
+        }
+        let requests = Requests()
+        TVAPIWireProtocol.install(host: host) { request in
+            let path = request.url?.path ?? ""
+            requests.lock.lock()
+            requests.paths.insert(path)
+            requests.lock.unlock()
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            let label = path.split(separator: "/").last.map(String.init) ?? ""
+            switch path {
+            case "/api/version/live": return (404, Data())
+            case "/api/version/downloader": return (503, Data())
+            case "/api/version/token": return (200, Data(#"{"service":"token"}"#.utf8))
+            case "/api/version/web", "/api/version/server", "/api/version/recommender":
+                let version = label == "web" ? "1.25.0-rc.4" :
+                    (label == "server" ? "1.25.0-rc.8" : "1.24.1")
+                return (200, Data("""
+                    {"service":"\(label)","version":"\(version)",
+                    "revision":"0123456789abcdef","shortRevision":"0123456",
+                    "buildTime":"2026-12-27T11:18:29Z"}
+                    """.utf8))
+            default:
+                XCTFail("Unexpected version route: \(path)")
+                return (400, Data())
+            }
+        }
+        let versions = await api.componentVersions()
+        XCTAssertEqual(versions[.frontend]?.version, "1.25.0-rc.4")
+        XCTAssertEqual(versions[.server]?.version, "1.25.0-rc.8")
+        XCTAssertEqual(versions[.recommender]?.version, "1.24.1")
+        XCTAssertEqual(versions[.server]?.revision, "0123456789abcdef")
+        XCTAssertEqual(versions[.server]?.buildTime, "2026-12-27T11:18:29Z")
+        XCTAssertNil(versions[.token])
+        XCTAssertNil(versions[.downloader])
+        XCTAssertNil(versions[.live])
+        XCTAssertEqual(requests.paths, Set(["web", "server", "token", "downloader",
+            "live", "recommender"].map { "/api/version/" + $0 }))
+        XCTAssertTrue(TVVersionComponent.live.isOptional)
+        XCTAssertTrue(TVVersionComponent.recommender.isOptional)
+        XCTAssertFalse(TVVersionComponent.token.isOptional)
+    }
+
     @MainActor
     func testServerAvailabilityDistinguishesGatewayFailureFromRecoveredInstance() async throws {
         let host = "server-reachability-wire.invalid"

@@ -79,7 +79,7 @@ struct TVHLSPlaybackView: View {
         }) {
             if let playlist, playlist.canBrowseQueue {
                 GeometryReader { geometry in
-                    TVPlayerQueueBrowser(api: api, playlist: playlist,
+                    TVPlayerQueueBrowser(api: api, playlist: playlist, currentVideo: video,
                         maxRowsHeight: max(150, geometry.size.height - 200),
                         onSelect: { target in
                             pendingQueueIndex = target
@@ -207,7 +207,7 @@ final class TVHLSPlaybackController: ObservableObject {
                  streamMetadata: StreamInfo? = nil, initialPositionMs: Int64? = nil) async {
         tearDown(save: true)
         self.api = api.boundToCurrentAccount()
-        self.video = video
+        self.video = TVPlaybackMetadata(video: video).merging(stream: streamMetadata).video
         sponsorSegments = streamMetadata?.sponsorBlockSegments ?? []
         sponsorCurrent = nil
         sponsorStreamCategory = streamMetadata?.category
@@ -257,7 +257,7 @@ final class TVHLSPlaybackController: ObservableObject {
         guard !Task.isCancelled, !isStopped,
               playbackGeneration == generation else { return }
         let seconds = TVHLSResumePolicy.startSeconds(
-            savedPositionMs: saved, durationSeconds: video.duration,
+            savedPositionMs: saved, durationSeconds: self.video?.duration,
             isLive: TVLiveStreamDisplayPolicy.isOngoing(video),
             thresholdPercent: TVWatchedThresholdPolicy.resolved(
                 settings?.watchedThresholdPercent
@@ -270,6 +270,20 @@ final class TVHLSPlaybackController: ObservableObject {
         startupTask?.cancel()
         hasStarted = false
         let item = AVPlayerItem(url: url)
+        if let video {
+            let metadata: [(AVMetadataIdentifier, String)] = [
+                (.commonIdentifierTitle, video.title),
+                (.commonIdentifierArtist, video.uploaderName ?? "")
+            ]
+            item.externalMetadata = metadata.compactMap { identifier, value in
+                guard !value.isEmpty else { return nil }
+                let item = AVMutableMetadataItem()
+                item.identifier = identifier
+                item.value = value as NSString
+                item.extendedLanguageTag = "und"
+                return item
+            }
+        }
         player.replaceCurrentItem(with: item)
         #if DEBUG
         NSLog("TypeType HLS start live=%d retry=%d",

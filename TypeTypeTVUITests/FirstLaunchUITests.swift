@@ -1691,6 +1691,7 @@ final class TypeTypeTVUITests: XCTestCase {
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForFocus(refresh),
                       "Second Right must not first focus another Server control")
+
     }
 
     func testSettingsAboutRightPrefersFirstInfoRow() throws {
@@ -2092,26 +2093,38 @@ final class TypeTypeTVUITests: XCTestCase {
         let refresh = app.buttons["subscriptions-feed-refresh"]
         XCTAssertTrue(refresh.exists)
 
-        // The compact eye menu changes the native focus geometry: the
-        // first tile can reach Order instead of the narrower watched filter.
+        // A native menu Picker's accessibility wrapper does not always
+        // expose .hasFocus in the simulator. The preview-only probe reads
+        // SwiftUI FocusState directly without moving focus.
+        let headerFocus = app.staticTexts["subscriptions-header-focus-state"]
+        XCTAssertTrue(headerFocus.exists)
         func moveToWatchedFromFirstVideo() {
             XCUIRemote.shared.press(.up)
-            let reachedFilter = waitForAnyFocus({ [watched, order] })
-            if !reachedFilter {
+            let deadline = Date().addingTimeInterval(5)
+            let filterStates = ["watched", "order", "date"]
+            while Date() < deadline && !filterStates.contains(headerFocus.label) {
+                Thread.sleep(forTimeInterval: 0.15)
+            }
+            let initial = headerFocus.label
+            if !filterStates.contains(initial) {
                 attachAccessibilityHierarchy(app, name: "SubscriptionHeaderFocus")
             }
-            XCTAssertTrue(reachedFilter,
-                          "Up from the first video must choose a nearby filter")
-            if order.exists && order.hasFocus {
+            XCTAssertTrue(filterStates.contains(initial),
+                          "Up from the first video must choose a native filter, got \(initial)")
+            if initial == "date" {
+                XCUIRemote.shared.press(.left)
+                XCTAssertTrue(waitForLabel(headerFocus, expected: "order"))
+            }
+            if initial == "order" || initial == "date" {
                 XCUIRemote.shared.press(.left)
             }
-            XCTAssertTrue(waitForFocus(watched),
+            XCTAssertTrue(waitForLabel(headerFocus, expected: "watched"),
                           "Watched must remain reachable through native focus")
         }
 
         moveToWatchedFromFirstVideo()
         Thread.sleep(forTimeInterval: 0.35)
-        XCTAssertTrue(watched.hasFocus, "Native selection must not bounce to refresh")
+        XCTAssertEqual(headerFocus.label, "watched", "Native selection must not bounce to refresh")
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForFocus(first),
                       "Down must return into the grid using native focus")

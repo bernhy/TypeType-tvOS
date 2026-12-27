@@ -70,6 +70,21 @@ struct SabrPlayerView: View {
     @State private var deArrowOSDKey: String?
     @State private var deArrowOSDTitle: String?
 
+    private var displayVideo: VideoItem { engine.resolvedPlaybackMetadata?.video ?? video }
+
+    private var resolvedChannelAvatarURL: String? {
+        guard let url = engine.resolvedPlaybackMetadata?.avatarURL,
+              api.relativeMediaURL(url) != nil else { return nil }
+        return url
+    }
+
+    private var channelArtworkLookupURL: String? {
+        // Bootstrap/full stream metadata usually supplies the avatar
+        // directly, saving the separate channel API request.
+        guard resolvedChannelAvatarURL == nil else { return nil }
+        return TVVideoMetadata.channelURL(for: displayVideo, stream: nil)
+    }
+
     /// DeArrow changes display text only. Stream identity, account history,
     /// playback presence and Now Playing metadata keep their original data.
     private var osdTitle: String {
@@ -77,7 +92,7 @@ struct SabrPlayerView: View {
             video: video, api: api, settings: contentPreferences.settings
         )
         return TVDeArrowPolicy.playerOSDTitle(
-            original: engine.resolvedSeedTitle ?? video.title, replacement: deArrowOSDTitle,
+            original: displayVideo.title, replacement: deArrowOSDTitle,
             current: activeKey != nil && activeKey == deArrowOSDKey
         )
     }
@@ -370,7 +385,7 @@ struct SabrPlayerView: View {
         do {
             let enabled = !(dislike ? reactionMembership.dislikes(video.url) :
                                         reactionMembership.contains(video.url))
-            try await reactionMembership.setReaction(video: video, dislike: dislike,
+            try await reactionMembership.setReaction(video: displayVideo, dislike: dislike,
                                                        enabled: enabled, api: api)
         } catch is CancellationError {
             // Account changed or another reaction is already being written.
@@ -813,7 +828,7 @@ struct SabrPlayerView: View {
     }
 
     private var badgeVideo: VideoItem {
-        var result = video
+        var result = displayVideo
         if !engine.isLivePlayback && engine.durationMs >= 1_000 {
             result.duration = Int(engine.durationMs / 1_000)
         }
@@ -839,7 +854,7 @@ struct SabrPlayerView: View {
                     video: badgeVideo, scope: api.metadataCacheScope,
                     showLibrary: showsReactions && api.isCurrentAccount,
                     thresholdPercent: contentPreferences.watchedThresholdPercent,
-                    deArrowTitle: osdTitle != (engine.resolvedSeedTitle ?? video.title)
+                    deArrowTitle: osdTitle != displayVideo.title
                 )
             }
         }
@@ -856,17 +871,17 @@ struct SabrPlayerView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 9) {
                     Text(osdTitle).font(.title.bold()).lineLimit(2)
-                    if let channel = video.uploaderName, !channel.isEmpty {
+                    if let channel = displayVideo.uploaderName, !channel.isEmpty {
                         HStack(spacing: 10) {
                             TVChannelAvatar(
-                                api: api, imageURL: channelArtwork?.avatarURL,
+                                api: api, imageURL: resolvedChannelAvatarURL ?? channelArtwork?.avatarURL,
                                 size: 34
                             )
                             Text(channel)
                         }
                         .font(.callout).foregroundStyle(.white.opacity(0.8))
                     }
-                    if let metadata = TVVideoMetadata.subtitle(for: video) {
+                    if let metadata = TVVideoMetadata.subtitle(for: displayVideo) {
                         Text(metadata)
                             .font(.system(size: 14))
                             .foregroundStyle(.white.opacity(0.65))
@@ -1092,9 +1107,9 @@ struct SabrPlayerView: View {
             ) == key else { return }
             deArrowOSDTitle = resolved?.title
         }
-        .task(id: video.url) {
+        .task(id: channelArtworkLookupURL) {
             channelArtwork = nil
-            guard let url = TVVideoMetadata.channelURL(for: video, stream: nil) else {
+            guard let url = channelArtworkLookupURL else {
                 return
             }
             // Do not compete with the initial SABR network window.
@@ -1134,13 +1149,13 @@ struct SabrPlayerView: View {
                                  geometry: GeometryProxy) -> some View {
         switch panel {
         case .menu, .duration, .skip, .noticeDuration, .helpOSD, .helpControls, .helpDeArrow, .helpSponsorBlock:
-            let originalTitle = engine.resolvedSeedTitle ?? video.title
+            let originalTitle = displayVideo.title
             let displayedTitle = osdTitle
             let sponsorCategories = engine.sponsorSettings.map {
                 TVSponsorBlock.timelineCategories(segments: engine.sponsorSegments,
                     settings: $0, duration: Double(engine.durationMs) / 1_000)
             } ?? []
-            TVSabrHUDMenu(api: api, video: video, panel: panel,
+            TVSabrHUDMenu(api: api, video: displayVideo, panel: panel,
                 chapterCount: playableChapters.count,
                 queueProgress: playlist.flatMap { $0.canBrowseQueue ? $0.progressLabel : nil },
                 originalTitle: originalTitle,
@@ -1190,7 +1205,7 @@ struct SabrPlayerView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         case .queue:
             if let playlist, playlist.canBrowseQueue {
-                TVPlayerQueueBrowser(api: api, playlist: playlist,
+                TVPlayerQueueBrowser(api: api, playlist: playlist, currentVideo: displayVideo,
                     maxRowsHeight: max(150, geometry.size.height - 174 - 68 - 140),
                     onSelect: { target in
                         guard hudPanel?.isQueueBrowser == true else { return }
@@ -1207,7 +1222,7 @@ struct SabrPlayerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         case .playlist:
-            TVPlaylistPickerView(api: api, video: video,
+            TVPlaylistPickerView(api: api, video: displayVideo,
                 onSaved: { message in
                     engine.postPlayerNotice(message)
                     if self.hudPanel == .playlist { backFromHUDPanel() }
@@ -1216,7 +1231,7 @@ struct SabrPlayerView: View {
             .onExitCommand(perform: backFromHUDPanel)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .description:
-            TVSabrHUDDescription(api: api, video: video, onClose: backFromHUDPanel)
+            TVSabrHUDDescription(api: api, video: displayVideo, onClose: backFromHUDPanel)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

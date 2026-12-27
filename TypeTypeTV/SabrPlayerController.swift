@@ -263,7 +263,7 @@ final class SabrPlayerController: ObservableObject {
     @Published private(set) var playbackUnavailable = false
     @Published private(set) var playbackFinished = false
     @Published var selectionDescription = ""
-    @Published private(set) var resolvedSeedTitle: String?
+    @Published private(set) var resolvedPlaybackMetadata: TVPlaybackMetadata?
     @Published private(set) var reactionCounts = TVVideoReactionCounts()
     private var reactionCountsKey: String?
     @Published var isPlaying = false
@@ -578,8 +578,8 @@ final class SabrPlayerController: ObservableObject {
              positionMs == 0 ? "restart-at-zero" : "seek-new-session")
         #endif
         currentAPI = api.boundToCurrentAccount()
-        currentVideo = video
-        resolvedSeedTitle = nil
+        if !sameVideo { resolvedPlaybackMetadata = nil }
+        currentVideo = resolvedPlaybackMetadata?.video ?? video
         historyEnabled = false
         prefersPause = false
         playbackPositionMs = positionMs ?? 0
@@ -1107,8 +1107,21 @@ final class SabrPlayerController: ObservableObject {
         let seconds = playbackSeconds()
         let position = seconds.isFinite && seconds >= 0 &&
             seconds < Double(Int64.max) / 1_000 ? Int64(seconds * 1_000) : playbackPositionMs
-        return TVRemotePlaybackSnapshot(video: video, title: resolvedSeedTitle,
+        return TVRemotePlaybackSnapshot(video: video,
             positionMs: position, durationMs: durationMs, playing: isPlaying)
+    }
+
+    /// Metadata is delivered once with bootstrap, then supplemented by
+    /// the pre-existing subtitle/chapter/reaction metadata request.
+    private func updatePlaybackMetadata(_ metadata: TVPlaybackMetadata) {
+        guard let video = currentVideo, video.url == metadata.video.url else { return }
+        guard metadata != resolvedPlaybackMetadata,
+              metadata.video != video || metadata.avatarURL != nil ||
+              resolvedPlaybackMetadata != nil else { return }
+        currentVideo = metadata.video
+        resolvedPlaybackMetadata = metadata
+        TVSabrNowPlayingCenter.shared.refresh(for: self)
+        refreshRemotePlayback()
     }
 
     func refreshRemotePlayback() {
@@ -1213,8 +1226,7 @@ final class SabrPlayerController: ObservableObject {
         isPlaying = false
         state = TVL10n.value("player.connecting")
         currentAPI = api.boundToCurrentAccount()
-        currentVideo = video
-        resolvedSeedTitle = nil
+        currentVideo = resolvedPlaybackMetadata?.video ?? video
         playbackService = reusing.service
         sessionId = reusing.sessionId
         selection = reusing.selection
@@ -1837,6 +1849,8 @@ final class SabrPlayerController: ObservableObject {
             guard playbackEpoch == epoch, !Task.isCancelled,
                   !requiresCurrentAccount || scoped.isCurrentAccount else { return }
             currentBootstrap = bootstrap
+            updatePlaybackMetadata((resolvedPlaybackMetadata ??
+                TVPlaybackMetadata(video: currentVideo ?? video)).merging(bootstrap: bootstrap))
             #if DEBUG
             noteStartup(.bootstrap)
             #endif
@@ -1903,9 +1917,8 @@ final class SabrPlayerController: ObservableObject {
                 if self.chapters != chapters { self.chapters = chapters }
                 let counts = TVVideoReactionCounts(stream: stream)
                 if self.reactionCounts != counts { self.reactionCounts = counts }
-                if video.title == video.id, let title = stream.title, !title.isEmpty {
-                    self.resolvedSeedTitle = title
-                }
+                self.updatePlaybackMetadata((self.resolvedPlaybackMetadata ??
+                    TVPlaybackMetadata(video: self.currentVideo ?? video)).merging(stream: stream))
                 // Reuse the same cached metadata for the restored v1.24
                 // YouTube end screens instead of another full-page GET.
                 if let elements = stream.endScreenElements, !elements.isEmpty {

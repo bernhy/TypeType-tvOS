@@ -136,6 +136,63 @@ extension TVVideoMetadata {
     }
 }
 
+/// Enrich a URL-only playback seed from responses already needed by the
+/// player. Do not overwrite a known original title, channel or thumbnail,
+/// and never change the video URL, identity, live routing or account flags.
+struct TVPlaybackMetadata: Equatable {
+    var video: VideoItem
+    var avatarURL: String? = nil
+
+    func merging(bootstrap: SabrBootstrap) -> Self {
+        var result = self
+        result.fill(title: bootstrap.title, channel: bootstrap.uploaderName,
+            channelURL: bootstrap.uploaderUrl, thumbnail: bootstrap.thumbnailUrl,
+            avatar: bootstrap.uploaderAvatarUrl)
+        if (result.video.duration ?? 0) <= 0, let duration = bootstrap.duration, duration > 0 {
+            result.video.duration = duration
+        }
+        if (result.video.viewCount ?? -1) <= 0, let views = bootstrap.viewCount, views >= 0 {
+            result.video.viewCount = views
+        }
+        if (result.video.publishedAt ?? 0) <= 0, let at = bootstrap.publishedAt, at > 0 {
+            result.video.publishedAt = at
+        }
+        if (result.video.uploaded ?? 0) <= 0, let at = bootstrap.uploaded, at > 0 {
+            result.video.uploaded = at
+        }
+        if clean(result.video.uploadDate) == nil { result.video.uploadDate = clean(bootstrap.uploadDate) }
+        return result
+    }
+
+    func merging(stream: StreamInfo?) -> Self {
+        guard let stream else { return self }
+        var result = self
+        result.fill(title: stream.title, channel: stream.uploaderName,
+                    channelURL: stream.uploaderUrl, thumbnail: stream.thumbnailUrl,
+                    avatar: stream.uploaderAvatarUrl)
+        result.video = TVVideoMetadata.merged(result.video, stream: stream)
+        return result
+    }
+
+    private mutating func fill(title: String?, channel: String?, channelURL: String?,
+                               thumbnail: String?, avatar: String?) {
+        if clean(video.title) == nil || video.title == video.id || video.title == video.url,
+           let title = clean(title) {
+            video.title = title
+        }
+        if clean(video.uploaderName) == nil { video.uploaderName = clean(channel) }
+        if clean(video.uploaderUrl) == nil { video.uploaderUrl = clean(channelURL) }
+        if clean(video.thumbnailUrl) == nil { video.thumbnailUrl = clean(thumbnail) }
+        if clean(avatarURL) == nil { avatarURL = clean(avatar) }
+    }
+
+    private func clean(_ value: String?) -> String? {
+        guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { return nil }
+        return text
+    }
+}
+
 /// Deduplicated and bounded on-demand metadata lookups. /history has no
 /// view-count/publication fields; /streams does. Limit the extraction load.
 actor TVStreamMetadataCache {

@@ -38,16 +38,43 @@ struct InstanceInfo: Decodable {
     var returnYoutubeDislike: TVInstanceCapability? = nil
 }
 
+/// Same public reverse-proxy version endpoints as the official web app.
+enum TVVersionComponent: String, CaseIterable, Sendable {
+    case frontend = "web"
+    case server, token, downloader, live, recommender
+
+    var titleKey: String {
+        switch self {
+        case .frontend: return "settings.versionFrontend"
+        case .server: return "settings.versionServer"
+        case .token: return "settings.versionToken"
+        case .downloader: return "settings.versionDownloader"
+        case .live: return "settings.versionLive"
+        case .recommender: return "settings.versionRecommender"
+        }
+    }
+
+    var isOptional: Bool { self == .live || self == .recommender }
+}
+
+struct TVComponentVersion: Decodable, Equatable, Sendable {
+    let service: String
+    let version: String
+    let revision: String
+    let shortRevision: String
+    let buildTime: String
+}
+
 struct TVInstanceCapability: Decodable {
     let enabled: Bool
 }
 
 struct VideoItem: Decodable, Hashable, Identifiable {
     let id: String
-    let title: String
+    var title: String
     let url: String
-    let thumbnailUrl: String?
-    let uploaderName: String?
+    var thumbnailUrl: String?
+    var uploaderName: String?
     var duration: Int?
     let isLive: Bool?
     var uploaderUrl: String? = nil
@@ -363,6 +390,7 @@ struct StreamInfo: Decodable {
     var previewFrames: [TVSeekStoryboard]? = nil
     var streamSegments: [TVVideoChapter]? = nil
     var thumbnailUrl: String? = nil
+    var uploaderAvatarUrl: String? = nil
 }
 
 enum TypeTypeError: LocalizedError {
@@ -614,6 +642,33 @@ struct TypeTypeAPI {
 
     func instance(timeout: TimeInterval? = nil) async throws -> InstanceInfo {
         try await get("instance", timeout: timeout)
+    }
+
+    /// Optional services are independent of instance health and authentication.
+    /// Fetch only from the Server settings screen, without global outage probes
+    /// or token renewal when one component is unavailable.
+    func componentVersions() async -> [TVVersionComponent: TVComponentVersion] {
+        await withTaskGroup(of: (TVVersionComponent, TVComponentVersion?).self) { group in
+            for component in TVVersionComponent.allCases {
+                group.addTask { (component, await self.componentVersion(component)) }
+            }
+            var result: [TVVersionComponent: TVComponentVersion] = [:]
+            for await (component, version) in group {
+                if let version { result[component] = version }
+            }
+            return result
+        }
+    }
+
+    private func componentVersion(_ component: TVVersionComponent) async -> TVComponentVersion? {
+        var request = URLRequest(url: base.appendingPathComponent("version/" + component.rawValue),
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
+        request.setValue(TypeTypeAPI.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode), !Task.isCancelled else { return nil }
+        return try? JSONDecoder().decode(TVComponentVersion.self, from: data)
     }
 
     /// Public, lightweight health check. Do not retry authentication or

@@ -113,6 +113,16 @@ struct TVSubscriptionFeedView: View {
                 feedPage(viewportSize: viewport.size, layoutWidth: layoutWidth, scroll: scroll)
             }
         }
+        #if DEBUG
+        .overlay(alignment: .topLeading) {
+            if api.origin.host == "preview.invalid" {
+                Text(focusedHeader.map { String(describing: $0) } ?? "none")
+                    .font(.system(size: 1))
+                    .foregroundStyle(.clear)
+                    .accessibilityIdentifier("subscriptions-header-focus-state")
+            }
+        }
+        #endif
     }
 
     private var feedHeading: some View {

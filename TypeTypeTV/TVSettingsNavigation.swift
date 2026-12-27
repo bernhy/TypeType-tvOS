@@ -149,6 +149,53 @@ struct TVSettingsInfoRow: View {
     }
 }
 
+/// One native, focusable row per component, with the original build
+/// timestamp and full revision kept legible on a television.
+struct TVSettingsVersionRow: View {
+    let title: String
+    let version: TVComponentVersion?
+    let fallbackVersion: String?
+    let isLoading: Bool
+    @FocusState private var readingFocus: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 18) {
+            Text(TVL10n.value(title))
+                .font(TVSettingsTypography.option)
+            Spacer(minLength: 18)
+            VStack(alignment: .trailing, spacing: 5) {
+                if let version {
+                    Text(version.version).font(TVSettingsTypography.option.weight(.medium))
+                    Text(version.revision)
+                        .font(.system(size: 21, design: .monospaced))
+                        .foregroundStyle(TTTheme.muted)
+                        .lineLimit(2)
+                    Text(version.buildTime)
+                        .font(TVSettingsTypography.description.monospacedDigit())
+                        .foregroundStyle(TTTheme.muted)
+                } else {
+                    if let fallbackVersion {
+                        Text(fallbackVersion).font(TVSettingsTypography.option.weight(.medium))
+                    }
+                    Text(TVL10n.value(isLoading ? "settings.versionLoading" : "settings.versionUnavailable"))
+                        .font(TVSettingsTypography.description)
+                        .foregroundStyle(TTTheme.muted)
+                }
+            }
+            .multilineTextAlignment(.trailing)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(readingFocus ? Color.white.opacity(0.12) : .clear,
+                    in: RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
+        .focusable(true)
+        .focusEffectDisabled(true)
+        .focused($readingFocus)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct TVSettingsReadableText: View {
     let key: String
     let focus: FocusState<String?>.Binding?
