@@ -102,6 +102,7 @@ private struct TVSharedVideoGridTile: View {
     let playbackQueue: [VideoItem]?
     let onReturnToList: (String) -> Void
     let onReturnedVideo: ((VideoItem) -> Void)?
+    let onPrepareDirectPlayback: ((String) -> Void)?
     let onLeftEdge: (String) -> Void
     let onNavigation: () -> Void
     let onRemoveFromPlaylist: (() async throws -> Void)?
@@ -144,9 +145,12 @@ private struct TVSharedVideoGridTile: View {
             // Only the actually focused video card may consume the command.
             // Select/OK still opens details via the original NavigationLink.
             guard focus.wrappedValue == focusID else { return }
+            let prepare: (() -> Void)? = onPrepareDirectPlayback.map { callback in
+                { callback(focusID) }
+            }
             directPlayback(
                 video, playbackQueue: playbackQueue,
-                onReturnedVideo: onReturnedVideo
+                onWillPresent: prepare, onReturnedVideo: onReturnedVideo
             )
         }
         .accessibilityLabel(TTTheme.accessibilityText(for: video))
@@ -167,6 +171,7 @@ struct TVSharedVideoGrid: View, Equatable {
     var focusIDsByURL: [String: String] = [:]
     let onReturnToList: (String) -> Void
     var onReturnedVideo: ((VideoItem) -> Void)? = nil
+    var onPrepareDirectPlayback: ((String) -> Void)? = nil
     let onLeftEdge: (String) -> Void
     let onApproachEnd: () -> Void
     var onNavigation: () -> Void = {}
@@ -206,6 +211,7 @@ struct TVSharedVideoGrid: View, Equatable {
                     playbackQueue: snapshot.playbackQueue,
                     onReturnToList: onReturnToList,
                     onReturnedVideo: onReturnedVideo,
+                    onPrepareDirectPlayback: onPrepareDirectPlayback,
                     onLeftEdge: onLeftEdge,
                     onNavigation: onNavigation,
                     onRemoveFromPlaylist: onRemoveFromPlaylist?(entry.video)

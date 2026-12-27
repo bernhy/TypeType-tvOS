@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 @testable import TypeTypeTV
 
 final class TVDirectPlaybackTests: XCTestCase {
@@ -36,13 +37,44 @@ final class TVDirectPlaybackTests: XCTestCase {
         XCTAssertEqual(Set([first, second]).count, 2)
     }
 
+    @MainActor
+    func testAcceptedNavigationPreparesFocusBeforeSettingRouteAndRejectsDuplicate() {
+        var selection: TVDirectPlaybackRequest?
+        let action = TVDirectPlaybackAction.navigation(Binding(
+            get: { selection }, set: { selection = $0 }
+        ))
+        let first = video("abc123def45")
+        let another = video("uvw123abc45")
+        var prepared: [String] = []
+        var returned: [String] = []
+        action(first, onWillPresent: {
+            XCTAssertNil(selection, "Register native return focus before the push")
+            prepared.append(first.url)
+        }, onReturnedVideo: { returned.append($0.url) })
+        XCTAssertEqual(selection?.video.url, first.url)
+        XCTAssertEqual(prepared, [first.url])
+        XCTAssertTrue(returned.isEmpty)
+        let firstRequest = selection
+        action(another, onWillPresent: { prepared.append(another.url) })
+        XCTAssertEqual(selection, firstRequest, "A pending push must not replace its route")
+        XCTAssertEqual(prepared, [first.url], "A rejected push must not change focus memory")
+        selection?.onReturnedVideo?(first)
+        XCTAssertEqual(returned, [first.url])
+        selection = nil
+        action(another, onWillPresent: { prepared.append(another.url) })
+        XCTAssertEqual(selection?.video.url, another.url)
+        XCTAssertEqual(prepared, [first.url, another.url])
+    }
+
+    @MainActor
     func testPlaybackActionForwardsSelectionQueueAndReturnCallback() {
         let a = video("abc123def45")
         let b = video("uvw123abc45")
         var capturedVideo: VideoItem?
         var capturedQueue: [VideoItem]?
         var callbackVideo: VideoItem?
-        let action = TVDirectPlaybackAction { video, queue, onReturn in
+        let action = TVDirectPlaybackAction { video, queue, onWillPresent, onReturn in
+            onWillPresent?()
             capturedVideo = video
             capturedQueue = queue
             onReturn?(video)

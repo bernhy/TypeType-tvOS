@@ -15,18 +15,41 @@ struct TVDirectPlaybackRequest: Identifiable, Hashable {
 }
 
 /// A small environment action rather than per-thumbnail @State or observers.
-/// The only state change is the explicit navigation requested by the remote.
+/// Only an accepted remote command changes route or return-focus state.
 struct TVDirectPlaybackAction {
-    let perform: (VideoItem, [VideoItem]?, ((VideoItem) -> Void)?) -> Void
+    let perform: @MainActor (VideoItem, [VideoItem]?, (() -> Void)?, ((VideoItem) -> Void)?) -> Void
 
+    @MainActor
     func callAsFunction(_ video: VideoItem, playbackQueue: [VideoItem]? = nil,
+                        onWillPresent: (() -> Void)? = nil,
                         onReturnedVideo: ((VideoItem) -> Void)? = nil) {
-        perform(video, playbackQueue, onReturnedVideo)
+        perform(video, playbackQueue, onWillPresent, onReturnedVideo)
+    }
+
+    /// The focus owner can register its exact native return preference
+    /// before the accepted push, not during the return transition. Root and
+    /// nested routes use the same guard and immutable navigation request.
+    @MainActor
+    static func navigation(_ selection: Binding<TVDirectPlaybackRequest?>) -> Self {
+        navigation(selection, wrap: { $0 })
+    }
+
+    @MainActor
+    static func navigation<Route>(_ selection: Binding<Route?>,
+                                  wrap: @escaping (TVDirectPlaybackRequest) -> Route) -> Self {
+        Self { video, queue, onWillPresent, onReturn in
+            guard selection.wrappedValue == nil, !TVPlaybackVisibility.shared.isVisible,
+                  TVPlaylistPopupPresenter.shared.request == nil else { return }
+            onWillPresent?()
+            selection.wrappedValue = wrap(TVDirectPlaybackRequest(
+                video: video, playbackQueue: queue, onReturnedVideo: onReturn
+            ))
+        }
     }
 }
 
 private struct TVDirectPlaybackActionKey: EnvironmentKey {
-    static let defaultValue = TVDirectPlaybackAction { _, _, _ in }
+    static let defaultValue = TVDirectPlaybackAction { _, _, _, _ in }
 }
 
 extension EnvironmentValues {
@@ -41,29 +64,27 @@ extension EnvironmentValues {
 /// the intervening navigation history instead of pushing onto that screen.
 struct TVScopedDirectPlayback: ViewModifier {
     let api: TypeTypeAPI
-    @State private var request: TVDirectPlaybackRequest?
+    // Distinct route type avoids overlapping root/nested destination
+    // registrations while both carry the same immutable playback request.
+    private struct ScopedRoute: Hashable {
+        let playback: TVDirectPlaybackRequest
+    }
+    @State private var request: ScopedRoute?
 
     func body(content: Content) -> some View {
         content
-            .navigationDestination(isPresented: Binding(
-                get: { request != nil },
-                set: { presented in
-                    guard !presented, let finished = request else { return }
-                    request = nil
-                    finished.onReturnedVideo?(finished.video)
-                }
-            )) {
-                if let request {
-                    TVDirectPlaybackDestination(api: api, video: request.video,
-                                                playbackQueue: request.playbackQueue)
-                }
+            // Match the root's item-based push. On a pop, SwiftUI retains
+            // the destination value during its transition; it must not
+            // replace the outgoing player with an empty conditional view.
+            .navigationDestination(item: $request) { route in
+                let current = route.playback
+                TVDirectPlaybackDestination(api: api, video: current.video,
+                                            playbackQueue: current.playbackQueue)
+                    .onDisappear { current.onReturnedVideo?(current.video) }
             }
-            .environment(\.tvDirectPlayback, TVDirectPlaybackAction { video, queue, onReturn in
-                guard request == nil, !TVPlaybackVisibility.shared.isVisible,
-                      TVPlaylistPopupPresenter.shared.request == nil else { return }
-                request = TVDirectPlaybackRequest(video: video, playbackQueue: queue,
-                                                  onReturnedVideo: onReturn)
-            })
+            .environment(\.tvDirectPlayback, TVDirectPlaybackAction.navigation(
+                $request, wrap: { ScopedRoute(playback: $0) }
+            ))
     }
 }
 

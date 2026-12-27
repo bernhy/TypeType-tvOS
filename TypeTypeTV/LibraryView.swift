@@ -171,6 +171,18 @@ struct LibraryView: View {
     @FocusState private var focusedHistorySubmit: Bool
     @FocusState private var focusedHistoryClear: Bool
     private let historyPageSize = 100
+    #if DEBUG
+    private var historyFocusPreview: Bool {
+        api.origin.host == "preview.invalid" &&
+            ProcessInfo.processInfo.arguments.contains("-TypeTypeTVPreviewHistory")
+    }
+    #endif
+    private var canSearchHistory: Bool {
+        #if DEBUG
+        if historyFocusPreview { return true }
+        #endif
+        return !api.isGuestSession
+    }
     @State private var title = TVL10n.value("library.watchLater")
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 25), count: 4)
 
@@ -248,7 +260,7 @@ struct LibraryView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .focusSection()
-                    if selected == .standard(.history), !api.isGuestSession {
+                    if selected == .standard(.history), canSearchHistory {
                         HStack(spacing: 16) {
                             TextField("library.searchHistory", text: $historySearchInput)
                                 .focused($focusedHistorySearch)
@@ -337,6 +349,7 @@ struct LibraryView: View {
                                 reconcileMutations(TVVideoMutationCenter.shared.events)
                                 restoreRemovedFocus(id, explicit: false)
                             },
+                            onPrepareDirectPlayback: rememberPlaybackFocus,
                             onLeftEdge: { id in
                                 railReturnVideoID = id
                                 detailReturnVideoID = nil
@@ -692,6 +705,16 @@ struct LibraryView: View {
     }
 
     @MainActor
+    private func rememberPlaybackFocus(_ id: String) {
+        // Use the grid's real focus key (including reused removal slots),
+        // not the video's URL. Native defaultFocus can then beat the
+        // library subrail on the navigation pop without a delayed redirect.
+        detailReturnVideoID = id
+        railReturnVideoID = id
+        if listHeaderFocus.returnID != nil { listHeaderFocus = TVListHeaderFocusMemory() }
+    }
+
+    @MainActor
     private func restoreRemovedFocus(_ origin: String, explicit: Bool) {
         let ids = visibleIDs
         guard !explicit || removalFocus.knows(origin, visibleIDs: ids) else { return }
@@ -886,6 +909,12 @@ struct LibraryView: View {
 
     @MainActor
     private func refresh() async {
+        #if DEBUG
+        if historyFocusPreview {
+            await loadSelected()
+            return
+        }
+        #endif
         let scoped = api.boundToCurrentAccount()
         let needsLayout = !layoutLoaded && !scoped.isGuestSession && scoped.origin.host != "preview.invalid"
         async let incoming: TVLibraryLayout? = needsLayout ? (try? await scoped.libraryLayout()) : nil
@@ -1008,6 +1037,32 @@ struct LibraryView: View {
         defer {
             if libraryRequestID == identifier { loading = false }
         }
+        #if DEBUG
+        // Opt-in deterministic fixture for the actual Library -> History
+        // result grid and root player routing. Never compiled into Release.
+        if historyFocusPreview, case .standard(let section) = requested {
+            title = section.title
+            if section == .history {
+                if lastLoadedDestination != requested {
+                    historySearchInput = "Video"
+                    historySearch = "Video"
+                }
+                videos = (0..<8).map { index in
+                    VideoItem(id: "history-focus-preview-\(index)",
+                        title: "Video \(index + 1)",
+                        url: "https://youtu.be/history-focus-preview-\(index)",
+                        thumbnailUrl: nil, uploaderName: "Beispielkanal",
+                        duration: 500, isLive: false)
+                }
+                historyPagination.receive(TVHistoryPage(items: videos, totalCount: videos.count),
+                                          limit: historyPageSize)
+            } else {
+                videos = []
+            }
+            lastLoadedDestination = requested
+            return
+        }
+        #endif
         do {
             let loaded: [VideoItem]
             let heading: String

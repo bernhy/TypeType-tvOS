@@ -239,15 +239,7 @@ struct BrowseView: View {
                 }
                 .environment(
                     \.tvDirectPlayback,
-                    TVDirectPlaybackAction { video, queue, onReturn in
-                        guard !playbackVisibility.isVisible,
-                              playlistPopup.request == nil,
-                              directPlaybackSelection == nil else { return }
-                        directPlaybackSelection = TVDirectPlaybackRequest(
-                            video: video, playbackQueue: queue,
-                            onReturnedVideo: onReturn
-                        )
-                    }
+                    TVDirectPlaybackAction.navigation($directPlaybackSelection)
                 )
                 .id("\(section.rawValue)-\(accountGeneration)")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

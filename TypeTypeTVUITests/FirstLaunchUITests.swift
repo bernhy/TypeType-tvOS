@@ -1188,8 +1188,20 @@ final class TypeTypeTVUITests: XCTestCase {
                       "Back must return to the same channel search card, not the root")
         XCTAssertTrue(status.exists, "The submitted query and loaded results must survive playback")
         XCTAssertTrue(status.label.contains("8 geladene Treffer"))
+        XCTAssertTrue(waitForSettledFocus(origin))
         XCUIRemote.shared.press(.left)
         XCTAssertTrue(waitForFocus(first))
+        XCTAssertTrue(waitForSettledFocus(first))
+        // Reopening a different video must replace the saved return target
+        // before the push, not redirect the focus after the pop.
+        XCUIRemote.shared.press(.playPause)
+        XCTAssertTrue(app.staticTexts["Preview playback"].waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForSettledFocus(first, timeout: 10))
+        XCTAssertTrue(status.exists)
+        XCTAssertTrue(status.label.contains("8 geladene Treffer"))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(origin))
     }
 
     func testChannelTileRestoresFocusAfterContextActionAndDirectPlayback() throws {
@@ -1892,6 +1904,45 @@ final class TypeTypeTVUITests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(app.buttons["main-nav-library"].hasFocus,
                       "Back from Library rail must go to Library icon")
+    }
+
+    func testLibraryHistorySearchDirectPlaybackKeepsExactFocus() throws {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-TypeTypeTVPreview", "library", "-TypeTypeTVPreviewHistory",
+            "-typetype.uiLanguage", "de"
+        ]
+        app.launch()
+        XCTAssertTrue(waitForFocus(app.buttons["library-nav-watch-later"], timeout: 20))
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(app.buttons["library-nav-history"]))
+        XCUIRemote.shared.press(.right)
+        let first = app.buttons["library-video-0"]
+        let target = app.buttons["library-video-1"]
+        let status = app.staticTexts["history-search-status"]
+        XCTAssertTrue(waitForFocus(first, timeout: 10))
+        XCTAssertTrue(status.exists)
+        XCTAssertTrue(status.label.contains("Video"))
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForSettledFocus(target))
+        XCUIRemote.shared.press(.playPause)
+        XCTAssertTrue(app.staticTexts["Preview playback"].waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.menu)
+        guard waitForSettledFocus(target, timeout: 10) else {
+            attachAccessibilityHierarchy(app, name: "Library history first playback return")
+            XCTFail("First Back must return to the exact history result, not the library rail")
+            return
+        }
+        XCTAssertTrue(status.exists)
+        XCUIRemote.shared.press(.left)
+        XCTAssertTrue(waitForSettledFocus(first))
+        XCUIRemote.shared.press(.playPause)
+        XCTAssertTrue(app.staticTexts["Preview playback"].waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(waitForSettledFocus(first, timeout: 10))
+        XCTAssertTrue(status.exists)
+        XCUIRemote.shared.press(.right)
+        XCTAssertTrue(waitForFocus(target))
     }
 
     func testLibraryLayoutGearAndFooterNativeFocus() throws {

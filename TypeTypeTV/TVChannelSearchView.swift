@@ -111,7 +111,7 @@ struct TVChannelSearchView: View {
                         api: api, focus: $focusedVideo, menu: menu,
                         headerReturnID: preferredVideoID,
                         onReturnToList: restoreVideoFocus,
-                        onReturnedVideo: { restoreVideoFocus($0.url) },
+                        onPrepareDirectPlayback: rememberPlaybackFocus,
                         onLeftEdge: { _ in },
                         onApproachEnd: { append() })
                         .equatable()
@@ -171,6 +171,15 @@ struct TVChannelSearchView: View {
             fetch = nil
             loading = false
         }
+    }
+
+    @MainActor
+    private func rememberPlaybackFocus(_ id: String) {
+        // The native focus engine already owns this tile. Register its
+        // return preference while the search screen is still mounted.
+        // Do not write FocusState or the navigation binding during the pop.
+        detailReturnVideoID = id
+        if listHeaderFocus.returnID != nil { listHeaderFocus = TVListHeaderFocusMemory() }
     }
 
     @MainActor
