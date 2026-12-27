@@ -108,168 +108,197 @@ struct TVSubscriptionFeedView: View {
 
     var body: some View {
         GeometryReader { viewport in
-        let layoutWidth = fixedLayoutWidth ?? viewport.size.width
-        ScrollViewReader { scroll in
-            ScrollView {
-            VStack(alignment: .leading, spacing: 27) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("nav.subscriptions")
-                        .font(.subheadline.bold()).tracking(2.3)
-                        .foregroundStyle(TTTheme.accent)
-                    Text("subscriptions.feedTitle")
-                        .font(.system(size: 45, weight: .bold))
-                }
-                // The native focus engine chooses the closest control. The
-                // full-width section also covers any gap between controls.
-                HStack(spacing: 18) {
-                    if groups != nil { groupMenu }
-                    TVWatchedFilterMenu(selection: watchDisplayMode) { mode in
-                        Task { await selectWatchedPreference(mode) }
-                    }
-                    .disabled(watchedSettingSaving)
-                    .focused($focusedHeader, equals: .watched)
-                    .onMoveCommand { direction in
-                        if direction == .left && groups == nil { revealMenuFromHeader() }
-                    }
-                    .accessibilityIdentifier("subscriptions-feed-watched")
+            let layoutWidth = fixedLayoutWidth ?? viewport.size.width
+            ScrollViewReader { scroll in
+                feedPage(viewportSize: viewport.size, layoutWidth: layoutWidth, scroll: scroll)
+            }
+        }
+    }
 
-                    Picker("subscriptions.feedOrder", selection: $feedOrder) {
-                        Text("subscriptions.feedNewest").tag(TVSubscriptionFeedOrder.newest)
-                        Text("subscriptions.feedOldest").tag(TVSubscriptionFeedOrder.oldest)
-                    }
-                    .pickerStyle(.menu)
-                    .focused($focusedHeader, equals: .order)
-                    .onMoveCommand { direction in
-                        // While a preference write disables the watched
-                        // button, Order may temporarily be the leftmost control.
-                        if direction == .left && groups == nil && watchedSettingSaving {
-                            revealMenuFromHeader()
-                        }
-                    }
-                    .accessibilityIdentifier("subscriptions-feed-order")
+    private var feedHeading: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("nav.subscriptions")
+                .font(.subheadline.bold()).tracking(2.3)
+                .foregroundStyle(TTTheme.accent)
+            Text("subscriptions.feedTitle")
+                .font(.system(size: 45, weight: .bold))
+        }
+    }
 
-                    Picker("subscriptions.feedDate", selection: $dateRange) {
-                        Text("subscriptions.feedAllDates").tag(TVSubscriptionFeedDateRange.all)
-                        Text("subscriptions.feedToday").tag(TVSubscriptionFeedDateRange.today)
-                        Text("subscriptions.feedWeek").tag(TVSubscriptionFeedDateRange.week)
-                        Text("subscriptions.feedMonth").tag(TVSubscriptionFeedDateRange.month)
-                    }
-                    .pickerStyle(.menu)
-                    .focused($focusedHeader, equals: .date)
-                    .accessibilityIdentifier("subscriptions-feed-date")
+    private var filterControls: some View {
+        // The native focus engine chooses the closest control. The
+        // full-width section also covers any gap between controls.
+        HStack(spacing: 18) {
+            if groups != nil { groupMenu }
+            TVWatchedFilterMenu(selection: watchDisplayMode) { mode in
+                Task { await selectWatchedPreference(mode) }
+            }
+            .disabled(watchedSettingSaving)
+            .focused($focusedHeader, equals: .watched)
+            .onMoveCommand { direction in
+                if direction == .left && groups == nil { revealMenuFromHeader() }
+            }
+            .accessibilityIdentifier("subscriptions-feed-watched")
 
-                    Spacer(minLength: 12)
-                    Button(updatesAvailable ? LocalizedStringKey("subscriptions.feedUpdatesAvailable") : LocalizedStringKey("common.refresh")) {
-                        Task { await refreshFeed() }
+            Picker("subscriptions.feedOrder", selection: $feedOrder) {
+                Text("subscriptions.feedNewest").tag(TVSubscriptionFeedOrder.newest)
+                Text("subscriptions.feedOldest").tag(TVSubscriptionFeedOrder.oldest)
+            }
+            .pickerStyle(.menu)
+            .focused($focusedHeader, equals: .order)
+            .onMoveCommand { direction in
+                // While a preference write disables the watched
+                // button, Order may temporarily be the leftmost control.
+                if direction == .left && groups == nil && watchedSettingSaving {
+                    revealMenuFromHeader()
+                }
+            }
+            .accessibilityIdentifier("subscriptions-feed-order")
+
+            Picker("subscriptions.feedDate", selection: $dateRange) {
+                Text("subscriptions.feedAllDates").tag(TVSubscriptionFeedDateRange.all)
+                Text("subscriptions.feedToday").tag(TVSubscriptionFeedDateRange.today)
+                Text("subscriptions.feedWeek").tag(TVSubscriptionFeedDateRange.week)
+                Text("subscriptions.feedMonth").tag(TVSubscriptionFeedDateRange.month)
+            }
+            .pickerStyle(.menu)
+            .focused($focusedHeader, equals: .date)
+            .accessibilityIdentifier("subscriptions-feed-date")
+
+            Spacer(minLength: 12)
+            Button(updatesAvailable ? LocalizedStringKey("subscriptions.feedUpdatesAvailable") : LocalizedStringKey("common.refresh")) {
+                Task { await refreshFeed() }
+            }
+            .buttonStyle(.bordered)
+            .disabled(loading || loadingMore || watchedSettingSaving)
+            .focused($focusedHeader, equals: .refresh)
+            .accessibilityIdentifier("subscriptions-feed-refresh")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusSection()
+    }
+
+    @ViewBuilder
+    private var watchedErrorContent: some View {
+        if let watchedSettingError {
+            Text(watchedSettingError)
+                .font(.callout)
+                .foregroundStyle(.red)
+                .accessibilityIdentifier("subscriptions-feed-watched-error")
+        }
+    }
+
+    @ViewBuilder
+    private var loadingContent: some View {
+        if preparing {
+            VStack(spacing: 15) {
+                if let progress = preparationProgress, progress.total > 0 {
+                    ProgressView(value: Double(progress.completed), total: Double(progress.total)) {
+                        Text(TVL10n.formatted("subscriptions.feedChannelsProgress", progress.completed, progress.total))
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(loading || loadingMore || watchedSettingSaving)
-                    .focused($focusedHeader, equals: .refresh)
-                    .accessibilityIdentifier("subscriptions-feed-refresh")
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .focusSection()
-                if let watchedSettingError {
-                    Text(watchedSettingError)
-                        .font(.callout)
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("subscriptions-feed-watched-error")
-                }
-                if preparing {
-                    VStack(spacing: 15) {
-                        if let progress = preparationProgress, progress.total > 0 {
-                            ProgressView(value: Double(progress.completed), total: Double(progress.total)) {
-                                Text(TVL10n.formatted("subscriptions.feedChannelsProgress", progress.completed, progress.total))
-                            }
-                            .frame(maxWidth: 650)
-                            if progress.held {
-                                Text("subscriptions.feedHeld")
-                            } else if progress.roundedRemainingSeconds > 0 {
-                                Text(TVL10n.formatted("subscriptions.feedRemaining", progress.roundedRemainingSeconds))
-                            }
-                        } else {
-                            ProgressView("subscriptions.feedPreparing")
-                        }
-                    }
-                    .foregroundStyle(TTTheme.muted)
-                    .frame(maxWidth: .infinity, minHeight: 120)
-                } else if loading && videos.isEmpty {
-                    TVPulsingPlaceholder()
-                        .frame(maxWidth: .infinity, minHeight: 180)
-                }
-                if let error {
-                    TVContentMessage(
-                        symbol: "wifi.exclamationmark",
-                        title: TVL10n.value("subscriptions.feedError"),
-                        detail: error,
-                        action: { Task { await reload() } },
-                        actionTitle: TVL10n.value("subscriptions.feedRetry")
-                    )
-                } else if !loading && !preparing && visibleVideos.isEmpty {
-                    TVContentMessage(
-                        symbol: "play.rectangle",
-                        title: TVL10n.value(watchDisplayMode == .all
-                            ? "subscriptions.feedEmpty" : watchDisplayMode.emptyTitleKey),
-                        detail: TVL10n.value(watchDisplayMode == .all
-                            ? "subscriptions.chooseChannel" : "channels.unwatchedEmptyHint")
-                    )
-                    // Without any visible tiles the lazy-grid sentinel
-                    // cannot trigger. Keep manual pagination reachable.
-                    if nextCursor != nil || pageError != nil {
-                        Button("subscriptions.feedLoadMore") {
-                            Task { await loadMore(manual: true) }
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(loadingMore)
+                    .frame(maxWidth: 650)
+                    if progress.held {
+                        Text("subscriptions.feedHeld")
+                    } else if progress.roundedRemainingSeconds > 0 {
+                        Text(TVL10n.formatted("subscriptions.feedRemaining", progress.roundedRemainingSeconds))
                     }
                 } else {
-                    TVSharedVideoGrid(
-                        snapshot: TVSharedVideoGridSnapshot(
-                            videos: visibleVideos, scope: api.metadataCacheScope,
-                            destination: "subscriptions-feed",
-                            focusPrefix: "",
-                            accessibilityPrefix: "subscriptions-video-",
-                            columns: columns.count, columnSpacing: 26,
-                            rowSpacing: 32, canLoadMore: canAutomaticallyLoad,
-                            loadAhead: columns.count + 1,
-                            lookupMissingMetadata: false,
-                            isWatchLaterEntry: false, playbackQueue: nil
-                        ),
-                        api: api, focus: $focusedVideo, menu: videoMenu,
-                        headerReturnID: headerReturnVideoID,
-                        onReturnToList: { id in
-                            // No post-pop timer or scrollTo when the existing
-                            // lazy grid remains mounted at its current offset.
-                            detailReturnVideoID = id
-                            focusedVideo = id
-                            reconcileRecordedProgress()
-                        },
-                        onReturnedVideo: { _ in
-                            reconcileRecordedProgress()
-                        },
-                        onLeftEdge: { id in
-                            detailReturnVideoID = nil
-                            railReturnVideoID = id
-                            onRevealMenu()
-                        },
-                        onApproachEnd: { Task { await loadMore() } }
-                    )
-                    .equatable()
-                    if loadingMore {
-                        ProgressView("settings.remoteLoading")
-                            .frame(maxWidth: .infinity)
-                    } else if nextCursor != nil || pageError != nil {
-                        Button("subscriptions.feedLoadMore") {
-                            Task { await loadMore(manual: true) }
-                        }
-                            .buttonStyle(.bordered)
-                            .frame(maxWidth: .infinity)
-                    }
-                    if let pageError {
-                        Text(pageError)
-                            .font(.callout).foregroundStyle(.orange)
-                    }
+                    ProgressView("subscriptions.feedPreparing")
                 }
+            }
+            .foregroundStyle(TTTheme.muted)
+            .frame(maxWidth: .infinity, minHeight: 120)
+        } else if loading && videos.isEmpty {
+            TVPulsingPlaceholder()
+                .frame(maxWidth: .infinity, minHeight: 180)
+        }
+    }
+
+    @ViewBuilder
+    private var resultsContent: some View {
+        if let error {
+            TVContentMessage(
+                symbol: "wifi.exclamationmark",
+                title: TVL10n.value("subscriptions.feedError"),
+                detail: error,
+                action: { Task { await reload() } },
+                actionTitle: TVL10n.value("subscriptions.feedRetry")
+            )
+        } else if !loading && !preparing && visibleVideos.isEmpty {
+            TVContentMessage(
+                symbol: "play.rectangle",
+                title: TVL10n.value(watchDisplayMode == .all
+                    ? "subscriptions.feedEmpty" : watchDisplayMode.emptyTitleKey),
+                detail: TVL10n.value(watchDisplayMode == .all
+                    ? "subscriptions.chooseChannel" : "channels.unwatchedEmptyHint")
+            )
+            // Without any visible tiles the lazy-grid sentinel
+            // cannot trigger. Keep manual pagination reachable.
+            if nextCursor != nil || pageError != nil {
+                Button("subscriptions.feedLoadMore") {
+                    Task { await loadMore(manual: true) }
+                }
+                .buttonStyle(.bordered)
+                .disabled(loadingMore)
+            }
+        } else {
+            TVSharedVideoGrid(
+                snapshot: TVSharedVideoGridSnapshot(
+                    videos: visibleVideos, scope: api.metadataCacheScope,
+                    destination: "subscriptions-feed",
+                    focusPrefix: "",
+                    accessibilityPrefix: "subscriptions-video-",
+                    columns: columns.count, columnSpacing: 26,
+                    rowSpacing: 32, canLoadMore: canAutomaticallyLoad,
+                    loadAhead: columns.count + 1,
+                    lookupMissingMetadata: false,
+                    isWatchLaterEntry: false, playbackQueue: nil
+                ),
+                api: api, focus: $focusedVideo, menu: videoMenu,
+                headerReturnID: headerReturnVideoID,
+                onReturnToList: { id in
+                    // No post-pop timer or scrollTo when the existing
+                    // lazy grid remains mounted at its current offset.
+                    detailReturnVideoID = id
+                    focusedVideo = id
+                    reconcileRecordedProgress(TVLocalProgress.shared.positions)
+                },
+                onReturnedVideo: { _ in
+                    reconcileRecordedProgress(TVLocalProgress.shared.positions)
+                },
+                onLeftEdge: { id in
+                    detailReturnVideoID = nil
+                    railReturnVideoID = id
+                    onRevealMenu()
+                },
+                onApproachEnd: { Task { await loadMore() } }
+            )
+            .equatable()
+            if loadingMore {
+                ProgressView("settings.remoteLoading")
+                    .frame(maxWidth: .infinity)
+            } else if nextCursor != nil || pageError != nil {
+                Button("subscriptions.feedLoadMore") {
+                    Task { await loadMore(manual: true) }
+                }
+                    .buttonStyle(.bordered)
+                    .frame(maxWidth: .infinity)
+            }
+            if let pageError {
+                Text(pageError)
+                    .font(.callout).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func feedScrollView(viewportSize: CGSize, layoutWidth: CGFloat) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 27) {
+                feedHeading
+                filterControls
+                watchedErrorContent
+                loadingContent
+                resultsContent
             }
             .padding(.horizontal, 65)
             .padding(.top, 42)
@@ -277,13 +306,13 @@ struct TVSubscriptionFeedView: View {
             .frame(width: layoutWidth, alignment: .leading)
             .scaleEffect(
                 TVHomeNavigationZoom.scale(
-                    visibleWidth: viewport.size.width, layoutWidth: layoutWidth
+                    visibleWidth: viewportSize.width, layoutWidth: layoutWidth
                 ),
                 anchor: .topLeading
             )
-            .frame(width: viewport.size.width, alignment: .topLeading)
+            .frame(width: viewportSize.width, alignment: .topLeading)
         }
-        .frame(width: viewport.size.width, height: viewport.size.height)
+        .frame(width: viewportSize.width, height: viewportSize.height)
         .background(TTTheme.ink)
         .defaultFocus(
             $focusedVideo,
@@ -295,6 +324,14 @@ struct TVSubscriptionFeedView: View {
             focusedID: focusedVideo, headerFocused: focusedHeader != nil,
             visibleIDs: visibleVideos.map(\.url))
         .modifier(TVHomeMenuPresentation(model: videoMenu))
+    }
+
+    // Named view boundaries and local expressions keep Swift's type checker
+    // from solving the whole feed, focus handling and async tasks at once.
+    // They do not add layout containers or navigation state.
+    private func feedPage(viewportSize: CGSize, layoutWidth: CGFloat,
+                          scroll: ScrollViewProxy) -> some View {
+        let observed = feedScrollView(viewportSize: viewportSize, layoutWidth: layoutWidth)
         .onReceive(TVVideoMutationCenter.shared.$events) { reconcileMutations($0) }
         .onReceive(TVLocalProgress.shared.$positions) { positions in
             // Only one screen-level observer, not one per video tile.
@@ -326,6 +363,8 @@ struct TVSubscriptionFeedView: View {
             guard api.origin.host != "preview.invalid", !api.isGuestSession else { return }
             groups = try? await api.subscriptionGroups()
         }
+
+        let settings = observed
         .onChange(of: groupFilter) { _, _ in
             emptyPageStreak = 0
             nextCursor = nil
@@ -362,6 +401,8 @@ struct TVSubscriptionFeedView: View {
                 focusedVideo = id
             }
         }
+
+        let loaded = settings
         .task {
             await TVWatchLaterMembership.shared.ensureLoaded(api: api)
         }
@@ -384,23 +425,7 @@ struct TVSubscriptionFeedView: View {
             if Task.isCancelled && videos.isEmpty { loadedOnce = false; return }
             await autoLoadFilteredEmptyPages()
         }
-        .task(id: feedGeneration) {
-            guard feedGeneration != nil, api.origin.host != "preview.invalid" else { return }
-            let scoped = api.boundToCurrentAccount()
-            while !Task.isCancelled && scoped.isCurrentAccount {
-                do { try await Task.sleep(for: .seconds(90)) } catch { return }
-                guard !Task.isCancelled, !loading, !loadingMore, !updatesAvailable,
-                      let generation = feedGeneration else { continue }
-                let requestedID = requestID
-                let order = feedOrder
-                let group = groupFilter
-                guard let page = try? await scoped.subscriptionFeed(limit: 1, order: order, group: group),
-                      !Task.isCancelled, scoped.isCurrentAccount, requestID == requestedID,
-                      feedGeneration == generation, feedOrder == order, groupFilter == group,
-                      let latest = page.generation, page.videos != nil else { continue }
-                if latest != generation { updatesAvailable = true }
-            }
-        }
+        .task(id: feedGeneration) { await monitorFeedGeneration() }
         .task(id: focusRequest) {
             guard focusRequest > 0,
                   handledFocusRequest != focusRequest else { return }
@@ -425,6 +450,8 @@ struct TVSubscriptionFeedView: View {
                 focusedVideo = first.url
             }
         }
+
+        return loaded
         .onChange(of: visibleVideos.map(\.url)) { _, urls in
             guard focusRequest >= 0 else { return }
             if urls.isEmpty {
@@ -464,8 +491,26 @@ struct TVSubscriptionFeedView: View {
                 onRevealMenu()
             }
         }
+    }
+
+    @MainActor
+    private func monitorFeedGeneration() async {
+        guard feedGeneration != nil, api.origin.host != "preview.invalid" else { return }
+        let scoped = api.boundToCurrentAccount()
+        while !Task.isCancelled && scoped.isCurrentAccount {
+            do { try await Task.sleep(for: .seconds(90)) } catch { return }
+            guard !Task.isCancelled, !loading, !loadingMore, !updatesAvailable,
+                  let generation = feedGeneration else { continue }
+            let requestedID = requestID
+            let order = feedOrder
+            let group = groupFilter
+            let response = try? await scoped.subscriptionFeed(limit: 1, order: order, group: group)
+            guard !Task.isCancelled, scoped.isCurrentAccount, requestID == requestedID,
+                  feedGeneration == generation, feedOrder == order, groupFilter == group else { continue }
+            guard let page = response, let latest = page.generation,
+                  page.videos != nil else { continue }
+            if latest != generation { updatesAvailable = true }
         }
-        } // GeometryReader keeps the grid width constant across menu zoom.
     }
 
     private func revealMenuFromHeader() {
