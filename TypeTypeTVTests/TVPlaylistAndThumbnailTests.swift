@@ -74,6 +74,51 @@ final class TVPlaylistAndThumbnailTests: XCTestCase {
         }
     }
 
+    func testThumbnailReappearanceReusesResolvedCacheWithoutRetryingFallbacks() throws {
+        let request = TVThumbnailRequest(
+            primary: nil, fallbackPrimary: nil, videoURL: "https://youtu.be/ABCDEFGHIJK",
+            origin: URL(string: "https://instance.example/")!, pixels: 1_024, quality: .standard
+        )
+        let first = try XCTUnwrap(request.candidates.first)
+        let fallback = try XCTUnwrap(request.candidates.dropFirst().first)
+        let previous = TVThumbnailResolvedSource(request: request, source: fallback)
+
+        var lookedUp: [URL] = []
+        let restored = try XCTUnwrap(request.cachedSelection(previous: previous) { source -> String? in
+            lookedUp.append(source)
+            return source == fallback ? "fallback" : nil
+        })
+        XCTAssertEqual(lookedUp, [fallback])
+        XCTAssertEqual(restored.source, fallback)
+        XCTAssertTrue(restored.confirmed)
+
+        let firstHit = try XCTUnwrap(request.cachedSelection(previous: nil) {
+            $0 == first ? "preferred" : nil
+        })
+        XCTAssertEqual(firstHit.source, first)
+        XCTAssertTrue(firstHit.confirmed)
+        let preview = try XCTUnwrap(request.cachedSelection(previous: nil) {
+            $0 == fallback ? "fallback" : nil
+        })
+        XCTAssertEqual(preview.source, fallback)
+        XCTAssertFalse(preview.confirmed, "A new cell must still try the preferred artwork")
+
+        let changed = TVThumbnailRequest(
+            primary: URL(string: "https://instance.example/api/dearrow/thumbnail?videoId=ABCDEFGHIJK&time=12")!,
+            fallbackPrimary: nil, videoURL: request.videoURL, origin: request.origin,
+            pixels: request.pixels, quality: request.quality
+        )
+        lookedUp = []
+        let changedPreview = try XCTUnwrap(changed.cachedSelection(previous: previous) { source -> String? in
+            lookedUp.append(source)
+            return source == fallback ? "fallback" : nil
+        })
+        XCTAssertEqual(lookedUp.first, changed.candidates.first)
+        XCTAssertEqual(changedPreview.source, fallback)
+        XCTAssertFalse(changedPreview.confirmed, "A new DeArrow request must not be bypassed")
+        XCTAssertNil(request.cachedSelection(previous: previous) { _ -> String? in nil })
+    }
+
     func testYouTubeThumbnailFallbackFollowsTopShelfServerFirstOrder() throws {
         let origin = try XCTUnwrap(URL(string: "https://instance.example/"))
         let video = "https://www.youtube.com/watch?v=ABCDEFGHIJK"

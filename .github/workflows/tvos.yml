@@ -111,6 +111,7 @@ jobs:
             -skip-testing:TypeTypeTVUITests/TypeTypeTVUITests/testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash \
             test
       - name: Verify focus regressions in independent tvOS XCTest sessions
+        id: focus_regressions
         # Still collect the independent focus results if the shared suite failed.
         # Earlier build failures or cancellation must not start new simulators.
         if: ${{ !cancelled() && (steps.contract_ui.outcome == 'success' || steps.contract_ui.outcome == 'failure') }}
@@ -159,6 +160,13 @@ jobs:
               else
                 echo "::error::Focus regression failed: $test_name"
                 failed=1
+                bundle="$RUNNER_TEMP/typetype-focus-$test_name.xcresult"
+                if [ -d "$bundle" ]; then
+                  mkdir -p "$RUNNER_TEMP/typetype-focus-failures"
+                  ditto -c -k --sequesterRsrc --keepParent "$bundle" \
+                    "$RUNNER_TEMP/typetype-focus-failures/$test_name.xcresult.zip" ||
+                    echo "::warning::Could not archive result bundle for $test_name"
+                fi
               fi
             else
               echo "::error::Fresh simulator boot failed: $test_name"
@@ -168,6 +176,15 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
+      - name: Upload failed focus XCTest results
+        if: ${{ !cancelled() && steps.focus_regressions.outcome == 'failure' }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: TypeTypeTV-focus-failures
+          path: ${{ runner.temp }}/typetype-focus-failures/
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
       - name: Package verified unsigned Apple TV Release IPA
         if: github.ref == 'refs/heads/main' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release))
         run: |

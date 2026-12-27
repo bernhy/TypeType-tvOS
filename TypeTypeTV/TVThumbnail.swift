@@ -170,6 +170,58 @@ enum TVThumbnailSources {
     }
 }
 
+/// Keep only the identity and source of a previously resolved thumbnail,
+/// not another image reference. A changed request (including DeArrow or
+/// decode size) must still resolve its preferred source.
+struct TVThumbnailRequest: Equatable {
+    let primary: URL?
+    let fallbackPrimary: URL?
+    let videoURL: String?
+    let origin: URL
+    let pixels: Int
+    let quality: TVThumbnailImageQuality
+
+    var videoIdentity: String {
+        origin.absoluteString + "|" + (videoURL ?? primary?.absoluteString ?? "")
+    }
+
+    func isFirstParty(_ candidate: URL) -> Bool {
+        candidate.host?.lowercased() == origin.host?.lowercased() &&
+            candidate.scheme == origin.scheme && candidate.port == origin.port
+    }
+
+    var candidates: [URL] {
+        TVThumbnailSources.urls(
+            primary: primary, fallbackPrimary: fallbackPrimary,
+            videoURL: videoURL, origin: origin, quality: quality
+        ).filter { $0.scheme == "https" || ($0.scheme == "http" && isFirstParty($0)) }
+    }
+
+    func cachedSelection<Value>(
+        previous: TVThumbnailResolvedSource?, lookup: (URL) -> Value?
+    ) -> (source: URL, value: Value, confirmed: Bool)? {
+        // A surviving cell can reuse the artwork it already resolved,
+        // including a successful fallback, without retrying failed URLs.
+        if let previous, previous.request == self,
+           let value = lookup(previous.source) {
+            return (previous.source, value, true)
+        }
+        // A newly created cell can show cached fallback artwork immediately,
+        // but must still try its preferred source if that has not resolved.
+        for (index, candidate) in candidates.enumerated() {
+            if let value = lookup(candidate) {
+                return (candidate, value, index == 0)
+            }
+        }
+        return nil
+    }
+}
+
+struct TVThumbnailResolvedSource: Equatable {
+    let request: TVThumbnailRequest
+    let source: URL
+}
+
 /// A single in-flight HTTP fetch/thumbnail decode per public URL and size.
 /// Limit work across the whole TV, not once per lazily materialized card.
 /// The URLSession download is asynchronous; ImageIO runs on a detached
@@ -286,7 +338,10 @@ private final class TVThumbnailMemory {
     func configuredCache() -> NSCache<NSString, UIImage> {
         let selected = UserDefaults.standard.integer(forKey: "typetype.thumbnailCacheMiB")
         let bounded = [32, 64, 128, 256].contains(selected) ? selected : 128
-        cache.totalCostLimit = bounded * 1_048_576
+        let limit = bounded * 1_048_576
+        if cache.totalCostLimit != limit {
+            cache.totalCostLimit = limit
+        }
         return cache
     }
 }
@@ -312,8 +367,18 @@ struct TVThumbnail: View {
     @State private var bitmap: UIImage?
     @State private var displayedDeArrowArtwork = false
     @State private var displayedVideoIdentity: String?
+    @State private var resolvedSource: TVThumbnailResolvedSource?
+
+    private var thumbnailRequest: TVThumbnailRequest {
+        TVThumbnailRequest(
+            primary: url, fallbackPrimary: fallbackPrimary, videoURL: videoURL,
+            origin: origin, pixels: TVThumbnailRequestPolicy.pixelLimit(maximumPixelDimension),
+            quality: quality
+        )
+    }
 
     var body: some View {
+        let request = thumbnailRequest
         // Both axes stay bounded to the thumbnail viewport. For video
         // cards we use .fit to preserve the whole picture when a focused
         // card grows; hero artwork may still use the default .fill.
@@ -362,19 +427,24 @@ struct TVThumbnail: View {
             .clipped()
         }
         .clipped()
-        .task(id: "\(origin.absoluteString)|\(url?.absoluteString ?? "")|\(fallbackPrimary?.absoluteString ?? "")|\(maximumPixelDimension)|\(videoURL ?? "")|\(quality.rawValue)") {
-            // A DeArrow replacement may arrive after the original image.
-            // Keep the visible original while its replacement is fetched;
-            // reset immediately only if SwiftUI reused this view for a
-            // different video/server. No extra thumbnail request or timer.
-            let identity = origin.absoluteString + "|" +
-                (videoURL ?? url?.absoluteString ?? "")
-            if displayedVideoIdentity != identity {
-                displayedVideoIdentity = identity
-                bitmap = nil
-                displayedDeArrowArtwork = false
+        .onAppear {
+            // Restore a warm image synchronously on return from playback,
+            // before the asynchronous loading task would display a placeholder.
+            prepareIdentity(request)
+            guard bitmap == nil else { return }
+            let cache = TVThumbnailMemory.shared.configuredCache()
+            if let selection = request.cachedSelection(previous: resolvedSource, lookup: {
+                cachedImage($0, request: request, cache: cache)
+            }) {
+                present(selection.value, source: selection.source, request: request,
+                        confirmed: selection.confirmed)
             }
-            await load()
+        }
+        .task(id: request) {
+            prepareIdentity(request)
+            guard !Task.isCancelled else { return }
+            if bitmap != nil, resolvedSource?.request == request { return }
+            await load(request)
         }
         .onDisappear {
             // Lazy grid cells may survive offscreen in SwiftUI's view graph.
@@ -385,36 +455,64 @@ struct TVThumbnail: View {
     }
 
     @MainActor
-    private func load() async {
-        let candidates = TVThumbnailSources.urls(
-            primary: url, fallbackPrimary: fallbackPrimary,
-            videoURL: videoURL, origin: origin, quality: quality
-        )
+    private func prepareIdentity(_ request: TVThumbnailRequest) {
+        // Preserve the original image until a same-video replacement arrives.
+        if displayedVideoIdentity != request.videoIdentity {
+            displayedVideoIdentity = request.videoIdentity
+            bitmap = nil
+            displayedDeArrowArtwork = false
+            resolvedSource = nil
+        }
+    }
+
+    @MainActor
+    private func cachedImage(
+        _ source: URL, request: TVThumbnailRequest, cache: NSCache<NSString, UIImage>
+    ) -> UIImage? {
+        let key = TVThumbnailRequestPolicy.cacheKey(url: source, pixels: request.pixels) as NSString
+        guard let image = cache.object(forKey: key) else { return nil }
+        guard TVThumbnailSources.accepts(image, from: source, quality: request.quality) else {
+            cache.removeObject(forKey: key)
+            return nil
+        }
+        return image
+    }
+
+    @MainActor
+    private func present(
+        _ image: UIImage, source: URL, request: TVThumbnailRequest, confirmed: Bool = true
+    ) {
+        displayedDeArrowArtwork = TVThumbnailSources.isDeArrowArtwork(source, origin: request.origin)
+        bitmap = image
+        resolvedSource = confirmed ? TVThumbnailResolvedSource(request: request, source: source) : nil
+    }
+
+    @MainActor
+    private func load(_ thumbnail: TVThumbnailRequest) async {
+        let cache = TVThumbnailMemory.shared.configuredCache()
+        // Also handle SwiftUI starting the task before onAppear.
+        if let previous = resolvedSource, previous.request == thumbnail,
+           let cached = cachedImage(previous.source, request: thumbnail, cache: cache) {
+            present(cached, source: previous.source, request: thumbnail)
+            return
+        }
+
+        let candidates = thumbnail.candidates
         guard !candidates.isEmpty else {
             bitmap = nil
             displayedDeArrowArtwork = false
+            resolvedSource = nil
             return
         }
-        let pixels = TVThumbnailRequestPolicy.pixelLimit(maximumPixelDimension)
+        let pixels = thumbnail.pixels
+        let origin = thumbnail.origin
         for candidate in candidates {
             guard !Task.isCancelled else { return }
-            let firstParty = candidate.host?.lowercased() == origin.host?.lowercased() &&
-                candidate.scheme == origin.scheme && candidate.port == origin.port
-            guard candidate.scheme == "https" ||
-                  (firstParty && candidate.scheme == "http") else { continue }
-
-            let key = TVThumbnailRequestPolicy.cacheKey(
-                url: candidate, pixels: pixels
-            ) as NSString
-            if let cached = TVThumbnailMemory.shared.configuredCache().object(forKey: key) {
-                if TVThumbnailSources.accepts(cached, from: candidate, quality: quality) {
-                    displayedDeArrowArtwork = TVThumbnailSources.isDeArrowArtwork(
-                        candidate, origin: origin
-                    )
-                    bitmap = cached
-                    return
-                }
-                TVThumbnailMemory.shared.configuredCache().removeObject(forKey: key)
+            let firstParty = thumbnail.isFirstParty(candidate)
+            let key = TVThumbnailRequestPolicy.cacheKey(url: candidate, pixels: pixels) as NSString
+            if let cached = cachedImage(candidate, request: thumbnail, cache: cache) {
+                present(cached, source: candidate, request: thumbnail)
+                return
             }
             var request = URLRequest(url: candidate)
             request.timeoutInterval = (candidate.path == "/api/proxy" || candidate.path == "/proxy") ? 6 : 20
@@ -431,17 +529,15 @@ struct TVThumbnail: View {
                 firstParty: firstParty, pixels: pixels
             ), !Task.isCancelled,
                TVThumbnailSources.accepts(decoded.image, from: candidate,
-                                          quality: quality) else { continue }
+                                          quality: thumbnail.quality) else { continue }
             if let image = decoded.image.cgImage {
                 let size = image.bytesPerRow * image.height
+                // Re-read the configured limit after the asynchronous fetch.
                 TVThumbnailMemory.shared.configuredCache().setObject(
                     decoded.image, forKey: key, cost: size
                 )
             }
-            displayedDeArrowArtwork = TVThumbnailSources.isDeArrowArtwork(
-                candidate, origin: origin
-            )
-            bitmap = decoded.image
+            present(decoded.image, source: candidate, request: thumbnail)
             return
         }
     }
