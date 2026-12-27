@@ -585,8 +585,6 @@ struct TVSubscriptionsView: View {
             isWatchLaterEntry: false,
             playbackQueue: nil
         )
-        let preparePlayback: ((String) -> Void)? = directChannelURL == nil
-            ? nil : rememberDirectPlaybackFocus
         return TVSharedVideoGrid(
             snapshot: snapshot, api: api, focus: $focusedVideo, menu: videoMenu,
             headerReturnID: entryVideoID,
@@ -594,7 +592,7 @@ struct TVSubscriptionsView: View {
             // Keep the normal return path, including a neighboring tile if
             // playback completes a video.
             onReturnedVideo: { restoreDestinationFocus($0.url) },
-            onPrepareDirectPlayback: preparePlayback,
+            onPrepareDirectPlayback: rememberDirectPlaybackFocus,
             beforeWatchedProgress: prepareWatchedProgress,
             onLeftEdge: { id in
                 guard directChannelURL == nil else { return }
@@ -994,6 +992,7 @@ struct TVSubscriptionsView: View {
 
     @MainActor
     private func rememberDirectPlaybackFocus(_ id: String) {
+        guard directChannelURL != nil else { return }
         // Register the exact native return preference before the local push.
         // Do not change the currently focused tile or redirect focus on pop.
         detailReturnVideoID = id
