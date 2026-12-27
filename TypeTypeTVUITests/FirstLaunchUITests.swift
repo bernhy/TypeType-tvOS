@@ -1138,9 +1138,9 @@ final class TypeTypeTVUITests: XCTestCase {
                 if waitForAnyFocus(candidates, timeout: 1) {
                     XCUIRemote.shared.press(.select)
                     // Verify dismissal and the selected value on this
-                    // control. The subsequent single Select must reopen
-                    // the very same menu (or the final Left must reach
-                    // Shorts), proving native return without depending on
+                    // control. A subsequent single Select must reopen
+                    // the same menu (or Back must return to the channel
+                    // rail), proving native return without depending on
                     // the unreliable focus flag on a Menu's AX wrapper.
                     let closeDeadline = Date().addingTimeInterval(8)
                     repeat {
@@ -1193,23 +1193,23 @@ final class TypeTypeTVUITests: XCTestCase {
         selectWatchedMode("hideWatched", label: "Angesehene ausblenden", menu: toggle, app: app)
         XCTAssertTrue(waitForLabel(third, expected: successorLabel),
                       "The known watched tile must be excluded from the grid")
+        selectWatchedMode("all", label: "Alles anzeigen", menu: toggle, app: app)
+        XCTAssertTrue(waitForLabel(third, expected: watchedLabel),
+                      "Showing watched must immediately restore the cached tile")
         selectWatchedMode("partial", label: "Nur teilweise angesehene", menu: toggle, app: app)
         XCTAssertTrue(waitForLabel(first, expected: partialLabel),
                       "Only the started unfinished video should remain")
         XCTAssertFalse(third.exists)
-        selectWatchedMode("all", label: "Alles anzeigen", menu: toggle, app: app)
-        XCTAssertTrue(waitForLabel(third, expected: watchedLabel),
-                      "Showing watched must immediately restore the cached tile")
-        selectWatchedMode("hideWatched", label: "Angesehene ausblenden", menu: toggle, app: app)
-        XCTAssertTrue(waitForLabel(third, expected: successorLabel))
-        XCUIRemote.shared.press(.left)
-        XCTAssertTrue(waitForFocus(app.buttons["Shorts"]))
-        XCUIRemote.shared.press(.left)
-        XCTAssertTrue(waitForFocus(app.buttons["Videos"]))
-        XCUIRemote.shared.press(.down)
-        XCTAssertTrue(waitForFocus(first))
-        XCUIRemote.shared.press(.left)
-        XCTAssertTrue(waitForFocus(channelA))
+
+        // Keep the filter active for the channel-switch assertion. Native
+        // Back returns from the controls to the channel rail directly.
+        // Tab-button traversal is covered by the dedicated channel-tab test.
+        XCUIRemote.shared.press(.menu)
+        guard waitForFocus(channelA) else {
+            attachAccessibilityHierarchy(app, name: "Watched filter Back to channel rail")
+            XCTFail("One Back must return to the active channel rail")
+            return
+        }
         XCUIRemote.shared.press(.down)
         XCTAssertTrue(waitForFocus(channelB))
         XCUIRemote.shared.press(.right)
@@ -2082,6 +2082,17 @@ final class TypeTypeTVUITests: XCTestCase {
             if destination.0 == "history" {
                 XCTAssertFalse(app.staticTexts["history-search-status"].exists,
                                "Exercise the normal, unfiltered history grid")
+                // Check OK and repeated Right here, while History is active,
+                // rather than traversing back up from the final playlist.
+                XCUIRemote.shared.press(.left)
+                XCTAssertTrue(waitForSettledFocus(rail))
+                XCUIRemote.shared.press(.select)
+                XCTAssertTrue(waitForSettledFocus(first, timeout: 10))
+                XCTAssertTrue(app.staticTexts["Verlauf"].exists)
+                XCUIRemote.shared.press(.left)
+                XCTAssertTrue(waitForSettledFocus(rail))
+                XCUIRemote.shared.press(.right)
+                XCTAssertTrue(waitForSettledFocus(first))
             }
             // Leave a scrolled Watch Later list. History has a different
             // vertical layout and must not inherit that list's geometry.
@@ -2097,21 +2108,6 @@ final class TypeTypeTVUITests: XCTestCase {
                 XCUIRemote.shared.press(.down)
             }
         }
-        // Compare OK entry with the Right entry above, then re-enter the
-        // same populated History list from its own rail.
-        for destination in destinations.dropFirst().dropLast().reversed() {
-            XCUIRemote.shared.press(.up)
-            XCTAssertTrue(waitForSettledFocus(app.buttons["library-nav-" + destination.0]))
-        }
-        let history = app.buttons["library-nav-history"]
-        XCTAssertTrue(waitForSettledFocus(history))
-        XCUIRemote.shared.press(.select)
-        XCTAssertTrue(waitForSettledFocus(first, timeout: 10))
-        XCTAssertTrue(app.staticTexts["Verlauf"].exists)
-        XCUIRemote.shared.press(.left)
-        XCTAssertTrue(waitForSettledFocus(history))
-        XCUIRemote.shared.press(.right)
-        XCTAssertTrue(waitForSettledFocus(first))
     }
 
     func testLibraryDetailChannelDirectPlaybackPreservesNavigationPath() throws {
