@@ -11,36 +11,26 @@ case "$phase" in plan|shared|isolated) ;; *) echo "Unknown test phase: $phase" >
 cd "$(dirname "$0")/.."
 ui_prefix=TypeTypeTVUITests/TypeTypeTVUITests
 
-# Representative first-press, state restoration and playback regressions
-# exercised on every push/PR. The other UI tests still run in full mode.
+# Only the three representative native focus regressions on every push/PR.
+# All other UI tests still run in full mode.
 standard_shared=(
-  testFirstLaunchShowsAccessibleServerSetup
-  testOfflineHomeKeepsNativeRefreshAndGlobalStatus
   testHomeFocusFollowsRepeatedRemoteMovesRatherThanReturningToFirstCard
-  testMarkResumeWatchedThenSelectSuccessorWithoutAnotherMove
-  testBackFromDeepHomeRecommendationRestoresTileAndThenTopRecommendation
   testGlobalMenuRightEntersSearchWithoutFocusBounce
-  testSubscriptionsFeedNativeFiltersStartWithVideoFocus
   testLibraryRightEntryUsesFirstTileAcrossDestinations
-  testLibraryDetailChannelDirectPlaybackPreservesNavigationPath
-  testSettingsSelectEntersControlsAndLeftReturnsToSelectedGroup
-  testAccountTopShelfSwitchUsesNativeTwoColumnFocus
-  testSabrFailureDialogAllowsRetryAndBackWithRemote
 )
 # These regressions were sensitive to previous XCTest sessions. Keep fresh
-# simulators rather than weakening first-press assertions or retrying failures.
-standard_isolated=(
+# simulators in full mode rather than weakening first-press assertions or
+# retrying failures. Standard mode never creates independent simulators.
+full_isolated=(
   testChannelTileRestoresFocusAfterContextActionAndDirectPlayback
   testChannelSearchDirectPlaybackKeepsResultsAndExactFocus
   testChannelWatchedFilterIsLocalToOpenChannel
   testLibraryHistorySearchDirectPlaybackKeepsExactFocus
-)
-full_only_isolated=(
   testChannelVideoFocusReturnsToSavedTileFromBothRails
   testContentSettingsLeftFromSubnavigationRevealsMainSettings
   testLeftFromSettingsSubrailFocusesGlobalSettingsWithoutAccountFlash
 )
-all_named=("${standard_shared[@]}" "${standard_isolated[@]}" "${full_only_isolated[@]}")
+all_named=("${standard_shared[@]}" "${full_isolated[@]}")
 
 # Fail on stale names instead of silently running fewer tests after a rename.
 # Full mode includes all other (including newly added) UI tests by default.
@@ -56,11 +46,9 @@ for test_name in "${all_named[@]}"; do
   fi
 done
 
-isolated=("${standard_isolated[@]}")
 shared_args=()
 if [ "$suite" = full ]; then
-  isolated+=("${full_only_isolated[@]}")
-  for test_name in "${isolated[@]}"; do
+  for test_name in "${full_isolated[@]}"; do
     shared_args+=("-skip-testing:$ui_prefix/$test_name")
   done
 else
@@ -74,8 +62,19 @@ if [ "$phase" = plan ]; then
   echo "Suite: $suite"
   echo "Shared test selection (unit/contract tests included):"
   printf '  %s\n' "${shared_args[@]}"
-  echo "Independent fresh simulators:"
-  printf '  %s\n' "${isolated[@]}"
+  if [ "$suite" = full ]; then
+    echo "Independent fresh simulators:"
+    printf '  %s\n' "${full_isolated[@]}"
+  else
+    echo "Independent fresh simulators: none"
+  fi
+  exit 0
+fi
+
+# Also guard direct local invocations; don't touch Xcode or simulator state
+# when the independent phase is not part of the selected suite.
+if [ "$phase" = isolated ] && [ "$suite" = standard ]; then
+  echo "Independent simulator sessions are only part of full verification."
   exit 0
 fi
 
@@ -114,7 +113,7 @@ cleanup() {
 }
 trap cleanup EXIT
 failed=0
-for test_name in "${isolated[@]}"; do
+for test_name in "${full_isolated[@]}"; do
   echo "::group::Fresh simulator: $test_name"
   if udid="$(xcrun simctl create "TypeType-$test_name" "$device_type" "$runtime")" &&
      xcrun simctl boot "$udid" && xcrun simctl bootstatus "$udid" -b; then

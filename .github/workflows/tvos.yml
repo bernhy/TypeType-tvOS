@@ -63,7 +63,18 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build-for-testing
           cd "$RUNNER_TEMP/typetype-build/Build/Products/Debug-appletvsimulator"
-          zip -qry "$GITHUB_WORKSPACE/TypeTypeTV-simulator.app.zip" TypeTypeTV.app
+          # Keep the built app intact for XCTest. Exclude only the test bundle
+          # and the Apple testing frameworks injected by build-for-testing
+          # from the distributable simulator ZIP; keep Top Shelf and any
+          # actual application frameworks.
+          zip -qry "$GITHUB_WORKSPACE/TypeTypeTV-simulator.app.zip" TypeTypeTV.app \
+            -x 'TypeTypeTV.app/PlugIns/*.xctest*' \
+               'TypeTypeTV.app/Frameworks/Testing.framework*' \
+               'TypeTypeTV.app/Frameworks/XCTest*.framework*' \
+               'TypeTypeTV.app/Frameworks/XCTAutomationSupport.framework*' \
+               'TypeTypeTV.app/Frameworks/XCUIAutomation.framework*' \
+               'TypeTypeTV.app/Frameworks/XCUnit.framework*' \
+               'TypeTypeTV.app/Frameworks/libXCTest*.dylib'
       - name: Upload unsigned simulator build
         uses: actions/upload-artifact@v6
         with:
@@ -78,7 +89,7 @@ jobs:
         id: focus_regressions
         # Still collect independent focus results after shared test failures.
         # Never start fresh sessions after earlier build failures/cancellation.
-        if: ${{ !cancelled() && (steps.contract_ui.outcome == 'success' || steps.contract_ui.outcome == 'failure') }}
+        if: ${{ !cancelled() && env.CI_TEST_SUITE == 'full' && (steps.contract_ui.outcome == 'success' || steps.contract_ui.outcome == 'failure') }}
         run: bash scripts/test-tvos-ci.sh "$CI_TEST_SUITE" isolated
       - name: Upload failed focus XCTest results
         if: ${{ !cancelled() && steps.focus_regressions.outcome == 'failure' }}

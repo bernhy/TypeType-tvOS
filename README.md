@@ -52,10 +52,10 @@ For physical devices, configure a unique bundle identifier for each target, a sh
 
 [GitHub Actions](https://github.com/bernhy/TypeType-tvOS/actions) has two verification tiers:
 
-- **Standard** (pushes, pull requests and default manual runs): localization and revision checks, an unsigned simulator build, the unsigned Apple TV Release build, all native unit/contract tests, and 16 representative UI regressions (four on independent fresh simulators).
+- **Standard** (pushes, pull requests and default manual runs): localization and revision checks, an unsigned simulator build, the unsigned Apple TV Release build, all native unit/contract tests, and three representative native focus regressions (Home video tiles, global navigation, and Library entry). No independent simulator sessions.
 - **Full**: includes the Apple TV Debug build and every UI test, including all seven isolated focus regressions, additional navigation and layout checks, and language previews. In Actions, select the tvOS workflow, **Run workflow**, enable `full_tests`, and leave `publish_release` unchecked to run the full suite without publishing.
 
-The simulator app and tests are compiled once using `build-for-testing`; all XCTest sessions reuse these products using `test-without-building`. The native device build runs in parallel. The test selections are defined in [`scripts/test-tvos-ci.sh`](scripts/test-tvos-ci.sh); full mode includes new UI tests automatically unless explicitly assigned to an isolated session. Failed UI runs retain their diagnostics, and full runs also export their visual-review attachments.
+The simulator app and tests are compiled once using `build-for-testing`; all XCTest sessions reuse these products using `test-without-building`. The native device build runs in parallel. The simulator ZIP excludes embedded test bundles and testing frameworks without modifying the test build. The test selections are defined in [`scripts/test-tvos-ci.sh`](scripts/test-tvos-ci.sh); full mode includes new UI tests automatically unless explicitly assigned to an isolated session. Failed UI runs retain their diagnostics, and full runs also export their visual-review attachments.
 
 An explicitly requested release always forces full verification, regardless of the `full_tests` checkbox. Publication requires both the simulator/test job and native device job to pass on the same commit. A full test run on its own does not create a release or tag. CI is not a substitute for real-device playback or integration testing.
 
