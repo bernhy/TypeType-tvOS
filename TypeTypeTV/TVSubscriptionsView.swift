@@ -375,36 +375,8 @@ struct TVSubscriptionsView: View {
                             )
                         )
                     } else {
-                        TVSharedVideoGrid(
-                            snapshot: TVSharedVideoGridSnapshot(
-                                videos: displayedVideos, scope: api.metadataCacheScope,
-                                destination: "channels-" + (selectedChannelURL ?? "") +
-                                    (showingShorts ? "-shorts" : "-videos") + "-" + videoSort,
-                                focusPrefix: "",
-                                accessibilityPrefix: "subscription-video-",
-                                columns: columns.count, columnSpacing: 22,
-                                rowSpacing: 28,
-                                canLoadMore: canAutomaticallyLoad,
-                                loadAhead: columns.count + 1,
-                                lookupMissingMetadata: false,
-                                isWatchLaterEntry: false,
-                                playbackQueue: nil
-                            ),
-                            api: api, focus: $focusedVideo, menu: videoMenu,
-                            headerReturnID: entryVideoID,
-                            onReturnToList: restoreDestinationFocus,
-                            onPrepareDirectPlayback: directChannelURL == nil ? nil : rememberDirectPlaybackFocus,
-                            // Keep the normal return path, including a
-                            // neighboring tile if playback completes a video.
-                            onReturnedVideo: { restoreDestinationFocus($0.url) },
-                            beforeWatchedProgress: prepareWatchedProgress,
-                            onLeftEdge: { id in
-                                guard directChannelURL == nil else { return }
-                                returnToChannelRail(from: id)
-                            },
-                            onApproachEnd: { Task { await loadMore() } }
-                        )
-                        .equatable()
+                        channelVideoGrid(videos: displayedVideos, entryVideoID: entryVideoID)
+                            .equatable()
                     }
                     paginationFooter(isEmpty: displayedVideos.isEmpty)
                 }
@@ -594,6 +566,42 @@ struct TVSubscriptionsView: View {
             guard let selectedChannelURL else { return }
             Task { await loadChannel(selectedChannelURL) }
         }
+    }
+
+    // Give the compiler a separate, concrete type-checking boundary for
+    // the shared grid; keep its snapshot and native focus bindings unchanged.
+    private func channelVideoGrid(videos: [VideoItem], entryVideoID: String?) -> TVSharedVideoGrid {
+        let snapshot = TVSharedVideoGridSnapshot(
+            videos: videos, scope: api.metadataCacheScope,
+            destination: "channels-" + (selectedChannelURL ?? "") +
+                (showingShorts ? "-shorts" : "-videos") + "-" + videoSort,
+            focusPrefix: "",
+            accessibilityPrefix: "subscription-video-",
+            columns: columns.count, columnSpacing: 22,
+            rowSpacing: 28,
+            canLoadMore: canAutomaticallyLoad,
+            loadAhead: columns.count + 1,
+            lookupMissingMetadata: false,
+            isWatchLaterEntry: false,
+            playbackQueue: nil
+        )
+        let preparePlayback: ((String) -> Void)? = directChannelURL == nil
+            ? nil : rememberDirectPlaybackFocus
+        return TVSharedVideoGrid(
+            snapshot: snapshot, api: api, focus: $focusedVideo, menu: videoMenu,
+            headerReturnID: entryVideoID,
+            onReturnToList: restoreDestinationFocus,
+            // Keep the normal return path, including a neighboring tile if
+            // playback completes a video.
+            onReturnedVideo: { restoreDestinationFocus($0.url) },
+            onPrepareDirectPlayback: preparePlayback,
+            beforeWatchedProgress: prepareWatchedProgress,
+            onLeftEdge: { id in
+                guard directChannelURL == nil else { return }
+                returnToChannelRail(from: id)
+            },
+            onApproachEnd: { Task { await loadMore() } }
+        )
     }
 
     private func watchedFilterButton(channelURL: String) -> some View {
