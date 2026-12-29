@@ -697,14 +697,26 @@ final class TypeTypeTVUITests: XCTestCase {
         ]
         app.launch()
         let recommendations = app.buttons["content.hideHomeRecommendations"]
+        let musicOnHome = app.buttons["content.hideMusicOnHome"]
         let continueWatching = app.buttons["content.hideContinueWatching"]
         XCTAssertTrue(recommendations.waitForExistence(timeout: 20))
         XCUIRemote.shared.press(.right)
-        XCTAssertTrue(recommendations.hasFocus,
+        XCTAssertTrue(waitForFocus(recommendations),
                       "Content has to enter the first real switch")
+        // The v1.25 preview returns hideMusicOnHome: the new switch is a
+        // separate native focus stop between recommendations and resume.
         XCUIRemote.shared.press(.down)
-        XCTAssertTrue(continueWatching.hasFocus,
-                      "Each content switch must have its own focus identity")
+        XCTAssertTrue(waitForFocus(musicOnHome),
+                      "Down must focus the Home music switch")
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(waitForFocus(continueWatching),
+                      "Down must reach Continue Watching after the music switch")
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(musicOnHome),
+                      "Up must return to the music switch")
+        XCUIRemote.shared.press(.up)
+        XCTAssertTrue(waitForFocus(recommendations),
+                      "Up must return to recommendations")
     }
 
     func testMainNavigationUsesSubscriptionsNotDuplicatePlaylists() throws {
