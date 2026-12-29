@@ -2,7 +2,7 @@
 
 A native, open-source Apple TV client for [TypeType](https://github.com/TypeType-Video/TypeType), developed from the TypeType Android TV reference.
 
-**Development version 1.25.0** on `main` has been reviewed against TypeType **Go server v1.25.0-rc.6**. Final v1.25.0 compatibility has not yet been verified. The required server feature level is v1.24.1; a non-blocking advisory appears only for confirmed older versions. See [GitHub Releases](https://github.com/bernhy/TypeType-tvOS/releases) for published builds.
+**Version 1.25.0** on `main` has been reviewed against TypeType **Go server v1.25.0**. Real-device verification of the final server release remains outstanding. The required server feature level is v1.24.1; a non-blocking advisory appears only for confirmed older versions. See [GitHub Releases](https://github.com/bernhy/TypeType-tvOS/releases) for published builds.
 
 ## Download and install
 
@@ -16,11 +16,11 @@ This is not an App Store distribution. The simulator ZIP from [GitHub Actions](h
 ## Features
 
 - Native SwiftUI sidebar, focus navigation, full-card zoom/lighting, paginated recommendations, Continue Watching, search with filters and suggestions, subscriptions and subscription groups, channels, public playlists, details and comments.
-- Account-synced Watch Later, likes/dislikes, playlists, history and progress, including removing videos from history; configurable Library layout, blocking, content visibility, DeArrow and SponsorBlock.
+- Account-synced Watch Later, likes/dislikes, playlists, history and progress, including removing videos from history; configurable Library layout, blocking, content visibility (including the server-side Home music filter), DeArrow and SponsorBlock.
 - Native Top Shelf Continue Watching extension, account switching, guest login where supported and device-code pairing.
 - **Native YouTube VOD playback via SABR:** hardware-aware codec selection, direct fMP4 and WebM demux, integrated VP9 decoding, Apple audio/video renderers, bounded disk cache, cache-aware seeking, subtitle and audio/video selection, playlists, chapters and seek thumbnails.
 - Custom playback OSD with SponsorBlock segments and actual buffered-range display, chapter browser, direct video/audio/subtitle selectors, reactions, library/status badges, description, channel and playlist actions, configurable skip distance, OSD/notification duration and diagnostics. In-player help explains badges, remote gestures, DeArrow and SponsorBlock.
-- Opt-in, authenticated foreground remote reception: open videos and entire playlists, queue items, play, pause and seek via the TypeType remote API. The web sender UI is upstream work and is not supplied by this client. The system media remote also advertises appropriate playback/seek commands where available.
+- Opt-in, authenticated foreground remote reception: open videos and entire playlists, queue items, play, pause, seek and skip via the TypeType remote API. Compatible with the TypeType v1.25 web player's Play on TV handoff and playback controls; the Apple TV app must be open. The system media remote also advertises appropriate playback/seek commands where available.
 - German, English, French and Spanish interface via a single Xcode String Catalog; the System language option follows Apple TV.
 - HTTPS by default, explicit local HTTP opt-in, per-origin Keychain token storage, explicit certificate approval for untrusted HTTPS instances, and visible offline/retry states.
 
