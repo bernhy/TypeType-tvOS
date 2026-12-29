@@ -7309,6 +7309,34 @@
         }
       }
     },
+    "settings.remoteMusicOnHome": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musik auf der Startseite anzeigen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show music on Home"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher la musique sur l’accueil"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar música en Inicio"
+          }
+        }
+      }
+    },
     "settings.remoteRecommendations": {
       "localizations": {
         "de": {
@@ -14613,6 +14641,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ocultar contenido no borra entradas de la biblioteca. Desactivar el historial no borra las entradas anteriores ni las posiciones guardadas."
+          }
+        }
+      }
+    },
+    "settings.explain.musicOnHome": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blendet bei Deaktivierung Musikvideos aus den Empfehlungen der Startseite aus. In der Suche, in Abonnements und in Wiedergabelisten bleiben sie verfügbar."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When off, hides music videos from Home recommendations. They remain available in search, subscriptions and playlists."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si désactivé, masque les clips musicaux des recommandations de l’accueil. Ils restent disponibles dans la recherche, les abonnements et les playlists."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al desactivar la opción, se ocultan los vídeos musicales de las recomendaciones de Inicio. Siguen disponibles en la búsqueda, las suscripciones y las listas de reproducción."
           }
         }
       }

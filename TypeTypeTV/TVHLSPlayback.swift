@@ -198,6 +198,7 @@ final class TVHLSPlaybackController: ObservableObject {
     private var playbackGeneration: UInt64 = 0
     private var isStopped = false
     private var initialSeekFinished = false
+    private var remoteSeek: (id: UUID, targetMs: Int64)?
     private var sponsorSegments: [TVSponsorBlockSegment] = []
     private var sponsorSettings: TVServerSettings?
     private var sponsorStreamCategory: String?
@@ -267,6 +268,7 @@ final class TVHLSPlaybackController: ObservableObject {
     }
 
     private func startItem(url: URL, positionSeconds: Double) {
+        remoteSeek = nil
         startupTask?.cancel()
         hasStarted = false
         let item = AVPlayerItem(url: url)
@@ -435,18 +437,26 @@ final class TVHLSPlaybackController: ObservableObject {
         switch action {
         case .play: player.play()
         case .pause: player.pause()
-        case .seek(let milliseconds):
+        case .seek, .skip:
             let seconds = item.duration.seconds
             guard !TVLiveStreamDisplayPolicy.isOngoing(video), seconds.isFinite,
                   seconds > 0, seconds < Double(Int64.max) / 1_000 else { return }
-            let target = SabrSeekTargetPolicy.target(
-                anchorMs: 0, offsetMs: milliseconds, durationMs: Int64(seconds * 1_000))
+            let current = player.currentTime().seconds
+            let position = current.isFinite && current >= 0 &&
+                current < Double(Int64.max) / 1_000 ? Int64(current * 1_000) : lastPositionMs
+            guard let target = action.seekTarget(positionMs: position,
+                pendingMs: remoteSeek?.targetMs, durationMs: Int64(seconds * 1_000)),
+                remoteSeek?.targetMs != target else { return }
+            let id = UUID()
+            remoteSeek = (id, target)
             player.seek(to: CMTime(value: target, timescale: 1_000),
                         toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] finished in
                 Task { @MainActor [weak self] in
-                    guard let self, finished, !self.isStopped,
+                    // A newer seek or a renewed item supersedes this one.
+                    guard let self, !self.isStopped, self.remoteSeek?.id == id,
                           self.player.currentItem === item else { return }
-                    self.checkpoint(force: true)
+                    self.remoteSeek = nil
+                    if finished { self.checkpoint(force: true) }
                 }
             }
         }
@@ -621,6 +631,7 @@ final class TVHLSPlaybackController: ObservableObject {
     }
 
     private func tearDown(save: Bool) {
+        remoteSeek = nil
         playbackGeneration &+= 1
         if save {
             checkpoint(force: true)

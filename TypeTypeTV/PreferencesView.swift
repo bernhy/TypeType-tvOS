@@ -422,7 +422,8 @@ struct PreferencesView: View {
                         .padding(18)
                 } else if let remote {
                     ForEach(TVServerToggle.allCases.filter { field in
-                        field != .aiLabeledVideos || instanceInfo?.aiLabels?.enabled == true
+                        (field != .aiLabeledVideos || instanceInfo?.aiLabels?.enabled == true) &&
+                        (field != .musicOnHome || remote.hideMusicOnHome != nil)
                     }) { field in
                         TVSettingsSwitchRow(
                             LocalizedStringKey(field.titleKey),
@@ -1021,7 +1022,7 @@ struct PreferencesView: View {
     private func refreshRemote() async {
         #if DEBUG
         if api.origin.host == "preview.invalid" {
-            let sample = #"{"hideHomeRecommendations":false,"hideContinueWatching":false,"hideRelatedVideos":false,"hideShorts":true,"hideComments":false,"disableWatchHistory":false,"watchedThresholdPercent":0}"#
+            let sample = #"{"hideHomeRecommendations":false,"hideMusicOnHome":false,"hideContinueWatching":false,"hideRelatedVideos":false,"hideShorts":true,"hideComments":false,"disableWatchHistory":false,"watchedThresholdPercent":0}"#
             remote = try? JSONDecoder().decode(TVServerSettings.self, from: Data(sample.utf8))
             remoteError = nil
             return
@@ -1071,7 +1072,8 @@ struct PreferencesView: View {
                 guard scoped.isCurrentAccount else { return }
                 if (field == .subscriptionUpcomingStreams &&
                     response.hideSubscriptionUpcomingStreams != !enabled) ||
-                   (field == .aiLabeledVideos && response.hideAiLabeledVideos != !enabled) {
+                   (field == .aiLabeledVideos && response.hideAiLabeledVideos != !enabled) ||
+                   (field == .musicOnHome && response.hideMusicOnHome != !enabled) {
                     throw TypeTypeError.unexpectedResponse
                 }
                 remote = response

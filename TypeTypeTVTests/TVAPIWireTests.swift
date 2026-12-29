@@ -1907,6 +1907,31 @@ extension TVAPIWireTests {
         XCTAssertFalse(settings.enabled(.aiLabeledVideos))
     }
 
+    func test125MusicOnHomeSettingUsesAccountPUTAndDecodesOlderServer() async throws {
+        let older = try JSONDecoder().decode(TVServerSettings.self, from: Data("{}".utf8))
+        XCTAssertNil(older.hideMusicOnHome)
+        XCTAssertTrue(older.enabled(.musicOnHome))
+        let host = "v125-music-filter.example"
+        TVAPIWireProtocol.install(host: host) { request in
+            XCTAssertEqual(request.url?.path, "/api/settings")
+            if request.httpMethod == "PUT" {
+                XCTAssertEqual(try? JSONDecoder().decode([String: Bool].self,
+                    from: request.httpBody ?? Data()), ["hideMusicOnHome": true])
+                return (200, Data(#"{"hideMusicOnHome":true}"#.utf8))
+            }
+            XCTAssertEqual(request.httpMethod, "GET")
+            return (200, Data(#"{"hideMusicOnHome":false}"#.utf8))
+        }
+        let api = try fixtureAPI(host: host)
+        var settings = try await api.accountSettings()
+        XCTAssertEqual(settings.hideMusicOnHome, false)
+        XCTAssertTrue(settings.enabled(.musicOnHome))
+        settings.setEnabled(.musicOnHome, false)
+        XCTAssertEqual(settings.hideMusicOnHome, true)
+        let saved = try await api.setAccountSetting(TVServerToggle.musicOnHome.rawValue, value: .boolean(true))
+        XCTAssertFalse(saved.enabled(.musicOnHome))
+    }
+
     func test124LibraryLayoutGETAndPUTPreserveForeignIDs() async throws {
         let host = "v124-library-layout.example"
         let json = Data(#"{"items":[{"id":"downloads","visible":false},{"id":"favorites","visible":true}]}"#.utf8)

@@ -111,9 +111,31 @@ final class TV124PolicyTests: XCTestCase {
         XCTAssertEqual(try decode(#"{"kind":"seek","positionMs":0}"#).transport, .seek(0))
         XCTAssertNil(try decode(#"{"kind":"seek","positionMs":-1}"#).transport)
         XCTAssertNil(try decode(#"{"kind":"seek"}"#).transport)
-        XCTAssertNil(try decode(#"{"kind":"skip","skipMs":10000}"#).transport)
+        XCTAssertEqual(try decode(#"{"kind":"skip","skipMs":10000}"#).transport, .skip(10_000))
+        XCTAssertEqual(try decode(#"{"kind":"skip","skipMs":-10000}"#).transport, .skip(-10_000))
+        XCTAssertEqual(try decode(#"{"kind":"skip","skipMs":-600000}"#).transport, .skip(-600_000))
+        XCTAssertEqual(try decode(#"{"kind":"skip","skipMs":600000}"#).transport, .skip(600_000))
+        XCTAssertNil(try decode(#"{"kind":"skip","skipMs":600001}"#).transport)
+        XCTAssertNil(try decode(#"{"kind":"skip","skipMs":-600001}"#).transport)
+        XCTAssertNil(try decode(#"{"kind":"skip","positionMs":10000}"#).transport)
         XCTAssertNil(try decode(#"{"kind":"key","key":"ok"}"#).transport)
         XCTAssertNil(try decode(#"{"kind":"wake"}"#).transport)
+    }
+
+    func testRemoteSkipUsesPendingPositionAndClampsWithoutReversing() {
+        let forward = TVRemoteTransportAction.skip(10_000)
+        let backward = TVRemoteTransportAction.skip(-10_000)
+        XCTAssertEqual(forward.seekTarget(positionMs: 20_000, pendingMs: nil, durationMs: 60_000), 30_000)
+        XCTAssertEqual(forward.seekTarget(positionMs: 20_000, pendingMs: 30_000, durationMs: 60_000), 40_000)
+        XCTAssertEqual(backward.seekTarget(positionMs: 20_000, pendingMs: 40_000, durationMs: 60_000), 30_000)
+        XCTAssertEqual(backward.seekTarget(positionMs: 5_000, pendingMs: nil, durationMs: 60_000), 0)
+        XCTAssertEqual(forward.seekTarget(positionMs: 55_000, pendingMs: nil, durationMs: 60_000), 59_000)
+        XCTAssertNil(forward.seekTarget(positionMs: 59_500, pendingMs: nil, durationMs: 60_000))
+        XCTAssertNil(backward.seekTarget(positionMs: 0, pendingMs: nil, durationMs: 60_000))
+        XCTAssertNil(forward.seekTarget(positionMs: 20_000, pendingMs: nil, durationMs: 0))
+        XCTAssertNil(TVRemoteTransportAction.skip(0).seekTarget(positionMs: 20_000, pendingMs: nil, durationMs: 60_000))
+        XCTAssertEqual(TVRemoteTransportAction.seek(10_000).seekTarget(positionMs: 20_000,
+            pendingMs: 30_000, durationMs: 60_000), 10_000)
     }
 
     func testWebPlayOnTVOpenCarriesOptionalPosition() throws {
@@ -239,14 +261,16 @@ final class TV124PolicyTests: XCTestCase {
         router.dispatch(.play, api: b)
         router.dispatch(.pause, api: a)
         router.dispatch(.seek(15_000), api: a)
+        router.dispatch(.skip(-10_000), api: b)
+        router.dispatch(.skip(10_000), api: a)
         router.dispatch(.play, api: a)
-        XCTAssertEqual(received, [.pause, .seek(15_000), .play])
+        XCTAssertEqual(received, [.pause, .seek(15_000), .skip(10_000), .play])
         XCTAssertNil(router.snapshot(api: b))
         XCTAssertEqual(router.snapshot(api: a)?.durationMs, 180_000)
         XCTAssertEqual(router.snapshot(api: a)?.video.title, "Resolved title")
         XCTAssertTrue(router.detach(owner: current))
         router.dispatch(.pause, api: a)
-        XCTAssertEqual(received.count, 3)
+        XCTAssertEqual(received.count, 4)
     }
 
     @MainActor

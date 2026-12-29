@@ -31,6 +31,7 @@ struct TVRemoteCommand: Decodable {
     let url: String?
     let video: TVRemoteVideo?
     let positionMs: Int64?
+    var skipMs: Int64? = nil
 
     /// The official web player sends an optional absolute VOD position
     /// with open. It is not a seek command for the currently playing video.
@@ -47,6 +48,9 @@ struct TVRemoteCommand: Decodable {
         case "seek":
             guard let positionMs, positionMs >= 0 else { return nil }
             return .seek(positionMs)
+        case "skip":
+            guard let skipMs, (-600_000...600_000).contains(skipMs) else { return nil }
+            return .skip(skipMs)
         default: return nil
         }
     }
@@ -74,7 +78,27 @@ struct TVRemoteCommand: Decodable {
 }
 
 enum TVRemoteTransportAction: Equatable {
-    case play, pause, seek(Int64)
+    case play, pause, seek(Int64), skip(Int64)
+
+    /// Resolve relative commands against the player's actual (or queued)
+    /// playhead, not the sender's potentially stale published position.
+    func seekTarget(positionMs: Int64, pendingMs: Int64?, durationMs: Int64) -> Int64? {
+        guard durationMs > 0 else { return nil }
+        switch self {
+        case .seek(let milliseconds):
+            return SabrSeekTargetPolicy.target(
+                anchorMs: 0, offsetMs: milliseconds, durationMs: durationMs)
+        case .skip(let milliseconds):
+            let anchor = max(0, pendingMs ?? positionMs)
+            let target = SabrSeekTargetPolicy.target(
+                anchorMs: anchor, offsetMs: milliseconds, durationMs: durationMs)
+            // Do not move in the opposite direction at either boundary.
+            guard (milliseconds > 0 && target > anchor) ||
+                  (milliseconds < 0 && target < anchor) else { return nil }
+            return target
+        case .play, .pause: return nil
+        }
+    }
 }
 
 struct TVRemotePlaybackSnapshot {

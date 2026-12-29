@@ -1078,13 +1078,16 @@ final class SabrPlayerController: ObservableObject {
         case .play, .pause:
             _ = setPaused(action == .pause)
             TVSabrNowPlayingCenter.shared.refresh(for: self)
-        case .seek(let milliseconds):
-            // An absolute VOD seek shares the existing local/fast SABR
-            // path. Coalesce slider bursts; never overlap generations.
+        case .seek, .skip:
+            // Use the same fast VOD seek and existing coalescing for
+            // absolute slider moves and consecutive relative skips.
             guard !isLivePlayback, durationMs > 0 else { return }
-            let target = SabrSeekTargetPolicy.target(
-                anchorMs: 0, offsetMs: milliseconds, durationMs: durationMs)
-            guard pendingSeekTargetMs != target else { return }
+            let seconds = playbackSeconds()
+            let position = seconds.isFinite && seconds >= 0 &&
+                seconds < Double(Int64.max) / 1_000 ? Int64(seconds * 1_000) : playbackPositionMs
+            guard let target = action.seekTarget(positionMs: position,
+                pendingMs: pendingSeekTargetMs, durationMs: durationMs),
+                pendingSeekTargetMs != target else { return }
             pendingSeekTask?.cancel()
             pendingSeekTargetMs = target
             let epoch = playbackEpoch

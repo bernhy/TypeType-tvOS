@@ -5,6 +5,8 @@ import Foundation
 /// server returns a complete persisted settings object.
 struct TVServerSettings: Decodable {
     var hideHomeRecommendations: Bool?
+    // v1.25: server-side filtering of Home recommendations only.
+    var hideMusicOnHome: Bool?
     var hideContinueWatching: Bool?
     var hideRelatedVideos: Bool?
     var hideEndScreens: Bool?
@@ -46,6 +48,7 @@ struct TVServerSettings: Decodable {
         let hidden: Bool
         switch field {
         case .recommendations: hidden = hideHomeRecommendations ?? false
+        case .musicOnHome: hidden = hideMusicOnHome ?? false
         case .continueWatching: hidden = hideContinueWatching ?? false
         case .relatedVideos: hidden = hideRelatedVideos ?? false
         case .endScreens: hidden = hideEndScreens ?? false
@@ -64,6 +67,7 @@ struct TVServerSettings: Decodable {
         let hidden = !enabled
         switch field {
         case .recommendations: hideHomeRecommendations = hidden
+        case .musicOnHome: hideMusicOnHome = hidden
         case .continueWatching: hideContinueWatching = hidden
         case .relatedVideos: hideRelatedVideos = hidden
         case .endScreens: hideEndScreens = hidden
@@ -80,6 +84,7 @@ struct TVServerSettings: Decodable {
 
 enum TVServerToggle: String, CaseIterable, Identifiable {
     case recommendations = "hideHomeRecommendations"
+    case musicOnHome = "hideMusicOnHome"
     case continueWatching = "hideContinueWatching"
     case relatedVideos = "hideRelatedVideos"
     case endScreens = "hideEndScreens"
@@ -95,6 +100,7 @@ enum TVServerToggle: String, CaseIterable, Identifiable {
     var detailKey: String {
         switch self {
         case .recommendations: return "settings.explain.recommendations"
+        case .musicOnHome: return "settings.explain.musicOnHome"
         case .continueWatching: return "settings.explain.continueWatching"
         case .relatedVideos: return "settings.explain.relatedVideos"
         case .endScreens: return "settings.explain.endScreens"
@@ -111,6 +117,7 @@ enum TVServerToggle: String, CaseIterable, Identifiable {
     var titleKey: String {
         switch self {
         case .recommendations: return "settings.remoteRecommendations"
+        case .musicOnHome: return "settings.remoteMusicOnHome"
         case .continueWatching: return "settings.remoteContinue"
         case .relatedVideos: return "settings.remoteRelated"
         case .endScreens: return "settings.remoteEndScreens"
