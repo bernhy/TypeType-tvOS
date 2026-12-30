@@ -1178,6 +1178,7 @@ final class TypeTypeTVUITests: XCTestCase {
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(waitForFocus(first, timeout: 10))
         XCTAssertTrue(third.exists && fourth.exists && fifth.exists)
+        let firstLabel = first.label
         let watchedLabel = third.label
         let successorLabel = fourth.label
         let partialLabel = fifth.label
@@ -1217,14 +1218,23 @@ final class TypeTypeTVUITests: XCTestCase {
         // Select explicitly activates the focused subscription. The separate
         // channel rail tests exercise directional entry and focus restoration.
         XCUIRemote.shared.press(.select)
-        guard app.staticTexts["Beispielkanal B"].waitForExistence(timeout: 10),
-              waitForFocus(first, timeout: 10) else {
+        // Verify the title inside the content scroll view, not the
+        // identically named text in the rail. The filter contract does not
+        // depend on whether Select transfers focus into the mounted grid.
+        let content = app.scrollViews.containing(.button, identifier: "channel-hide-watched").firstMatch
+        guard content.staticTexts["Beispielkanal B"].waitForExistence(timeout: 10),
+              waitForLabel(third, expected: watchedLabel, timeout: 10) else {
             attachAccessibilityHierarchy(app, name: "Watched filter second channel")
-            XCTFail("Opening the second channel must focus its first video")
+            XCTFail("Opening the second channel must restore the unfiltered grid")
             return
         }
-        XCTAssertTrue(waitForLabel(third, expected: watchedLabel),
-                      "A newly opened channel must not inherit the previous filter")
+        XCTAssertTrue(channelB.images["chevron.right"].exists,
+                      "The second channel must be the selected subscription")
+        XCTAssertEqual(toggle.value as? String, "Alles anzeigen",
+                       "A newly opened channel must reset its selected filter")
+        XCTAssertTrue(waitForLabel(first, expected: firstLabel))
+        XCTAssertTrue(waitForLabel(fourth, expected: successorLabel))
+        XCTAssertTrue(waitForLabel(fifth, expected: partialLabel))
     }
 
     func testChannelVideoFocusReturnsToSavedTileFromBothRails() throws {
