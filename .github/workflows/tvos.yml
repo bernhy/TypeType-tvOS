@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       full_tests:
-        description: Run the complete UI suite and device Debug build without publishing
+        description: Run the extended stable UI suite and device Debug build without publishing
         type: boolean
         default: false
       publish_release:
