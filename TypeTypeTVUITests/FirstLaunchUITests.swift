@@ -1206,15 +1206,23 @@ final class TypeTypeTVUITests: XCTestCase {
         // Back returns from the controls to the channel rail directly.
         // Tab-button traversal is covered by the dedicated channel-tab test.
         XCUIRemote.shared.press(.menu)
-        guard waitForFocus(channelA) else {
+        guard waitForSettledFocus(channelA) else {
             attachAccessibilityHierarchy(app, name: "Watched filter Back to channel rail")
             XCTFail("One Back must return to the active channel rail")
             return
         }
         XCUIRemote.shared.press(.down)
-        XCTAssertTrue(waitForFocus(channelB))
-        XCUIRemote.shared.press(.right)
-        XCTAssertTrue(waitForFocus(first, timeout: 10))
+        XCTAssertTrue(waitForSettledFocus(channelB),
+                      "The second channel must be focused before opening it")
+        // Select explicitly activates the focused subscription. The separate
+        // channel rail tests exercise directional entry and focus restoration.
+        XCUIRemote.shared.press(.select)
+        guard app.staticTexts["Beispielkanal B"].waitForExistence(timeout: 10),
+              waitForFocus(first, timeout: 10) else {
+            attachAccessibilityHierarchy(app, name: "Watched filter second channel")
+            XCTFail("Opening the second channel must focus its first video")
+            return
+        }
         XCTAssertTrue(waitForLabel(third, expected: watchedLabel),
                       "A newly opened channel must not inherit the previous filter")
     }
